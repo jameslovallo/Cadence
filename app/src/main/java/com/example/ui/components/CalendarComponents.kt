@@ -68,7 +68,8 @@ fun FantasticalWeekStrip(
 ) {
   val weekStart = selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
   val days = List(7) { offset -> weekStart.plusDays(offset.toLong()) }
-  val taskDates = tasks.filter { !it.isCompleted }.mapNotNull { it.dueDate }.toSet()
+  val openTasks = tasks.filter { !it.isCompleted }
+  val overdueCount = openTasks.count { it.dueDate != null && it.dueDate.isBefore(today) }
 
   Surface(
     modifier = modifier.fillMaxWidth(),
@@ -86,7 +87,7 @@ fun FantasticalWeekStrip(
         val isSelected = date == selectedDate
         val isToday = date == today
         val dayEvents = eventsByDate[date].orEmpty()
-        val hasTask = date in taskDates
+        val dayTaskCount = openTasks.count { it.dueDate == date } + if (isToday) overdueCount else 0
         val dayShort = date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault())
 
         val containerColor by animateColorAsState(
@@ -111,7 +112,9 @@ fun FantasticalWeekStrip(
             .clickable { onSelectDate(date) }
             .padding(vertical = 4.dp)
             .semantics {
-              contentDescription = date.format(DAY_LABEL_FORMATTER)
+              val eventLabel = "${dayEvents.size} ${if (dayEvents.size == 1) "event" else "events"}"
+              val taskLabel = "$dayTaskCount ${if (dayTaskCount == 1) "task" else "tasks"}"
+              contentDescription = "${date.format(DAY_LABEL_FORMATTER)}, $eventLabel, $taskLabel"
             }
             .testTag("week_day_${date}"),
           horizontalAlignment = Alignment.CenterHorizontally,
@@ -151,8 +154,11 @@ fun FantasticalWeekStrip(
           Spacer(modifier = Modifier.height(4.dp))
           DayIndicatorDots(
             events = dayEvents,
-            hasTask = hasTask,
+            taskCount = dayTaskCount,
             isSelectedDay = isSelected,
+            maxVisibleDots = 4,
+            showOverflowCount = true,
+            modifier = Modifier.testTag("week_day_indicators_${date}"),
           )
         }
       }
@@ -179,7 +185,8 @@ fun FantasticalMonthGrid(
   val totalCells = 42
   val cells = List(totalCells) { offset -> gridStart.plusDays(offset.toLong()) }
   val weeks = cells.chunked(7)
-  val taskDates = tasks.filter { !it.isCompleted }.mapNotNull { it.dueDate }.toSet()
+  val openTasks = tasks.filter { !it.isCompleted }
+  val overdueCount = openTasks.count { it.dueDate != null && it.dueDate.isBefore(today) }
   val weekFields = WeekFields.of(Locale.getDefault())
 
   Surface(
@@ -303,7 +310,7 @@ fun FantasticalMonthGrid(
             val isSelected = date == selectedDate
             val isToday = date == today
             val dayEvents = eventsByDate[date].orEmpty()
-            val hasTask = date in taskDates
+            val dayTaskCount = openTasks.count { it.dueDate == date } + if (isToday) overdueCount else 0
 
             val bgColor by animateColorAsState(
               targetValue = when {
@@ -329,7 +336,9 @@ fun FantasticalMonthGrid(
                 .clickable { onSelectDate(date) }
                 .padding(vertical = 3.dp)
                 .semantics {
-                  contentDescription = date.format(DAY_LABEL_FORMATTER)
+                  val eventLabel = "${dayEvents.size} ${if (dayEvents.size == 1) "event" else "events"}"
+                  val taskLabel = "$dayTaskCount ${if (dayTaskCount == 1) "task" else "tasks"}"
+                  contentDescription = "${date.format(DAY_LABEL_FORMATTER)}, $eventLabel, $taskLabel"
                 }
                 .testTag("month_day_${date}"),
               horizontalAlignment = Alignment.CenterHorizontally,
@@ -352,8 +361,10 @@ fun FantasticalMonthGrid(
               Spacer(modifier = Modifier.height(2.dp))
               DayIndicatorDots(
                 events = dayEvents,
-                hasTask = hasTask,
+                taskCount = dayTaskCount,
                 isSelectedDay = isSelected,
+                maxVisibleDots = 3,
+                showOverflowCount = false,
               )
             }
           }
@@ -366,35 +377,51 @@ fun FantasticalMonthGrid(
 @Composable
 private fun DayIndicatorDots(
   events: List<CalendarEvent>,
-  hasTask: Boolean,
+  taskCount: Int,
   isSelectedDay: Boolean,
+  maxVisibleDots: Int,
+  showOverflowCount: Boolean,
+  modifier: Modifier = Modifier,
 ) {
-  val dotColors = events
-    .map { event ->
-      if (event.colorInt != 0) Color(event.colorInt).copy(alpha = 0.85f)
-      else MaterialTheme.colorScheme.primary
-    }
-    .distinct()
-    .take(2)
-    .toMutableList()
+  val eventColors = events.map { event ->
+    if (event.colorInt != 0) Color(event.colorInt).copy(alpha = 0.85f)
+    else MaterialTheme.colorScheme.primary
+  }
+  val taskColor = MaterialTheme.colorScheme.tertiary
+  val totalCount = eventColors.size + taskCount
 
-  if (hasTask && dotColors.size < 3) {
-    dotColors.add(MaterialTheme.colorScheme.tertiary)
+  // Represent each event as a circle dot and each task as a rounded-square dot
+  val allIndicators: List<Pair<Color, Boolean>> = buildList {
+    eventColors.forEach { add(it to false) }
+    repeat(taskCount) { add(taskColor to true) }
   }
 
+  val overflow = (totalCount - maxVisibleDots).coerceAtLeast(0)
+  val visibleCount = if (overflow > 0 && showOverflowCount) (maxVisibleDots - 1).coerceAtLeast(1) else maxVisibleDots
+  val visibleIndicators = allIndicators.take(visibleCount)
+
   Row(
-    modifier = Modifier.height(5.dp),
-    horizontalArrangement = Arrangement.spacedBy(3.dp),
+    modifier = modifier.height(10.dp),
+    horizontalArrangement = Arrangement.spacedBy(2.5.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    dotColors.forEach { dotColor ->
+    visibleIndicators.forEach { (dotColor, isTask) ->
       Box(
         modifier = Modifier
           .size(4.dp)
-          .clip(CircleShape)
-          .background(
-            if (isSelectedDay) dotColor.copy(alpha = 0.9f) else dotColor
-          ),
+          .clip(if (isTask) RoundedCornerShape(1.dp) else CircleShape)
+          .background(if (isSelectedDay) dotColor.copy(alpha = 0.92f) else dotColor),
+      )
+    }
+    if (overflow > 0 && showOverflowCount) {
+      val remaining = totalCount - visibleIndicators.size
+      Text(
+        text = "+$remaining",
+        style = MaterialTheme.typography.labelSmall.copy(
+          fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp),
+          lineHeight = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp),
+        ),
+        color = if (isSelectedDay) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
   }

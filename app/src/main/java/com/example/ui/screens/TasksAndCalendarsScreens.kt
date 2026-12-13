@@ -185,6 +185,7 @@ fun TasksScreen(
                   activeTasks.forEachIndexed { idx, task ->
                     TaskAgendaRow(
                       task = task,
+                      today = uiState.today,
                       use24HourFormat = uiState.preferences.use24HourFormat,
                       isSelected = false,
                       onToggleComplete = { onToggleTaskCompleted(task) },
@@ -232,6 +233,7 @@ fun TasksScreen(
                     completedTasks.forEachIndexed { idx, task ->
                       TaskAgendaRow(
                         task = task,
+                        today = uiState.today,
                         use24HourFormat = uiState.preferences.use24HourFormat,
                         isSelected = false,
                         onToggleComplete = { onToggleTaskCompleted(task) },

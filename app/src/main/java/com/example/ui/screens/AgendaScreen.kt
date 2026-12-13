@@ -807,10 +807,16 @@ private fun AgendaStreamList(
   val showEvents = uiState.activeFilter != AgendaFilter.TASKS
   val showTasks = uiState.activeFilter != AgendaFilter.EVENTS
   val unscheduledTasks = if (showTasks) uiState.tasks.filter { it.dueDate == null } else emptyList()
+  val overdueTasks = if (showTasks) {
+    uiState.tasks.filter { !it.isCompleted && it.dueDate != null && it.dueDate.isBefore(uiState.today) }
+  } else {
+    emptyList()
+  }
 
   val dayBlocks = upcomingDates.mapNotNull { date ->
     val events = if (showEvents) uiState.eventsByDate[date].orEmpty() else emptyList()
-    val tasks = if (showTasks) uiState.tasks.filter { it.dueDate == date } else emptyList()
+    val dueOnDate = if (showTasks) uiState.tasks.filter { it.dueDate == date } else emptyList()
+    val tasks = if (date == uiState.today) overdueTasks + dueOnDate else dueOnDate
     if (date == uiState.selectedDate || events.isNotEmpty() || tasks.isNotEmpty()) {
       Triple(date, events, tasks)
     } else {
@@ -895,6 +901,7 @@ private fun AgendaStreamList(
             unscheduledTasks.forEachIndexed { idx, task ->
               TaskAgendaRow(
                 task = task,
+                today = uiState.today,
                 use24HourFormat = uiState.preferences.use24HourFormat,
                 isSelected = (uiState.inspectedItem as? InspectableItem.Task)?.task?.id == task.id,
                 onToggleComplete = { onToggleTaskCompleted(task) },
@@ -992,6 +999,7 @@ private fun DayAgendaSectionCard(
         tasks.forEachIndexed { idx, task ->
           TaskAgendaRow(
             task = task,
+            today = today,
             use24HourFormat = use24HourFormat,
             isSelected = (inspectedItem as? InspectableItem.Task)?.task?.id == task.id,
             onToggleComplete = { onToggleTaskCompleted(task) },

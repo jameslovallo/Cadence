@@ -52,12 +52,14 @@ import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
 import com.example.ui.theme.TabularTimeTextStyle
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val TIME_12H = DateTimeFormatter.ofPattern("h:mm a")
 private val TIME_24H = DateTimeFormatter.ofPattern("HH:mm")
+private val OVERDUE_DATE_FORMATTER = DateTimeFormatter.ofPattern("MMM d")
 
 @Composable
 fun EventAgendaRow(
@@ -185,6 +187,7 @@ fun EventAgendaRow(
 @Composable
 fun TaskAgendaRow(
   task: TaskItem,
+  today: LocalDate,
   use24HourFormat: Boolean,
   isSelected: Boolean,
   onToggleComplete: () -> Unit,
@@ -192,6 +195,7 @@ fun TaskAgendaRow(
   onSmartAction: (SmartAction) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val isOverdue = !task.isCompleted && task.dueDate != null && task.dueDate.isBefore(today)
   val rowBg by animateColorAsState(
     targetValue = if (isSelected) {
       MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.3f)
@@ -252,6 +256,9 @@ fun TaskAgendaRow(
         overflow = TextOverflow.Ellipsis,
       )
       val metaParts = buildList {
+        if (isOverdue && task.dueDate != null) {
+          add("Overdue • ${task.dueDate.format(OVERDUE_DATE_FORMATTER)}")
+        }
         task.dueTime?.let { add(it.format(formatter)) }
         if (task.notes.isNotBlank()) add(task.notes)
       }
@@ -259,7 +266,7 @@ fun TaskAgendaRow(
         Text(
           text = metaParts.joinToString(" • "),
           style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )

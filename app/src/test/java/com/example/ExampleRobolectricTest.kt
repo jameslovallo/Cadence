@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -217,5 +218,169 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("desktop_search_field").assertIsDisplayed()
     composeTestRule.onNodeWithTag("today_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun `week ticker indicates exact event and task counts and overflow`() {
+    val today = LocalDate.of(2026, 12, 13)
+    val startMillis = today.atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val endMillis = today.atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    val events = (1..3).map { idx ->
+      CalendarEvent(
+        id = idx.toLong(),
+        calendarId = 1L,
+        calendarName = "Work",
+        title = "Event $idx",
+        description = "",
+        location = "",
+        startMillis = startMillis,
+        endMillis = endMillis,
+        allDay = false,
+        colorInt = 0xFF1B5E7A.toInt(),
+      )
+    }
+    val tasks = listOf(
+      TaskItem(1L, "Due today 1", "", today, null, false, "My Tasks", 1L),
+      TaskItem(2L, "Due today 2", "", today, null, false, "My Tasks", 2L),
+    )
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+            eventsByDate = mapOf(today to events),
+            tasks = tasks,
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSelectFilter = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onDismissContactsPrompt = {},
+          onOpenSettings = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("week_day_$today")
+      .assertContentDescriptionContains("3 events, 2 tasks", substring = true)
+    // 5 total items on maxVisibleDots=4 shows 3 dots + "+2" overflow indicator
+    composeTestRule.onNodeWithText("+2").assertIsDisplayed()
+  }
+
+  @Test
+  fun `all overdue incomplete tasks appear in current day agenda`() {
+    val today = LocalDate.of(2026, 12, 13)
+    val twoDaysAgo = today.minusDays(2)
+    val yesterday = today.minusDays(1)
+
+    val overdueTask = TaskItem(
+      id = 10L,
+      title = "Submit quarterly expenses",
+      notes = "",
+      dueDate = twoDaysAgo,
+      dueTime = null,
+      isCompleted = false,
+      listName = "My Tasks",
+      createdAtMillis = 100L,
+    )
+    val completedOldTask = TaskItem(
+      id = 11L,
+      title = "Already finished yesterday",
+      notes = "",
+      dueDate = yesterday,
+      dueTime = null,
+      isCompleted = true,
+      listName = "My Tasks",
+      createdAtMillis = 101L,
+    )
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+            tasks = listOf(overdueTask, completedOldTask),
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSelectFilter = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onDismissContactsPrompt = {},
+          onOpenSettings = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Submit quarterly expenses").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Overdue • Dec 11").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Already finished yesterday").assertDoesNotExist()
   }
 }
