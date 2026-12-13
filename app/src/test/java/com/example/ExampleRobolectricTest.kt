@@ -176,6 +176,71 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `screen title boxes share the same top-left position across pages`() {
+    val today = LocalDate.of(2026, 12, 13)
+    val currentSection = mutableStateOf(AppSection.AGENDA)
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            currentSection = currentSection.value,
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = { currentSection.value = it },
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onDismissContactsPrompt = {},
+          onOpenSettings = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    val agendaTitle = composeTestRule.onNodeWithTag("screen_title_box").getUnclippedBoundsInRoot()
+    composeTestRule.runOnIdle { currentSection.value = AppSection.TASKS }
+    val tasksTitle = composeTestRule.onNodeWithTag("screen_title_box").getUnclippedBoundsInRoot()
+    composeTestRule.runOnIdle { currentSection.value = AppSection.CALENDARS }
+    val calendarsTitle = composeTestRule.onNodeWithTag("screen_title_box").getUnclippedBoundsInRoot()
+
+    assertEquals(agendaTitle.left, tasksTitle.left, 0.5f)
+    assertEquals(agendaTitle.top, tasksTitle.top, 0.5f)
+    assertEquals(agendaTitle.left, calendarsTitle.left, 0.5f)
+    assertEquals(agendaTitle.top, calendarsTitle.top, 0.5f)
+  }
+
+  @Test
   @Config(sdk = [36], qualifiers = "w1280dp-h800dp")
   fun `expanded desktop layout shows persistent month sidebar and today button`() {
     val today = LocalDate.of(2026, 12, 13)

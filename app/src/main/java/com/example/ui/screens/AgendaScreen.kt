@@ -33,6 +33,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
@@ -211,13 +213,7 @@ fun CadenceRootScreen(
     },
   ) {
     Scaffold(
-      contentWindowInsets = if (
-        uiState.currentSection == AppSection.AGENDA && !isMediumOrWider
-      ) {
-        WindowInsets.safeDrawing.exclude(WindowInsets.statusBars)
-      } else {
-        WindowInsets.safeDrawing
-      },
+      contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.statusBars),
       snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
       floatingActionButton = {
         if (uiState.currentSection != AppSection.CALENDARS) {
@@ -290,7 +286,6 @@ fun CadenceRootScreen(
           AppSection.TASKS -> {
             TasksScreen(
               uiState = uiState,
-              isMediumOrWider = isMediumOrWider,
               onToggleTaskCompleted = onToggleTaskCompleted,
               onOpenTaskEditor = onOpenTaskEditor,
               onOpenGoogleTasks = onOpenGoogleTasks,
@@ -396,7 +391,8 @@ private fun AgendaAdaptiveScreen(
     Column(
       modifier = Modifier
         .fillMaxSize()
-        .padding(horizontal = 16.dp, vertical = 10.dp),
+        .statusBarsPadding()
+        .padding(horizontal = 16.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Column(
@@ -412,6 +408,8 @@ private fun AgendaAdaptiveScreen(
           onToggleSearch = onToggleSearch,
           onToggleMonthExpanded = onToggleMonthExpanded,
           onJumpToToday = onJumpToToday,
+          onPreviousMonth = onPreviousMonth,
+          onNextMonth = onNextMonth,
           onSearchQueryChange = onSearchQueryChange,
         )
         FantasticalMonthGrid(
@@ -456,7 +454,8 @@ private fun AgendaAdaptiveScreen(
     Row(
       modifier = Modifier
         .fillMaxSize()
-        .padding(horizontal = 20.dp, vertical = 14.dp),
+        .statusBarsPadding()
+        .padding(horizontal = 16.dp, vertical = 8.dp),
       horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
       // Left Sidebar Pane: Month Calendar + Filters + Native Quick Links
@@ -599,8 +598,8 @@ private fun AgendaAdaptiveScreen(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
-        tonalElevation = 2.dp,
-        shadowElevation = 4.dp,
+        tonalElevation = 4.dp,
+        shadowElevation = 8.dp,
       ) {
         Column(
           modifier = Modifier
@@ -616,6 +615,8 @@ private fun AgendaAdaptiveScreen(
             onToggleSearch = onToggleSearch,
             onToggleMonthExpanded = onToggleMonthExpanded,
             onJumpToToday = onJumpToToday,
+            onPreviousMonth = onPreviousMonth,
+            onNextMonth = onNextMonth,
             onSearchQueryChange = onSearchQueryChange,
           )
 
@@ -634,6 +635,7 @@ private fun AgendaAdaptiveScreen(
                 onSelectDate = onSelectDate,
                 onPreviousMonth = onPreviousMonth,
                 onNextMonth = onNextMonth,
+                showMonthHeader = false,
                 onPullUpToCollapse = { if (uiState.isMonthExpanded) onToggleMonthExpanded() },
               )
             } else {
@@ -682,6 +684,8 @@ private fun AgendaHeaderBar(
   onToggleSearch: (Boolean) -> Unit,
   onToggleMonthExpanded: () -> Unit,
   onJumpToToday: () -> Unit,
+  onPreviousMonth: () -> Unit,
+  onNextMonth: () -> Unit,
   onSearchQueryChange: (String) -> Unit,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -691,6 +695,7 @@ private fun AgendaHeaderBar(
         if (isMonthCollapsible) {
           TextButton(
             onClick = onToggleMonthExpanded,
+            contentPadding = PaddingValues(0.dp),
             modifier = Modifier.testTag("month_toggle_button"),
           ) {
             ScreenHeaderTitle(monthTitle)
@@ -723,26 +728,59 @@ private fun AgendaHeaderBar(
               Text("Today", style = MaterialTheme.typography.labelMedium)
             }
           }
-          TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-            tooltip = { PlainTooltip { Text("Search schedule") } },
-            state = rememberTooltipState(),
-          ) {
-            IconButton(
-              onClick = { onToggleSearch(!isSearchVisible) },
-              modifier = Modifier.testTag("search_toggle_button"),
+          if (isMonthCollapsible && uiState.isMonthExpanded) {
+            TooltipBox(
+              positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+              tooltip = { PlainTooltip { Text("Previous month") } },
+              state = rememberTooltipState(),
             ) {
-              Icon(
-                imageVector = if (isSearchVisible) Icons.Outlined.Close else Icons.Outlined.Search,
-                contentDescription = if (isSearchVisible) "Close search" else "Search",
-              )
+              IconButton(
+                onClick = onPreviousMonth,
+                modifier = Modifier.testTag("previous_month_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                  contentDescription = "Previous month",
+                )
+              }
+            }
+            TooltipBox(
+              positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+              tooltip = { PlainTooltip { Text("Next month") } },
+              state = rememberTooltipState(),
+            ) {
+              IconButton(
+                onClick = onNextMonth,
+                modifier = Modifier.testTag("next_month_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                  contentDescription = "Next month",
+                )
+              }
+            }
+          } else {
+            TooltipBox(
+              positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+              tooltip = { PlainTooltip { Text("Search schedule") } },
+              state = rememberTooltipState(),
+            ) {
+              IconButton(
+                onClick = { onToggleSearch(!isSearchVisible) },
+                modifier = Modifier.testTag("search_toggle_button"),
+              ) {
+                Icon(
+                  imageVector = if (isSearchVisible) Icons.Outlined.Close else Icons.Outlined.Search,
+                  contentDescription = if (isSearchVisible) "Close search" else "Search",
+                )
+              }
             }
           }
         }
       },
     )
     AnimatedVisibility(
-      visible = isSearchVisible,
+      visible = isSearchVisible && !(isMonthCollapsible && uiState.isMonthExpanded),
       enter = expandVertically(spring()) + fadeIn(),
       exit = shrinkVertically(spring()) + fadeOut(),
     ) {

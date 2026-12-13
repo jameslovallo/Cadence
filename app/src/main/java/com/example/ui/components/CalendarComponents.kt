@@ -311,6 +311,7 @@ fun FantasticalMonthGrid(
   onPreviousMonth: () -> Unit,
   onNextMonth: () -> Unit,
   onPullUpToCollapse: (() -> Unit)? = null,
+  showMonthHeader: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
   val firstOfMonth = visibleMonth.atDay(1)
@@ -358,59 +359,61 @@ fun FantasticalMonthGrid(
       modifier = Modifier
         .fillMaxWidth()
         .padding(
-          start = 12.dp,
-          end = 12.dp,
+          start = if (showMonthHeader) 12.dp else 6.dp,
           top = 12.dp,
+          end = if (showMonthHeader) 12.dp else 6.dp,
           bottom = if (onPullUpToCollapse != null) 6.dp else 12.dp,
         ),
     ) {
-      // Month header controls
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Text(
-          text = visibleMonth.format(MONTH_YEAR_FORMATTER),
-          style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onSurface,
-          modifier = Modifier.padding(start = 6.dp),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-            tooltip = { PlainTooltip { Text("Previous month") } },
-            state = rememberTooltipState(),
-          ) {
-            IconButton(
-              onClick = onPreviousMonth,
-              modifier = Modifier.testTag("previous_month_button"),
+      if (showMonthHeader) {
+        // Month header controls
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = visibleMonth.format(MONTH_YEAR_FORMATTER),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(start = 6.dp),
+          )
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            TooltipBox(
+              positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+              tooltip = { PlainTooltip { Text("Previous month") } },
+              state = rememberTooltipState(),
             ) {
-              Icon(
-                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                contentDescription = "Previous month",
-              )
+              IconButton(
+                onClick = onPreviousMonth,
+                modifier = Modifier.testTag("previous_month_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                  contentDescription = "Previous month",
+                )
+              }
             }
-          }
-          TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-            tooltip = { PlainTooltip { Text("Next month") } },
-            state = rememberTooltipState(),
-          ) {
-            IconButton(
-              onClick = onNextMonth,
-              modifier = Modifier.testTag("next_month_button"),
+            TooltipBox(
+              positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+              tooltip = { PlainTooltip { Text("Next month") } },
+              state = rememberTooltipState(),
             ) {
-              Icon(
-                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = "Next month",
-              )
+              IconButton(
+                onClick = onNextMonth,
+                modifier = Modifier.testTag("next_month_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                  contentDescription = "Next month",
+                )
+              }
             }
           }
         }
-      }
 
-      Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(6.dp))
+      }
 
       // Weekday header row
       Row(

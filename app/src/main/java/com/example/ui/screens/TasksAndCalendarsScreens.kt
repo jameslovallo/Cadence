@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -60,7 +61,6 @@ import com.example.ui.components.TaskAgendaRow
 @Composable
 fun TasksScreen(
   uiState: AgendaUiState,
-  isMediumOrWider: Boolean,
   onToggleTaskCompleted: (TaskItem) -> Unit,
   onOpenTaskEditor: (TaskItem?) -> Unit,
   onOpenGoogleTasks: (TaskItem?) -> Unit,
@@ -70,7 +70,7 @@ fun TasksScreen(
   onExecuteSmartAction: (SmartAction) -> Unit,
   onSetShowCompletedTasks: (Boolean) -> Unit,
 ) {
-  val horizontalPad = if (isMediumOrWider) 24.dp else 16.dp
+  val horizontalPad = 16.dp
   val activeTasks = uiState.tasks.filter { !it.isCompleted }
   val completedTasks = uiState.tasks.filter { it.isCompleted }
   val activeTasksByList = activeTasks.groupBy { it.listName.ifBlank { "My Tasks" } }.toSortedMap()
@@ -79,8 +79,9 @@ fun TasksScreen(
   Column(
     modifier = Modifier
       .fillMaxSize()
-      .padding(horizontal = horizontalPad, vertical = 12.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
+      .statusBarsPadding()
+      .padding(horizontal = horizontalPad, vertical = 8.dp),
+    horizontalAlignment = Alignment.Start,
   ) {
     Column(
       modifier = Modifier
@@ -394,16 +395,18 @@ fun CalendarsAndSettingsScreen(
   onSetShowWeekNumbers: (Boolean) -> Unit,
 ) {
   LazyColumn(
-    modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
+    modifier = Modifier
+      .fillMaxSize()
+      .statusBarsPadding(),
+    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    horizontalAlignment = Alignment.Start,
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .widthIn(max = 720.dp),
+          .widthIn(max = 760.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         ScreenHeader(title = { ScreenHeaderTitle("Calendars & Preferences") })
