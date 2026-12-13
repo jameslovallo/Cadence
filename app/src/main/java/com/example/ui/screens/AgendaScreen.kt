@@ -40,11 +40,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Contacts
@@ -295,29 +294,27 @@ fun CadenceRootScreen(
         onSelectSection = onSelectSection,
         modifier = Modifier.weight(1f),
       )
-      if (uiState.currentSection != AppSection.CALENDARS) {
-        FloatingActionButton(
-          onClick = {
-            onOpenQuickAdd(if (uiState.currentSection == AppSection.TASKS) true else null)
+      FloatingActionButton(
+        onClick = {
+          onOpenQuickAdd(if (uiState.currentSection == AppSection.TASKS) true else null)
+        },
+        shape = CircleShape,
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
+        modifier = Modifier
+          .size(56.dp)
+          .testTag("quick_add_fab"),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Add,
+          contentDescription = if (uiState.currentSection == AppSection.TASKS) {
+            "Add task"
+          } else {
+            "Quick add"
           },
-          shape = CircleShape,
-          containerColor = MaterialTheme.colorScheme.primaryContainer,
-          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-          elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
-          modifier = Modifier
-            .size(56.dp)
-            .testTag("quick_add_fab"),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.Add,
-            contentDescription = if (uiState.currentSection == AppSection.TASKS) {
-              "Add task"
-            } else {
-              "Quick add"
-            },
-            modifier = Modifier.size(24.dp),
-          )
-        }
+          modifier = Modifier.size(24.dp),
+        )
       }
     }
   }
@@ -383,9 +380,9 @@ private fun FloatingNavigationCapsule(
         section = AppSection.AGENDA,
         label = "Agenda",
         icon = if (currentSection == AppSection.AGENDA) {
-          Icons.Filled.CalendarToday
+          Icons.Filled.EventAvailable
         } else {
-          Icons.Outlined.CalendarToday
+          Icons.Outlined.EventAvailable
         },
         selected = currentSection == AppSection.AGENDA,
         onClick = { onSelectSection(AppSection.AGENDA) },
@@ -1093,6 +1090,7 @@ private fun DayAgendaSection(
     ) {
       Text(
         text = formatSelectedDayTitle(date, today),
+        modifier = Modifier.testTag("day_header_$date"),
         style = MaterialTheme.typography.titleSmall.copy(
           fontWeight = if (isToday) FontWeight.Bold else FontWeight.SemiBold,
         ),

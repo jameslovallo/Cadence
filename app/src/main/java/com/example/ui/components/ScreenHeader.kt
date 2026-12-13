@@ -30,7 +30,7 @@ fun ScreenHeader(
     Box(
       modifier = Modifier
         .heightIn(min = 48.dp)
-        .padding(start = 25.dp)
+        .padding(start = 10.dp)
         .testTag("screen_title_box"),
       contentAlignment = Alignment.CenterStart,
     ) {
