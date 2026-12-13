@@ -9,11 +9,14 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
+import com.example.data.local.CalendarEventDao
+import com.example.data.local.CalendarEventEntity
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
 import com.example.domain.parser.SmartActionExtractor
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +26,16 @@ import kotlinx.coroutines.withContext
 interface CalendarRepository {
   fun hasCalendarPermission(): Boolean
   suspend fun loadCalendars(hiddenCalendarIds: Set<Long>): List<CalendarAccountInfo>
+  suspend fun loadCachedEvents(
+    startDate: LocalDate,
+    endDate: LocalDate,
+    hiddenCalendarIds: Set<Long>,
+  ): List<CalendarEvent> = emptyList()
+  suspend fun cacheEvents(
+    startDate: LocalDate,
+    endDate: LocalDate,
+    events: List<CalendarEvent>,
+  ) = Unit
   suspend fun loadEvents(
     startDate: LocalDate,
     endDate: LocalDate,
@@ -34,6 +47,7 @@ interface CalendarRepository {
 class DeviceCalendarRepository(
   private val context: Context,
   private val smartActionExtractor: SmartActionExtractor,
+  private val calendarEventDao: CalendarEventDao? = null,
 ) : CalendarRepository {
 
   override fun hasCalendarPermission(): Boolean {
@@ -65,6 +79,53 @@ class DeviceCalendarRepository(
     )
     awaitClose {
       context.contentResolver.unregisterContentObserver(observer)
+    }
+  }
+
+  override suspend fun loadCachedEvents(
+    startDate: LocalDate,
+    endDate: LocalDate,
+    hiddenCalendarIds: Set<Long>,
+  ): List<CalendarEvent> = withContext(Dispatchers.IO) {
+    if (!hasCalendarPermission()) return@withContext emptyList()
+    val dao = calendarEventDao ?: return@withContext emptyList()
+    val zone = ZoneId.systemDefault()
+    val startMillis = startDate.atStartOfDay(zone).toInstant().toEpochMilli()
+    val endMillis = endDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    dao.loadEventsBetween(startMillis, endMillis)
+      .asSequence()
+      .filterNot { it.calendarId in hiddenCalendarIds }
+      .map { entity ->
+        entity.toDomain().let { event ->
+          event.copy(
+            smartActions = smartActionExtractor.extractForEvent(
+              title = event.title,
+              location = event.location,
+              description = event.description,
+            ),
+          )
+        }
+      }
+      .toList()
+  }
+
+  override suspend fun cacheEvents(
+    startDate: LocalDate,
+    endDate: LocalDate,
+    events: List<CalendarEvent>,
+  ) {
+    val dao = calendarEventDao ?: return
+    val zone = ZoneId.systemDefault()
+    val startMillis = startDate.atStartOfDay(zone).toInstant().toEpochMilli()
+    val endMillis = endDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    val now = System.currentTimeMillis()
+    withContext(Dispatchers.IO) {
+      dao.replaceEventsBetween(
+        startMillis = startMillis,
+        endMillis = endMillis,
+        events = events.map { CalendarEventEntity.fromDomain(it, now) },
+        expirationCutoffMillis = now - ChronoUnit.DAYS.duration.toMillis() * 60,
+      )
     }
   }
 

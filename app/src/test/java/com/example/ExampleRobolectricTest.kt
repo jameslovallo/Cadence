@@ -105,9 +105,10 @@ class ExampleRobolectricTest {
     composeTestRule.setContent {
       CadenceTheme(dynamicColor = false) {
         var expanded by remember { mutableStateOf(false) }
+        var selectedDate by remember { mutableStateOf(today) }
         val state = AgendaUiState(
           today = today,
-          selectedDate = today,
+          selectedDate = selectedDate,
           isMonthExpanded = expanded,
           hasCalendarPermission = true,
           isGoogleTasksConnected = true,
@@ -121,7 +122,7 @@ class ExampleRobolectricTest {
           isSearchVisible = false,
           onToggleSearch = {},
           onSelectSection = {},
-          onSelectDate = {},
+          onSelectDate = { selectedDate = it },
           onJumpToToday = {},
           onPreviousMonth = { previousMonthRequests++ },
           onNextMonth = { nextMonthRequests++ },
@@ -179,6 +180,11 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("smart_action_email_1").performClick()
     assertEquals("email_1", lastAction?.id)
 
+    val tickerSelection = today.plusDays(1)
+    composeTestRule.onNodeWithTag("week_day_$tickerSelection").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("day_header_$tickerSelection").assertIsDisplayed()
+
     // Pull down on week ticker to open month picker, then pull up to collapse
     composeTestRule.onNodeWithTag("week_strip").performTouchInput { swipeDown() }
     composeTestRule.waitForIdle()
@@ -194,6 +200,11 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("month_grid").performTouchInput { swipeRight() }
     composeTestRule.waitForIdle()
     assertEquals(1, previousMonthRequests)
+
+    val monthSelection = today.plusDays(9)
+    composeTestRule.onNodeWithTag("month_day_$monthSelection").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("day_header_$monthSelection").assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("month_grid").performTouchInput { swipeUp() }
     composeTestRule.waitForIdle()
@@ -357,6 +368,19 @@ class ExampleRobolectricTest {
   @Config(sdk = [36], qualifiers = "w1280dp-h800dp")
   fun `expanded desktop layout shows persistent month sidebar and today button`() {
     val today = LocalDate.of(2026, 12, 13)
+    var todayRequests = 0
+    val tasks = List(14) { offset ->
+      TaskItem(
+        id = offset + 1L,
+        title = "Task $offset",
+        notes = "",
+        dueDate = today.plusDays(offset.toLong()),
+        dueTime = null,
+        isCompleted = false,
+        listName = "My Tasks",
+        createdAtMillis = offset.toLong(),
+      )
+    }
     val desktopAdaptiveInfo = WindowAdaptiveInfo(
       windowSizeClass = WindowSizeClass.compute(1280f, 800f),
       windowPosture = Posture(isTabletop = false),
@@ -368,6 +392,8 @@ class ExampleRobolectricTest {
             today = today,
             selectedDate = today,
             hasCalendarPermission = true,
+            isGoogleTasksConnected = true,
+            tasks = tasks,
           ),
           smartActionExtractor = SmartActionExtractor(),
           snackbarHostState = remember { SnackbarHostState() },
@@ -375,7 +401,7 @@ class ExampleRobolectricTest {
           onToggleSearch = {},
           onSelectSection = {},
           onSelectDate = {},
-          onJumpToToday = {},
+          onJumpToToday = { todayRequests++ },
           onPreviousMonth = {},
           onNextMonth = {},
           onToggleMonthExpanded = {},
@@ -413,6 +439,14 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("agenda_filter_row").assertDoesNotExist()
     composeTestRule.onNodeWithTag("desktop_search_field").assertIsDisplayed()
     composeTestRule.onNodeWithTag("today_button").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("agenda_stream").performTouchInput { swipeUp() }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("day_header_$today").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("today_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("day_header_$today").assertIsDisplayed()
+    assertEquals(1, todayRequests)
   }
 
   @Test

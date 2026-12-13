@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -109,6 +108,7 @@ import com.example.ui.components.ScreenHeader
 import com.example.ui.components.ScreenHeaderTitle
 import com.example.ui.components.TaskAgendaRow
 import com.example.ui.components.TaskEditorBottomSheet
+import com.example.ui.components.TouchDrivenCalendarTransition
 import com.example.ui.components.actionVisualSpec
 import com.example.ui.components.formatLocalTime
 import java.time.Instant
@@ -490,6 +490,16 @@ private fun AgendaAdaptiveScreen(
   onExecuteSmartAction: (SmartAction) -> Unit,
   onDismissInspector: () -> Unit,
 ) {
+  var scrollRequestId by remember { mutableStateOf(0) }
+  val selectDateAndScroll: (LocalDate) -> Unit = { date ->
+    onSelectDate(date)
+    scrollRequestId++
+  }
+  val jumpToTodayAndScroll: () -> Unit = {
+    onJumpToToday()
+    scrollRequestId++
+  }
+
   if (isTabletop) {
     // Foldable tabletop posture: calendar on top half, scrollable agenda on bottom half
     Column(
@@ -511,7 +521,7 @@ private fun AgendaAdaptiveScreen(
           isSearchVisible = isSearchVisible,
           onToggleSearch = onToggleSearch,
           onToggleMonthExpanded = onToggleMonthExpanded,
-          onJumpToToday = onJumpToToday,
+          onJumpToToday = jumpToTodayAndScroll,
           onPreviousMonth = onPreviousMonth,
           onNextMonth = onNextMonth,
           onSearchQueryChange = onSearchQueryChange,
@@ -523,7 +533,7 @@ private fun AgendaAdaptiveScreen(
           eventsByDate = uiState.eventsByDate,
           tasks = uiState.tasks,
           showWeekNumbers = uiState.preferences.showWeekNumbers,
-          onSelectDate = onSelectDate,
+          onSelectDate = selectDateAndScroll,
           onPreviousMonth = onPreviousMonth,
           onNextMonth = onNextMonth,
         )
@@ -536,6 +546,7 @@ private fun AgendaAdaptiveScreen(
       ) {
         AgendaStreamList(
           uiState = uiState,
+          scrollRequestId = scrollRequestId,
           onEventClick = onEventClick,
           onTaskClick = onTaskClick,
           onToggleTaskCompleted = onToggleTaskCompleted,
@@ -574,7 +585,7 @@ private fun AgendaAdaptiveScreen(
           title = { ScreenHeaderTitle("Cadence") },
           actions = {
             FilledTonalButton(
-              onClick = onJumpToToday,
+              onClick = jumpToTodayAndScroll,
               modifier = Modifier.testTag("today_button"),
             ) {
               Text("Today")
@@ -588,7 +599,7 @@ private fun AgendaAdaptiveScreen(
           eventsByDate = uiState.eventsByDate,
           tasks = uiState.tasks,
           showWeekNumbers = uiState.preferences.showWeekNumbers,
-          onSelectDate = onSelectDate,
+          onSelectDate = selectDateAndScroll,
           onPreviousMonth = onPreviousMonth,
           onNextMonth = onNextMonth,
         )
@@ -655,6 +666,7 @@ private fun AgendaAdaptiveScreen(
 
         AgendaStreamList(
           uiState = uiState,
+          scrollRequestId = scrollRequestId,
           onEventClick = onEventClick,
           onTaskClick = onTaskClick,
           onToggleTaskCompleted = onToggleTaskCompleted,
@@ -718,19 +730,26 @@ private fun AgendaAdaptiveScreen(
             isSearchVisible = isSearchVisible,
             onToggleSearch = onToggleSearch,
             onToggleMonthExpanded = onToggleMonthExpanded,
-            onJumpToToday = onJumpToToday,
+            onJumpToToday = jumpToTodayAndScroll,
             onPreviousMonth = onPreviousMonth,
             onNextMonth = onNextMonth,
             onSearchQueryChange = onSearchQueryChange,
             modifier = Modifier.padding(horizontal = 16.dp),
           )
 
-          AnimatedContent(
-            targetState = uiState.isMonthExpanded,
-            modifier = Modifier.fillMaxWidth(),
-            label = "calendar_expand_transition",
-          ) { expanded ->
-            if (expanded) {
+          TouchDrivenCalendarTransition(
+            isExpanded = uiState.isMonthExpanded,
+            onToggle = onToggleMonthExpanded,
+            weekContent = {
+              FantasticalWeekStrip(
+                selectedDate = uiState.selectedDate,
+                today = uiState.today,
+                eventsByDate = uiState.eventsByDate,
+                tasks = uiState.tasks,
+                onSelectDate = selectDateAndScroll,
+              )
+            },
+            monthContent = {
               FantasticalMonthGrid(
                 visibleMonth = uiState.visibleMonth,
                 selectedDate = uiState.selectedDate,
@@ -738,28 +757,19 @@ private fun AgendaAdaptiveScreen(
                 eventsByDate = uiState.eventsByDate,
                 tasks = uiState.tasks,
                 showWeekNumbers = uiState.preferences.showWeekNumbers,
-                onSelectDate = onSelectDate,
+                onSelectDate = selectDateAndScroll,
                 onPreviousMonth = onPreviousMonth,
                 onNextMonth = onNextMonth,
                 showMonthHeader = false,
-                onPullUpToCollapse = { if (uiState.isMonthExpanded) onToggleMonthExpanded() },
               )
-            } else {
-              FantasticalWeekStrip(
-                selectedDate = uiState.selectedDate,
-                today = uiState.today,
-                eventsByDate = uiState.eventsByDate,
-                tasks = uiState.tasks,
-                onSelectDate = onSelectDate,
-                onPullDownToExpand = { if (!uiState.isMonthExpanded) onToggleMonthExpanded() },
-              )
-            }
-          }
+            },
+          )
         }
       }
 
       AgendaStreamList(
         uiState = uiState,
+        scrollRequestId = scrollRequestId,
         onEventClick = onEventClick,
         onTaskClick = onTaskClick,
         onToggleTaskCompleted = onToggleTaskCompleted,
@@ -919,6 +929,7 @@ private fun AgendaHeaderBar(
 @Composable
 private fun AgendaStreamList(
   uiState: AgendaUiState,
+  scrollRequestId: Int,
   onEventClick: (CalendarEvent) -> Unit,
   onTaskClick: (TaskItem) -> Unit,
   onToggleTaskCompleted: (TaskItem) -> Unit,
@@ -935,12 +946,10 @@ private fun AgendaStreamList(
   modifier: Modifier = Modifier,
 ) {
   val listState = rememberLazyListState()
+  var lastSelectedDate by remember { mutableStateOf(uiState.selectedDate) }
+  var lastScrollRequestId by remember { mutableStateOf(scrollRequestId) }
   val upcomingDates = remember(uiState.selectedDate) {
     List(14) { offset -> uiState.selectedDate.plusDays(offset.toLong()) }
-  }
-
-  LaunchedEffect(uiState.selectedDate) {
-    listState.scrollToItem(0)
   }
 
   val unscheduledTasks = uiState.tasks.filter { it.dueDate == null }
@@ -961,14 +970,32 @@ private fun AgendaStreamList(
 
   val hasAnyEntries = dayBlocks.any { (_, events, tasks) -> events.isNotEmpty() || tasks.isNotEmpty() } ||
     unscheduledTasks.isNotEmpty()
-
   val hasContactActionNeedingPermission = !uiState.hasContactsPermission &&
     !uiState.preferences.hasDismissedContactsPrompt &&
     uiState.tasks.any { task -> task.smartActions.any { it is SmartAction.OpenContact } }
 
+  val selectedDayIndex = dayBlocks.indexOfFirst { (date, _, _) -> date == uiState.selectedDate }
+    .coerceAtLeast(0)
+  val leadingItemCount =
+    (if (!uiState.hasCalendarPermission) 1 else 0) +
+      (if (!uiState.isGoogleTasksConnected || uiState.googleTasksError != null) 1 else 0) +
+      (if (hasContactActionNeedingPermission) 1 else 0) +
+      (if (!hasAnyEntries && uiState.hasCalendarPermission) 1 else 0)
+  val selectedDayItemIndex = leadingItemCount + selectedDayIndex
+
+  LaunchedEffect(uiState.selectedDate, scrollRequestId, selectedDayItemIndex) {
+    if (lastSelectedDate != uiState.selectedDate || lastScrollRequestId != scrollRequestId) {
+      listState.animateScrollToItem(selectedDayItemIndex)
+      lastSelectedDate = uiState.selectedDate
+      lastScrollRequestId = scrollRequestId
+    }
+  }
+
   LazyColumn(
     state = listState,
-    modifier = modifier.fillMaxWidth(),
+    modifier = modifier
+      .fillMaxWidth()
+      .testTag("agenda_stream"),
     contentPadding = PaddingValues(top = 20.dp, bottom = 96.dp),
     verticalArrangement = Arrangement.spacedBy(20.dp),
   ) {

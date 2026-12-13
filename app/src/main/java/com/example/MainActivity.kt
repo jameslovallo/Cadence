@@ -74,8 +74,12 @@ class MainActivity : ComponentActivity() {
       systemEntityClassifier = textClassifierAdapter,
     )
     val naturalLanguageParser = NaturalLanguageParser(smartActionExtractor)
-    val calendarRepository = DeviceCalendarRepository(appContext, smartActionExtractor)
     val database = CadenceDatabase.getInstance(appContext)
+    val calendarRepository = DeviceCalendarRepository(
+      appContext,
+      smartActionExtractor,
+      database.calendarEventDao(),
+    )
     val taskRepository = RoomTaskRepository(database.taskDao(), smartActionExtractor)
     val googleTasksRepository = RestGoogleTasksRepository(smartActionExtractor)
     val preferencesRepository = UserPreferencesRepository(appContext)

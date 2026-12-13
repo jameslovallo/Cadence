@@ -1,12 +1,16 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.DragInteraction
@@ -43,19 +47,23 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -73,11 +81,110 @@ import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 private val MONTH_YEAR_FORMATTER = DateTimeFormatter.ofPattern("MMMM yyyy")
 private val DAY_LABEL_FORMATTER = DateTimeFormatter.ofPattern("EEE, MMM d")
 private const val WEEK_STRIP_PAST_DAYS = 730L
 private const val WEEK_STRIP_TOTAL_DAYS = 1461
+
+@Composable
+fun TouchDrivenCalendarTransition(
+  isExpanded: Boolean,
+  onToggle: () -> Unit,
+  weekContent: @Composable () -> Unit,
+  monthContent: @Composable () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  var progress by remember { mutableFloatStateOf(if (isExpanded) 1f else 0f) }
+  var dragRangePx by remember { mutableFloatStateOf(1f) }
+  var settleJob by remember { mutableStateOf<Job?>(null) }
+  val scope = rememberCoroutineScope()
+  val currentExpanded by rememberUpdatedState(isExpanded)
+  val currentOnToggle by rememberUpdatedState(onToggle)
+
+  fun settleTo(target: Float) {
+    settleJob?.cancel()
+    settleJob = scope.launch {
+      animate(
+        initialValue = progress,
+        targetValue = target,
+        animationSpec = tween(durationMillis = 220),
+      ) { value, _ -> progress = value }
+    }
+  }
+
+  LaunchedEffect(isExpanded) {
+    settleTo(if (isExpanded) 1f else 0f)
+  }
+
+  val dragState = rememberDraggableState { dragAmount ->
+    settleJob?.cancel()
+    progress = (progress + dragAmount / dragRangePx).coerceIn(0f, 1f)
+  }
+
+  SubcomposeLayout(
+    modifier = modifier
+      .fillMaxWidth()
+      .clipToBounds()
+      .testTag("calendar_transition")
+      .draggable(
+        state = dragState,
+        orientation = Orientation.Vertical,
+        onDragStarted = { _ -> settleJob?.cancel() },
+        onDragStopped = { velocity ->
+          val shouldExpand = when {
+            velocity > 700f -> true
+            velocity < -700f -> false
+            else -> progress >= 0.5f
+          }
+          if (shouldExpand != currentExpanded) {
+            currentOnToggle()
+          } else {
+            settleTo(if (shouldExpand) 1f else 0f)
+          }
+        },
+      ),
+  ) { constraints ->
+    val childConstraints = constraints.copy(minHeight = 0)
+    val weekSemantics = if (progress < 0.5f) Modifier else Modifier.clearAndSetSemantics {}
+    val monthSemantics = if (progress >= 0.5f) Modifier else Modifier.clearAndSetSemantics {}
+    val weekPlaceables = subcompose("week") {
+      Box(modifier = weekSemantics) { weekContent() }
+    }.map { it.measure(childConstraints) }
+    val monthPlaceables = subcompose("month") {
+      Box(modifier = monthSemantics) { monthContent() }
+    }.map { it.measure(childConstraints) }
+    val width = constraints.constrainWidth(
+      maxOf(
+        weekPlaceables.maxOfOrNull { it.width } ?: 0,
+        monthPlaceables.maxOfOrNull { it.width } ?: 0,
+      ),
+    )
+    val weekHeight = weekPlaceables.maxOfOrNull { it.height } ?: 0
+    val monthHeight = monthPlaceables.maxOfOrNull { it.height } ?: 0
+    dragRangePx = (monthHeight - weekHeight).coerceAtLeast(1).toFloat()
+    val height = constraints.constrainHeight(
+      (weekHeight + (monthHeight - weekHeight) * progress).toInt(),
+    )
+
+    layout(width, height) {
+      val monthAlpha = progress
+      val weekAlpha = 1f - progress
+      val placeablesToPlace = if (progress < 0.5f) {
+        listOf(monthPlaceables to monthAlpha, weekPlaceables to weekAlpha)
+      } else {
+        listOf(weekPlaceables to weekAlpha, monthPlaceables to monthAlpha)
+      }
+      placeablesToPlace.forEach { (placeables, alpha) ->
+        placeables.forEach { placeable ->
+          placeable.placeWithLayer(0, 0) { this.alpha = alpha }
+        }
+      }
+    }
+  }
+}
 
 @Composable
 fun FantasticalWeekStrip(
@@ -86,7 +193,6 @@ fun FantasticalWeekStrip(
   eventsByDate: Map<LocalDate, List<CalendarEvent>>,
   tasks: List<TaskItem>,
   onSelectDate: (LocalDate) -> Unit,
-  onPullDownToExpand: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val anchorDate = remember(today) { today.minusDays(WEEK_STRIP_PAST_DAYS) }
@@ -110,7 +216,6 @@ fun FantasticalWeekStrip(
   val overdueCount = remember(tasks, today) {
     tasks.count { !it.isCompleted && it.dueDate != null && it.dueDate.isBefore(today) }
   }
-  val pullThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
 
   val currentSelectedDate by rememberUpdatedState(selectedDate)
   val currentOnSelectDate by rememberUpdatedState(onSelectDate)
@@ -162,31 +267,7 @@ fun FantasticalWeekStrip(
   Surface(
     modifier = modifier
       .fillMaxWidth()
-      .testTag("week_strip")
-      .then(
-        if (onPullDownToExpand != null) {
-          Modifier.pointerInput(onPullDownToExpand) {
-            var totalDragY = 0f
-            var triggered = false
-            detectVerticalDragGestures(
-              onDragStart = {
-                totalDragY = 0f
-                triggered = false
-              },
-              onVerticalDrag = { change, dragAmount ->
-                totalDragY += dragAmount
-                if (!triggered && totalDragY > pullThresholdPx) {
-                  triggered = true
-                  change.consume()
-                  onPullDownToExpand()
-                }
-              },
-            )
-          }
-        } else {
-          Modifier
-        }
-      ),
+      .testTag("week_strip"),
     color = Color.Transparent,
     shape = RectangleShape,
   ) {
@@ -196,7 +277,7 @@ fun FantasticalWeekStrip(
           .fillMaxWidth()
           .padding(
             top = 8.dp,
-            bottom = if (onPullDownToExpand != null) 4.dp else 8.dp,
+            bottom = 8.dp,
           ),
       ) {
         val dayWidth = (maxWidth - 12.dp).coerceAtLeast(0.dp) / 7f
@@ -279,22 +360,6 @@ fun FantasticalWeekStrip(
           }
         }
       }
-      if (onPullDownToExpand != null) {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 5.dp),
-          contentAlignment = Alignment.Center,
-        ) {
-          Box(
-            modifier = Modifier
-              .width(32.dp)
-              .height(3.dp)
-              .clip(CircleShape)
-              .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)),
-          )
-        }
-      }
     }
   }
 }
@@ -311,7 +376,6 @@ fun FantasticalMonthGrid(
   onSelectDate: (LocalDate) -> Unit,
   onPreviousMonth: () -> Unit,
   onNextMonth: () -> Unit,
-  onPullUpToCollapse: (() -> Unit)? = null,
   showMonthHeader: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
@@ -323,37 +387,12 @@ fun FantasticalMonthGrid(
   val openTasks = tasks.filter { !it.isCompleted }
   val overdueCount = openTasks.count { it.dueDate != null && it.dueDate.isBefore(today) }
   val weekFields = WeekFields.of(Locale.getDefault())
-  val collapseThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
   val monthSwipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
 
   Column(
     modifier = modifier
       .fillMaxWidth()
       .testTag("month_grid")
-      .then(
-        if (onPullUpToCollapse != null) {
-          Modifier.pointerInput(onPullUpToCollapse) {
-            var totalDragY = 0f
-            var triggered = false
-            detectVerticalDragGestures(
-              onDragStart = {
-                totalDragY = 0f
-                triggered = false
-              },
-              onVerticalDrag = { change, dragAmount ->
-                totalDragY += dragAmount
-                if (!triggered && totalDragY < -collapseThresholdPx) {
-                  triggered = true
-                  change.consume()
-                  onPullUpToCollapse()
-                }
-              },
-            )
-          }
-        } else {
-          Modifier
-        }
-      )
       .pointerInput(onPreviousMonth, onNextMonth, monthSwipeThresholdPx) {
         var totalDragX = 0f
         var triggered = false
@@ -380,7 +419,7 @@ fun FantasticalMonthGrid(
           start = if (showMonthHeader) 12.dp else 6.dp,
           top = 12.dp,
           end = if (showMonthHeader) 12.dp else 6.dp,
-          bottom = if (onPullUpToCollapse != null) 6.dp else 12.dp,
+          bottom = 12.dp,
         ),
     ) {
       if (showMonthHeader) {
@@ -554,21 +593,6 @@ fun FantasticalMonthGrid(
               )
             }
           }
-        }
-      }
-      if (onPullUpToCollapse != null) {
-        Spacer(modifier = Modifier.height(6.dp))
-        Box(
-          modifier = Modifier.fillMaxWidth(),
-          contentAlignment = Alignment.Center,
-        ) {
-          Box(
-            modifier = Modifier
-              .width(32.dp)
-              .height(3.dp)
-              .clip(CircleShape)
-              .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)),
-          )
         }
       }
     }

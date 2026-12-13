@@ -1,0 +1,50 @@
+package com.example.data.local
+
+import androidx.room.Entity
+import com.example.domain.model.CalendarEvent
+
+@Entity(tableName = "calendar_events", primaryKeys = ["id", "startMillis"])
+data class CalendarEventEntity(
+  val id: Long,
+  val startMillis: Long,
+  val calendarId: Long,
+  val calendarName: String,
+  val title: String,
+  val description: String,
+  val location: String,
+  val endMillis: Long,
+  val allDay: Boolean,
+  val colorInt: Int,
+  val cachedAtMillis: Long,
+) {
+  fun toDomain(): CalendarEvent =
+    CalendarEvent(
+      id = id,
+      calendarId = calendarId,
+      calendarName = calendarName,
+      title = title,
+      description = description,
+      location = location,
+      startMillis = startMillis,
+      endMillis = endMillis,
+      allDay = allDay,
+      colorInt = colorInt,
+    )
+
+  companion object {
+    fun fromDomain(event: CalendarEvent, cachedAtMillis: Long): CalendarEventEntity =
+      CalendarEventEntity(
+        id = event.id,
+        startMillis = event.startMillis,
+        calendarId = event.calendarId,
+        calendarName = event.calendarName,
+        title = event.title,
+        description = event.description,
+        location = event.location,
+        endMillis = event.endMillis,
+        allDay = event.allDay,
+        colorInt = event.colorInt,
+        cachedAtMillis = cachedAtMillis,
+      )
+  }
+}

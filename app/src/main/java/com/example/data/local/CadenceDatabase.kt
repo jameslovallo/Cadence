@@ -4,10 +4,13 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [TaskEntity::class], version = 1, exportSchema = false)
+@Database(entities = [TaskEntity::class, CalendarEventEntity::class], version = 2, exportSchema = false)
 abstract class CadenceDatabase : RoomDatabase() {
   abstract fun taskDao(): TaskDao
+  abstract fun calendarEventDao(): CalendarEventDao
 
   companion object {
     @Volatile private var instance: CadenceDatabase? = null
@@ -18,7 +21,28 @@ abstract class CadenceDatabase : RoomDatabase() {
           context.applicationContext,
           CadenceDatabase::class.java,
           "cadence.db",
-        ).build().also { instance = it }
+        ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+      }
+    }
+
+    private val MIGRATION_1_2 = object : Migration(1, 2) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """CREATE TABLE IF NOT EXISTS `calendar_events` (
+            `id` INTEGER NOT NULL,
+            `startMillis` INTEGER NOT NULL,
+            `calendarId` INTEGER NOT NULL,
+            `calendarName` TEXT NOT NULL,
+            `title` TEXT NOT NULL,
+            `description` TEXT NOT NULL,
+            `location` TEXT NOT NULL,
+            `endMillis` INTEGER NOT NULL,
+            `allDay` INTEGER NOT NULL,
+            `colorInt` INTEGER NOT NULL,
+            `cachedAtMillis` INTEGER NOT NULL,
+            PRIMARY KEY(`id`, `startMillis`)
+          )""".trimIndent()
+        )
       }
     }
   }

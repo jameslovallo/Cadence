@@ -243,8 +243,27 @@ class AgendaViewModel(
     internalState.update { it.copy(isLoadingEvents = true) }
     val startDate = month.minusMonths(1).atDay(1)
     val endDate = month.plusMonths(1).atEndOfMonth()
+    val cachedEvents = runCatching {
+      calendarRepository.loadCachedEvents(startDate, endDate, hiddenCalendarIds)
+    }.getOrDefault(emptyList())
+    internalState.update { state ->
+      state.copy(eventsByDate = groupEventsByDate(cachedEvents, startDate, endDate))
+    }
+
     val calendars = calendarRepository.loadCalendars(hiddenCalendarIds)
     val calendarNamesById = calendars.associate { it.id to it.displayName }
+    val namedCachedEvents = cachedEvents.map { event ->
+      val freshName = calendarNamesById[event.calendarId]?.takeIf { it.isNotBlank() }
+      if (freshName != null && freshName != event.calendarName) {
+        event.copy(calendarName = freshName)
+      } else {
+        event
+      }
+    }
+    internalState.update { state ->
+      state.copy(eventsByDate = groupEventsByDate(namedCachedEvents, startDate, endDate))
+    }
+
     val events = calendarRepository.loadEvents(startDate, endDate, hiddenCalendarIds).map { event ->
       val freshName = calendarNamesById[event.calendarId]?.takeIf { it.isNotBlank() }
       if (freshName != null && freshName != event.calendarName) {
@@ -253,20 +272,8 @@ class AgendaViewModel(
         event
       }
     }
-
-    val zone = ZoneId.systemDefault()
-    val grouped = mutableMapOf<LocalDate, MutableList<CalendarEvent>>()
-    for (event in events) {
-      val eventStartDate = Instant.ofEpochMilli(event.startMillis).atZone(zone).toLocalDate()
-      val effectiveEndMillis = if (event.endMillis > event.startMillis) event.endMillis - 1 else event.startMillis
-      val eventEndDate = Instant.ofEpochMilli(effectiveEndMillis).atZone(zone).toLocalDate()
-      var cursor = maxOf(eventStartDate, startDate)
-      val clampedEnd = minOf(eventEndDate, endDate)
-      while (!cursor.isAfter(clampedEnd)) {
-        grouped.getOrPut(cursor) { mutableListOf() }.add(event)
-        cursor = cursor.plusDays(1)
-      }
-    }
+    runCatching { calendarRepository.cacheEvents(startDate, endDate, events) }
+    val grouped = groupEventsByDate(events, startDate, endDate)
     internalState.update { state ->
       val updatedInspected = when (val inspected = state.inspectedItem) {
         is InspectableItem.Event -> {
@@ -286,6 +293,27 @@ class AgendaViewModel(
         inspectedItem = updatedInspected,
       )
     }
+  }
+
+  private fun groupEventsByDate(
+    events: List<CalendarEvent>,
+    startDate: LocalDate,
+    endDate: LocalDate,
+  ): Map<LocalDate, List<CalendarEvent>> {
+    val zone = ZoneId.systemDefault()
+    val grouped = mutableMapOf<LocalDate, MutableList<CalendarEvent>>()
+    for (event in events) {
+      val eventStartDate = Instant.ofEpochMilli(event.startMillis).atZone(zone).toLocalDate()
+      val effectiveEndMillis = if (event.endMillis > event.startMillis) event.endMillis - 1 else event.startMillis
+      val eventEndDate = Instant.ofEpochMilli(effectiveEndMillis).atZone(zone).toLocalDate()
+      var cursor = maxOf(eventStartDate, startDate)
+      val clampedEnd = minOf(eventEndDate, endDate)
+      while (!cursor.isAfter(clampedEnd)) {
+        grouped.getOrPut(cursor) { mutableListOf() }.add(event)
+        cursor = cursor.plusDays(1)
+      }
+    }
+    return grouped
   }
 
   fun onGoogleTasksTokenReceived(accessToken: String) {
