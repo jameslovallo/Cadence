@@ -859,7 +859,7 @@ private fun AgendaStreamList(
   LazyColumn(
     state = listState,
     modifier = modifier.fillMaxWidth(),
-    contentPadding = PaddingValues(bottom = 96.dp),
+    contentPadding = PaddingValues(top = 20.dp, bottom = 96.dp),
     verticalArrangement = Arrangement.spacedBy(20.dp),
   ) {
     if (!uiState.hasCalendarPermission) {
