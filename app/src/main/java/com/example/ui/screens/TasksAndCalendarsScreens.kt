@@ -70,7 +70,7 @@ fun TasksScreen(
   onExecuteSmartAction: (SmartAction) -> Unit,
   onSetShowCompletedTasks: (Boolean) -> Unit,
 ) {
-  val horizontalPad = 16.dp
+  val horizontalPad = 12.dp
   val activeTasks = uiState.tasks.filter { !it.isCompleted }
   val completedTasks = uiState.tasks.filter { it.isCompleted }
   val activeTasksByList = activeTasks.groupBy { it.listName.ifBlank { "My Tasks" } }.toSortedMap()
@@ -398,7 +398,7 @@ fun CalendarsAndSettingsScreen(
     modifier = Modifier
       .fillMaxSize()
       .statusBarsPadding(),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     horizontalAlignment = Alignment.Start,
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {

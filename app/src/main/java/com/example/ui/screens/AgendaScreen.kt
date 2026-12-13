@@ -392,7 +392,7 @@ private fun AgendaAdaptiveScreen(
       modifier = Modifier
         .fillMaxSize()
         .statusBarsPadding()
-        .padding(horizontal = 16.dp, vertical = 8.dp),
+        .padding(horizontal = 12.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Column(
@@ -455,7 +455,7 @@ private fun AgendaAdaptiveScreen(
       modifier = Modifier
         .fillMaxSize()
         .statusBarsPadding()
-        .padding(horizontal = 16.dp, vertical = 8.dp),
+        .padding(horizontal = 12.dp, vertical = 8.dp),
       horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
       // Left Sidebar Pane: Month Calendar + Filters + Native Quick Links
@@ -605,7 +605,7 @@ private fun AgendaAdaptiveScreen(
           modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           AgendaHeaderBar(
@@ -669,7 +669,7 @@ private fun AgendaAdaptiveScreen(
         onOpenTaskEditor = { onOpenTaskEditor(null) },
         modifier = Modifier
           .weight(1f)
-          .padding(horizontal = 16.dp),
+          .padding(horizontal = 12.dp),
       )
     }
   }
