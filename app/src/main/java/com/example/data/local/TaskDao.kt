@@ -1,0 +1,26 @@
+package com.example.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface TaskDao {
+  @Query("SELECT * FROM tasks ORDER BY isCompleted ASC, COALESCE(dueDateEpochDay, 99999999) ASC, COALESCE(dueTimeSecondOfDay, 86400) ASC, createdAtMillis DESC")
+  fun observeAllTasks(): Flow<List<TaskEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsert(task: TaskEntity): Long
+
+  @Update
+  suspend fun update(task: TaskEntity)
+
+  @Query("UPDATE tasks SET isCompleted = :completed WHERE id = :taskId")
+  suspend fun setCompleted(taskId: Long, completed: Boolean)
+
+  @Query("DELETE FROM tasks WHERE id = :taskId")
+  suspend fun deleteById(taskId: Long)
+}

@@ -1,0 +1,1332 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Contacts
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.window.core.layout.WindowWidthSizeClass
+import com.example.domain.model.AgendaFilter
+import com.example.domain.model.CalendarEvent
+import com.example.domain.model.NaturalLanguageDraft
+import com.example.domain.model.SmartAction
+import com.example.domain.model.TaskItem
+import com.example.domain.parser.SmartActionExtractor
+import com.example.ui.agenda.AgendaUiState
+import com.example.ui.agenda.AppSection
+import com.example.ui.agenda.InspectableItem
+import com.example.ui.components.EventAgendaRow
+import com.example.ui.components.FantasticalMonthGrid
+import com.example.ui.components.FantasticalWeekStrip
+import com.example.ui.components.QuickAddBottomSheet
+import com.example.ui.components.TaskAgendaRow
+import com.example.ui.components.TaskEditorBottomSheet
+import com.example.ui.components.actionVisualSpec
+import com.example.ui.components.formatLocalTime
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private val HEADER_MONTH_FORMATTER = DateTimeFormatter.ofPattern("MMMM yyyy")
+private val DAY_SECTION_FORMATTER = DateTimeFormatter.ofPattern("EEE, MMM d")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CadenceRootScreen(
+  uiState: AgendaUiState,
+  smartActionExtractor: SmartActionExtractor,
+  snackbarHostState: SnackbarHostState,
+  isSearchVisible: Boolean,
+  onToggleSearch: (Boolean) -> Unit,
+  onSelectSection: (AppSection) -> Unit,
+  onSelectDate: (LocalDate) -> Unit,
+  onJumpToToday: () -> Unit,
+  onPreviousMonth: () -> Unit,
+  onNextMonth: () -> Unit,
+  onToggleMonthExpanded: () -> Unit,
+  onSelectFilter: (AgendaFilter) -> Unit,
+  onSearchQueryChange: (String) -> Unit,
+  onRequestCalendarPermission: () -> Unit,
+  onRequestContactsPermission: () -> Unit,
+  onDismissContactsPrompt: () -> Unit,
+  onOpenSettings: () -> Unit,
+  onOpenEventInGoogleCalendar: (CalendarEvent) -> Unit,
+  onEditEventInGoogleCalendar: (CalendarEvent) -> Unit,
+  onCreateEventInGoogleCalendar: (NaturalLanguageDraft?) -> Unit,
+  onOpenGoogleTasks: () -> Unit,
+  onInspectItem: (InspectableItem?) -> Unit,
+  onExecuteSmartAction: (SmartAction) -> Unit,
+  onToggleTaskCompleted: (TaskItem) -> Unit,
+  onOpenTaskEditor: (TaskItem?) -> Unit,
+  onCloseTaskEditor: () -> Unit,
+  onSaveTask: (Long, String, String, LocalDate?, LocalTime?, String) -> Unit,
+  onDeleteTask: (Long) -> Unit,
+  onOpenQuickAdd: (Boolean?) -> Unit,
+  onCloseQuickAdd: () -> Unit,
+  onQuickAddInputChange: (String) -> Unit,
+  onQuickAddForceTaskChange: (Boolean?) -> Unit,
+  onSaveQuickAddTask: () -> Unit,
+  onToggleCalendarVisibility: (Long) -> Unit,
+  onSetShowCompletedTasks: (Boolean) -> Unit,
+  onSetUse24HourFormat: (Boolean) -> Unit,
+  onSetShowWeekNumbers: (Boolean) -> Unit,
+  adaptiveInfo: androidx.compose.material3.adaptive.WindowAdaptiveInfo = currentWindowAdaptiveInfo(),
+) {
+  val widthSizeClass = adaptiveInfo.windowSizeClass.windowWidthSizeClass
+  val isMediumOrWider = widthSizeClass != WindowWidthSizeClass.COMPACT
+  val isExpanded = widthSizeClass == WindowWidthSizeClass.EXPANDED
+  val isTabletop = adaptiveInfo.windowPosture.isTabletop
+
+  NavigationSuiteScaffold(
+    navigationSuiteItems = {
+      item(
+        icon = {
+          Icon(
+            imageVector = if (uiState.currentSection == AppSection.AGENDA) {
+              Icons.Filled.CalendarToday
+            } else {
+              Icons.Outlined.CalendarToday
+            },
+            contentDescription = "Agenda",
+          )
+        },
+        label = { Text("Agenda") },
+        selected = uiState.currentSection == AppSection.AGENDA,
+        onClick = { onSelectSection(AppSection.AGENDA) },
+      )
+      item(
+        icon = {
+          Icon(
+            imageVector = if (uiState.currentSection == AppSection.TASKS) {
+              Icons.Filled.CheckCircle
+            } else {
+              Icons.Outlined.CheckCircle
+            },
+            contentDescription = "Tasks",
+          )
+        },
+        label = { Text("Tasks") },
+        selected = uiState.currentSection == AppSection.TASKS,
+        onClick = { onSelectSection(AppSection.TASKS) },
+      )
+      item(
+        icon = {
+          Icon(
+            imageVector = if (uiState.currentSection == AppSection.CALENDARS) {
+              Icons.Filled.Tune
+            } else {
+              Icons.Outlined.Tune
+            },
+            contentDescription = "Calendars & Preferences",
+          )
+        },
+        label = { Text("Calendars") },
+        selected = uiState.currentSection == AppSection.CALENDARS,
+        onClick = { onSelectSection(AppSection.CALENDARS) },
+      )
+    },
+  ) {
+    Scaffold(
+      contentWindowInsets = WindowInsets.safeDrawing,
+      snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+      floatingActionButton = {
+        if (uiState.currentSection != AppSection.CALENDARS) {
+          ExtendedFloatingActionButton(
+            onClick = {
+              onOpenQuickAdd(if (uiState.currentSection == AppSection.TASKS) true else null)
+            },
+            icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+            text = { Text(if (uiState.currentSection == AppSection.TASKS) "Add Task" else "Quick Add") },
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.testTag("quick_add_fab"),
+          )
+        }
+      },
+    ) { innerPadding ->
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(innerPadding),
+      ) {
+        when (uiState.currentSection) {
+          AppSection.AGENDA -> {
+            AgendaAdaptiveScreen(
+              uiState = uiState,
+              isMediumOrWider = isMediumOrWider,
+              isExpanded = isExpanded,
+              isTabletop = isTabletop,
+              isSearchVisible = isSearchVisible,
+              onToggleSearch = onToggleSearch,
+              onSelectDate = onSelectDate,
+              onJumpToToday = onJumpToToday,
+              onPreviousMonth = onPreviousMonth,
+              onNextMonth = onNextMonth,
+              onToggleMonthExpanded = onToggleMonthExpanded,
+              onSelectFilter = onSelectFilter,
+              onSearchQueryChange = onSearchQueryChange,
+              onRequestCalendarPermission = onRequestCalendarPermission,
+              onRequestContactsPermission = onRequestContactsPermission,
+              onDismissContactsPrompt = onDismissContactsPrompt,
+              onOpenSettings = onOpenSettings,
+              onEventClick = { event ->
+                if (isExpanded) {
+                  onInspectItem(InspectableItem.Event(event))
+                } else {
+                  onOpenEventInGoogleCalendar(event)
+                }
+              },
+              onOpenEventInGoogleCalendar = onOpenEventInGoogleCalendar,
+              onEditEventInGoogleCalendar = onEditEventInGoogleCalendar,
+              onCreateEventInGoogleCalendar = { onCreateEventInGoogleCalendar(null) },
+              onTaskClick = { task ->
+                if (isExpanded) {
+                  onInspectItem(InspectableItem.Task(task))
+                } else {
+                  onOpenTaskEditor(task)
+                }
+              },
+              onToggleTaskCompleted = onToggleTaskCompleted,
+              onOpenTaskEditor = onOpenTaskEditor,
+              onOpenGoogleTasks = onOpenGoogleTasks,
+              onExecuteSmartAction = onExecuteSmartAction,
+              onDismissInspector = { onInspectItem(null) },
+            )
+          }
+          AppSection.TASKS -> {
+            TasksScreen(
+              uiState = uiState,
+              isMediumOrWider = isMediumOrWider,
+              onToggleTaskCompleted = onToggleTaskCompleted,
+              onOpenTaskEditor = onOpenTaskEditor,
+              onOpenGoogleTasks = onOpenGoogleTasks,
+              onExecuteSmartAction = onExecuteSmartAction,
+              onRequestContactsPermission = onRequestContactsPermission,
+              onSetShowCompletedTasks = onSetShowCompletedTasks,
+            )
+          }
+          AppSection.CALENDARS -> {
+            CalendarsAndSettingsScreen(
+              uiState = uiState,
+              onRequestCalendarPermission = onRequestCalendarPermission,
+              onRequestContactsPermission = onRequestContactsPermission,
+              onOpenSettings = onOpenSettings,
+              onToggleCalendarVisibility = onToggleCalendarVisibility,
+              onSetShowCompletedTasks = onSetShowCompletedTasks,
+              onSetUse24HourFormat = onSetUse24HourFormat,
+              onSetShowWeekNumbers = onSetShowWeekNumbers,
+              onOpenGoogleTasks = onOpenGoogleTasks,
+              onCreateEventInGoogleCalendar = { onCreateEventInGoogleCalendar(null) },
+            )
+          }
+        }
+      }
+    }
+  }
+
+  if (uiState.isQuickAddOpen) {
+    QuickAddBottomSheet(
+      input = uiState.quickAddInput,
+      forceTask = uiState.quickAddForceTask,
+      draft = uiState.quickAddDraft,
+      use24HourFormat = uiState.preferences.use24HourFormat,
+      onInputChange = onQuickAddInputChange,
+      onForceTaskChange = onQuickAddForceTaskChange,
+      onDismiss = onCloseQuickAdd,
+      onCreateInGoogleCalendar = { draft ->
+        onCloseQuickAdd()
+        onCreateEventInGoogleCalendar(draft)
+      },
+      onSaveTask = onSaveQuickAddTask,
+      onOpenGoogleTasks = {
+        onCloseQuickAdd()
+        onOpenGoogleTasks()
+      },
+    )
+  }
+
+  uiState.editingTask?.let { editing ->
+    TaskEditorBottomSheet(
+      task = editing,
+      smartActionExtractor = smartActionExtractor,
+      onDismiss = onCloseTaskEditor,
+      onSave = { id, title, notes, dueDate, listName ->
+        onSaveTask(id, title, notes, dueDate, editing.dueTime, listName)
+      },
+      onDelete = onDeleteTask,
+      onOpenGoogleTasks = {
+        onCloseTaskEditor()
+        onOpenGoogleTasks()
+      },
+      onExecuteSmartAction = onExecuteSmartAction,
+    )
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AgendaAdaptiveScreen(
+  uiState: AgendaUiState,
+  isMediumOrWider: Boolean,
+  isExpanded: Boolean,
+  isTabletop: Boolean,
+  isSearchVisible: Boolean,
+  onToggleSearch: (Boolean) -> Unit,
+  onSelectDate: (LocalDate) -> Unit,
+  onJumpToToday: () -> Unit,
+  onPreviousMonth: () -> Unit,
+  onNextMonth: () -> Unit,
+  onToggleMonthExpanded: () -> Unit,
+  onSelectFilter: (AgendaFilter) -> Unit,
+  onSearchQueryChange: (String) -> Unit,
+  onRequestCalendarPermission: () -> Unit,
+  onRequestContactsPermission: () -> Unit,
+  onDismissContactsPrompt: () -> Unit,
+  onOpenSettings: () -> Unit,
+  onEventClick: (CalendarEvent) -> Unit,
+  onOpenEventInGoogleCalendar: (CalendarEvent) -> Unit,
+  onEditEventInGoogleCalendar: (CalendarEvent) -> Unit,
+  onCreateEventInGoogleCalendar: () -> Unit,
+  onTaskClick: (TaskItem) -> Unit,
+  onToggleTaskCompleted: (TaskItem) -> Unit,
+  onOpenTaskEditor: (TaskItem?) -> Unit,
+  onOpenGoogleTasks: () -> Unit,
+  onExecuteSmartAction: (SmartAction) -> Unit,
+  onDismissInspector: () -> Unit,
+) {
+  if (isTabletop) {
+    // Foldable tabletop posture: calendar on top half, scrollable agenda on bottom half
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(horizontal = 16.dp, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Column(
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        AgendaHeaderBar(
+          uiState = uiState,
+          isMonthCollapsible = false,
+          isSearchVisible = isSearchVisible,
+          onToggleSearch = onToggleSearch,
+          onToggleMonthExpanded = onToggleMonthExpanded,
+          onJumpToToday = onJumpToToday,
+          onSearchQueryChange = onSearchQueryChange,
+        )
+        FantasticalMonthGrid(
+          visibleMonth = uiState.visibleMonth,
+          selectedDate = uiState.selectedDate,
+          today = uiState.today,
+          eventsByDate = uiState.eventsByDate,
+          tasks = uiState.tasks,
+          showWeekNumbers = uiState.preferences.showWeekNumbers,
+          onSelectDate = onSelectDate,
+          onPreviousMonth = onPreviousMonth,
+          onNextMonth = onNextMonth,
+        )
+      }
+      Column(
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        AgendaFilterSegmentedRow(
+          activeFilter = uiState.activeFilter,
+          onSelectFilter = onSelectFilter,
+        )
+        AgendaStreamList(
+          uiState = uiState,
+          onEventClick = onEventClick,
+          onTaskClick = onTaskClick,
+          onToggleTaskCompleted = onToggleTaskCompleted,
+          onExecuteSmartAction = onExecuteSmartAction,
+          onRequestCalendarPermission = onRequestCalendarPermission,
+          onRequestContactsPermission = onRequestContactsPermission,
+          onDismissContactsPrompt = onDismissContactsPrompt,
+          onOpenSettings = onOpenSettings,
+          onCreateEventInGoogleCalendar = onCreateEventInGoogleCalendar,
+          onOpenTaskEditor = { onOpenTaskEditor(null) },
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+  } else if (isMediumOrWider) {
+    // Tablet / Desktop / Unfolded Foldable two-or-three pane Fantastical layout
+    Row(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(horizontal = 20.dp, vertical = 14.dp),
+      horizontalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+      // Left Sidebar Pane: Month Calendar + Filters + Native Quick Links
+      Column(
+        modifier = Modifier
+          .width(340.dp)
+          .fillMaxHeight()
+          .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "Cadence",
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          FilledTonalButton(
+            onClick = onJumpToToday,
+            modifier = Modifier.testTag("today_button"),
+          ) {
+            Text("Today")
+          }
+        }
+
+        FantasticalMonthGrid(
+          visibleMonth = uiState.visibleMonth,
+          selectedDate = uiState.selectedDate,
+          today = uiState.today,
+          eventsByDate = uiState.eventsByDate,
+          tasks = uiState.tasks,
+          showWeekNumbers = uiState.preferences.showWeekNumbers,
+          onSelectDate = onSelectDate,
+          onPreviousMonth = onPreviousMonth,
+          onNextMonth = onNextMonth,
+        )
+
+        AgendaFilterSegmentedRow(
+          activeFilter = uiState.activeFilter,
+          onSelectFilter = onSelectFilter,
+        )
+
+        OutlinedTextField(
+          value = uiState.searchQuery,
+          onValueChange = onSearchQueryChange,
+          placeholder = { Text("Search events & tasks") },
+          leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+          trailingIcon = {
+            if (uiState.searchQuery.isNotEmpty()) {
+              IconButton(onClick = { onSearchQueryChange("") }) {
+                Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+              }
+            }
+          },
+          singleLine = true,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("desktop_search_field"),
+        )
+
+        // Direct hand-off buttons to Google Calendar & Google Tasks
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          OutlinedButton(
+            onClick = onCreateEventInGoogleCalendar,
+            modifier = Modifier.weight(1f),
+          ) {
+            Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("GCal", maxLines = 1)
+          }
+          OutlinedButton(
+            onClick = onOpenGoogleTasks,
+            modifier = Modifier.weight(1f),
+          ) {
+            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Tasks", maxLines = 1)
+          }
+        }
+      }
+
+      // Main Agenda Stream Pane
+      Column(
+        modifier = Modifier
+          .weight(1f)
+          .fillMaxHeight(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Text(
+          text = formatSelectedDayTitle(uiState.selectedDate, uiState.today),
+          style = MaterialTheme.typography.titleLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+
+        AgendaStreamList(
+          uiState = uiState,
+          onEventClick = onEventClick,
+          onTaskClick = onTaskClick,
+          onToggleTaskCompleted = onToggleTaskCompleted,
+          onExecuteSmartAction = onExecuteSmartAction,
+          onRequestCalendarPermission = onRequestCalendarPermission,
+          onRequestContactsPermission = onRequestContactsPermission,
+          onDismissContactsPrompt = onDismissContactsPrompt,
+          onOpenSettings = onOpenSettings,
+          onCreateEventInGoogleCalendar = onCreateEventInGoogleCalendar,
+          onOpenTaskEditor = { onOpenTaskEditor(null) },
+          modifier = Modifier
+            .weight(1f)
+            .widthIn(max = 760.dp),
+        )
+      }
+
+      // Supporting Inspector Pane on Expanded Desktop/Tablet when an item is selected
+      if (isExpanded && uiState.inspectedItem != null) {
+        InspectorSupportingPane(
+          item = uiState.inspectedItem,
+          use24HourFormat = uiState.preferences.use24HourFormat,
+          onDismiss = onDismissInspector,
+          onOpenEventInGoogleCalendar = onOpenEventInGoogleCalendar,
+          onEditEventInGoogleCalendar = onEditEventInGoogleCalendar,
+          onOpenTaskEditor = onOpenTaskEditor,
+          onOpenGoogleTasks = onOpenGoogleTasks,
+          onExecuteSmartAction = onExecuteSmartAction,
+          modifier = Modifier
+            .width(320.dp)
+            .fillMaxHeight(),
+        )
+      }
+    }
+  } else {
+    // Compact Phone Layout: Authentic Fantastical collapsible week ticker + agenda feed
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(horizontal = 16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Spacer(modifier = Modifier.height(2.dp))
+      AgendaHeaderBar(
+        uiState = uiState,
+        isMonthCollapsible = true,
+        isSearchVisible = isSearchVisible,
+        onToggleSearch = onToggleSearch,
+        onToggleMonthExpanded = onToggleMonthExpanded,
+        onJumpToToday = onJumpToToday,
+        onSearchQueryChange = onSearchQueryChange,
+      )
+
+      AnimatedContent(
+        targetState = uiState.isMonthExpanded,
+        label = "calendar_expand_transition",
+      ) { expanded ->
+        if (expanded) {
+          FantasticalMonthGrid(
+            visibleMonth = uiState.visibleMonth,
+            selectedDate = uiState.selectedDate,
+            today = uiState.today,
+            eventsByDate = uiState.eventsByDate,
+            tasks = uiState.tasks,
+            showWeekNumbers = uiState.preferences.showWeekNumbers,
+            onSelectDate = onSelectDate,
+            onPreviousMonth = onPreviousMonth,
+            onNextMonth = onNextMonth,
+          )
+        } else {
+          FantasticalWeekStrip(
+            selectedDate = uiState.selectedDate,
+            today = uiState.today,
+            eventsByDate = uiState.eventsByDate,
+            tasks = uiState.tasks,
+            onSelectDate = onSelectDate,
+          )
+        }
+      }
+
+      AgendaFilterSegmentedRow(
+        activeFilter = uiState.activeFilter,
+        onSelectFilter = onSelectFilter,
+      )
+
+      AgendaStreamList(
+        uiState = uiState,
+        onEventClick = onEventClick,
+        onTaskClick = onTaskClick,
+        onToggleTaskCompleted = onToggleTaskCompleted,
+        onExecuteSmartAction = onExecuteSmartAction,
+        onRequestCalendarPermission = onRequestCalendarPermission,
+        onRequestContactsPermission = onRequestContactsPermission,
+        onDismissContactsPrompt = onDismissContactsPrompt,
+        onOpenSettings = onOpenSettings,
+        onCreateEventInGoogleCalendar = onCreateEventInGoogleCalendar,
+        onOpenTaskEditor = { onOpenTaskEditor(null) },
+        modifier = Modifier.weight(1f),
+      )
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AgendaHeaderBar(
+  uiState: AgendaUiState,
+  isMonthCollapsible: Boolean,
+  isSearchVisible: Boolean,
+  onToggleSearch: (Boolean) -> Unit,
+  onToggleMonthExpanded: () -> Unit,
+  onJumpToToday: () -> Unit,
+  onSearchQueryChange: (String) -> Unit,
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      val monthTitle = uiState.visibleMonth.format(HEADER_MONTH_FORMATTER)
+      if (isMonthCollapsible) {
+        TextButton(
+          onClick = onToggleMonthExpanded,
+          modifier = Modifier.testTag("month_toggle_button"),
+        ) {
+          Text(
+            text = monthTitle,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Icon(
+            imageVector = if (uiState.isMonthExpanded) {
+              Icons.Outlined.ExpandLess
+            } else {
+              Icons.Outlined.ExpandMore
+            },
+            contentDescription = if (uiState.isMonthExpanded) "Collapse month" else "Expand month",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      } else {
+        Text(
+          text = monthTitle,
+          style = MaterialTheme.typography.titleLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+      }
+
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        if (uiState.selectedDate != uiState.today) {
+          FilledTonalButton(
+            onClick = onJumpToToday,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.testTag("today_button"),
+          ) {
+            Text("Today", style = MaterialTheme.typography.labelMedium)
+          }
+        }
+        TooltipBox(
+          positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+          tooltip = { PlainTooltip { Text("Search schedule") } },
+          state = rememberTooltipState(),
+        ) {
+          IconButton(
+            onClick = { onToggleSearch(!isSearchVisible) },
+            modifier = Modifier.testTag("search_toggle_button"),
+          ) {
+            Icon(
+              imageVector = if (isSearchVisible) Icons.Outlined.Close else Icons.Outlined.Search,
+              contentDescription = if (isSearchVisible) "Close search" else "Search",
+            )
+          }
+        }
+      }
+    }
+
+    AnimatedVisibility(
+      visible = isSearchVisible,
+      enter = expandVertically(spring()) + fadeIn(),
+      exit = shrinkVertically(spring()) + fadeOut(),
+    ) {
+      OutlinedTextField(
+        value = uiState.searchQuery,
+        onValueChange = onSearchQueryChange,
+        placeholder = { Text("Search events, locations, or tasks") },
+        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+        trailingIcon = {
+          if (uiState.searchQuery.isNotEmpty()) {
+            IconButton(onClick = { onSearchQueryChange("") }) {
+              Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+            }
+          }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("phone_search_field"),
+      )
+    }
+  }
+}
+
+@Composable
+private fun AgendaFilterSegmentedRow(
+  activeFilter: AgendaFilter,
+  onSelectFilter: (AgendaFilter) -> Unit,
+) {
+  SingleChoiceSegmentedButtonRow(
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("agenda_filter_row"),
+  ) {
+    val items = listOf(
+      AgendaFilter.ALL to "All",
+      AgendaFilter.EVENTS to "Events",
+      AgendaFilter.TASKS to "Tasks",
+    )
+    items.forEachIndexed { index, (filter, label) ->
+      SegmentedButton(
+        selected = activeFilter == filter,
+        onClick = { onSelectFilter(filter) },
+        shape = SegmentedButtonDefaults.itemShape(index = index, count = items.size),
+        modifier = Modifier.testTag("filter_${filter.name.lowercase()}"),
+      ) {
+        Text(label)
+      }
+    }
+  }
+}
+
+@Composable
+private fun AgendaStreamList(
+  uiState: AgendaUiState,
+  onEventClick: (CalendarEvent) -> Unit,
+  onTaskClick: (TaskItem) -> Unit,
+  onToggleTaskCompleted: (TaskItem) -> Unit,
+  onExecuteSmartAction: (SmartAction) -> Unit,
+  onRequestCalendarPermission: () -> Unit,
+  onRequestContactsPermission: () -> Unit,
+  onDismissContactsPrompt: () -> Unit,
+  onOpenSettings: () -> Unit,
+  onCreateEventInGoogleCalendar: () -> Unit,
+  onOpenTaskEditor: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val listState = rememberLazyListState()
+  val upcomingDates = remember(uiState.selectedDate) {
+    List(14) { offset -> uiState.selectedDate.plusDays(offset.toLong()) }
+  }
+
+  LaunchedEffect(uiState.selectedDate) {
+    listState.scrollToItem(0)
+  }
+
+  val showEvents = uiState.activeFilter != AgendaFilter.TASKS
+  val showTasks = uiState.activeFilter != AgendaFilter.EVENTS
+  val unscheduledTasks = if (showTasks) uiState.tasks.filter { it.dueDate == null } else emptyList()
+
+  val dayBlocks = upcomingDates.mapNotNull { date ->
+    val events = if (showEvents) uiState.eventsByDate[date].orEmpty() else emptyList()
+    val tasks = if (showTasks) uiState.tasks.filter { it.dueDate == date } else emptyList()
+    if (date == uiState.selectedDate || events.isNotEmpty() || tasks.isNotEmpty()) {
+      Triple(date, events, tasks)
+    } else {
+      null
+    }
+  }
+
+  val hasAnyEntries = dayBlocks.any { (_, events, tasks) -> events.isNotEmpty() || tasks.isNotEmpty() } ||
+    unscheduledTasks.isNotEmpty()
+
+  val hasContactActionNeedingPermission = !uiState.hasContactsPermission &&
+    !uiState.preferences.hasDismissedContactsPrompt &&
+    uiState.tasks.any { task -> task.smartActions.any { it is SmartAction.OpenContact } }
+
+  LazyColumn(
+    state = listState,
+    modifier = modifier.fillMaxWidth(),
+    contentPadding = PaddingValues(bottom = 96.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    if (!uiState.hasCalendarPermission && showEvents) {
+      item(key = "calendar_permission_card") {
+        CalendarPermissionCard(
+          onGrant = onRequestCalendarPermission,
+          onOpenSettings = onOpenSettings,
+        )
+      }
+    }
+
+    if (hasContactActionNeedingPermission) {
+      item(key = "contacts_permission_card") {
+        ContactsResolutionHintCard(
+          onGrantContacts = onRequestContactsPermission,
+          onDismiss = onDismissContactsPrompt,
+        )
+      }
+    }
+
+    if (!hasAnyEntries && uiState.hasCalendarPermission) {
+      item(key = "empty_schedule_card") {
+        EmptyAgendaCard(
+          selectedDate = uiState.selectedDate,
+          today = uiState.today,
+          onCreateEvent = onCreateEventInGoogleCalendar,
+          onCreateTask = onOpenTaskEditor,
+        )
+      }
+    }
+
+    items(dayBlocks, key = { (date, _, _) -> "day_$date" }) { (date, events, tasks) ->
+      DayAgendaSectionCard(
+        date = date,
+        today = uiState.today,
+        events = events,
+        tasks = tasks,
+        use24HourFormat = uiState.preferences.use24HourFormat,
+        inspectedItem = uiState.inspectedItem,
+        onEventClick = onEventClick,
+        onTaskClick = onTaskClick,
+        onToggleTaskCompleted = onToggleTaskCompleted,
+        onExecuteSmartAction = onExecuteSmartAction,
+      )
+    }
+
+    if (unscheduledTasks.isNotEmpty()) {
+      item(key = "unscheduled_tasks_card") {
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          shape = RoundedCornerShape(20.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Text(
+              text = "Anytime Tasks",
+              style = MaterialTheme.typography.titleSmall,
+              color = MaterialTheme.colorScheme.tertiary,
+              modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+            unscheduledTasks.forEachIndexed { idx, task ->
+              TaskAgendaRow(
+                task = task,
+                use24HourFormat = uiState.preferences.use24HourFormat,
+                isSelected = (uiState.inspectedItem as? InspectableItem.Task)?.task?.id == task.id,
+                onToggleComplete = { onToggleTaskCompleted(task) },
+                onClick = { onTaskClick(task) },
+                onSmartAction = onExecuteSmartAction,
+              )
+              if (idx < unscheduledTasks.lastIndex) {
+                HorizontalDivider(
+                  thickness = 0.5.dp,
+                  color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                  modifier = Modifier.padding(horizontal = 12.dp),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun DayAgendaSectionCard(
+  date: LocalDate,
+  today: LocalDate,
+  events: List<CalendarEvent>,
+  tasks: List<TaskItem>,
+  use24HourFormat: Boolean,
+  inspectedItem: InspectableItem?,
+  onEventClick: (CalendarEvent) -> Unit,
+  onTaskClick: (TaskItem) -> Unit,
+  onToggleTaskCompleted: (TaskItem) -> Unit,
+  onExecuteSmartAction: (SmartAction) -> Unit,
+) {
+  val isToday = date == today
+  Surface(
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    shape = RoundedCornerShape(20.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("day_section_$date"),
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = formatSelectedDayTitle(date, today),
+          style = MaterialTheme.typography.titleSmall.copy(
+            fontWeight = if (isToday) FontWeight.Bold else FontWeight.SemiBold,
+          ),
+          color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+        val count = events.size + tasks.size
+        if (count > 0) {
+          Text(
+            text = "$count",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      if (events.isEmpty() && tasks.isEmpty()) {
+        Text(
+          text = "Nothing scheduled",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+        )
+      } else {
+        events.forEachIndexed { idx, event ->
+          EventAgendaRow(
+            event = event,
+            use24HourFormat = use24HourFormat,
+            isSelected = (inspectedItem as? InspectableItem.Event)?.event?.id == event.id,
+            onClick = { onEventClick(event) },
+            onSmartAction = onExecuteSmartAction,
+          )
+          if (idx < events.lastIndex || tasks.isNotEmpty()) {
+            HorizontalDivider(
+              thickness = 0.5.dp,
+              color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+              modifier = Modifier.padding(horizontal = 12.dp),
+            )
+          }
+        }
+        tasks.forEachIndexed { idx, task ->
+          TaskAgendaRow(
+            task = task,
+            use24HourFormat = use24HourFormat,
+            isSelected = (inspectedItem as? InspectableItem.Task)?.task?.id == task.id,
+            onToggleComplete = { onToggleTaskCompleted(task) },
+            onClick = { onTaskClick(task) },
+            onSmartAction = onExecuteSmartAction,
+          )
+          if (idx < tasks.lastIndex) {
+            HorizontalDivider(
+              thickness = 0.5.dp,
+              color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+              modifier = Modifier.padding(horizontal = 12.dp),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun CalendarPermissionCard(
+  onGrant: () -> Unit,
+  onOpenSettings: () -> Unit,
+) {
+  Surface(
+    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+    shape = RoundedCornerShape(20.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("calendar_permission_card"),
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.CalendarMonth,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+          text = "Connect your device calendars",
+          style = MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+      }
+      Text(
+        text = "Cadence requests read-only Calendar access to display your schedule, and opens Google Calendar's own view when you create or edit events.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+          onClick = onGrant,
+          modifier = Modifier.testTag("grant_calendar_permission_button"),
+        ) {
+          Text("Allow Calendar")
+        }
+        TextButton(onClick = onOpenSettings) {
+          Text("Settings")
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ContactsResolutionHintCard(
+  onGrantContacts: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  Surface(
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    shape = RoundedCornerShape(18.dp),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Outlined.Contacts,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+      )
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "Resolve task contact names",
+          style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+          text = "Allow Contacts access to link names directly to phone numbers and emails.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      TextButton(onClick = onGrantContacts) {
+        Text("Allow")
+      }
+      IconButton(onClick = onDismiss) {
+        Icon(Icons.Outlined.Close, contentDescription = "Dismiss")
+      }
+    }
+  }
+}
+
+@Composable
+private fun EmptyAgendaCard(
+  selectedDate: LocalDate,
+  today: LocalDate,
+  onCreateEvent: () -> Unit,
+  onCreateTask: () -> Unit,
+) {
+  Surface(
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    shape = RoundedCornerShape(20.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("empty_agenda_card"),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(24.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Outlined.EventAvailable,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(36.dp),
+      )
+      Text(
+        text = "Clear horizon from ${formatSelectedDayTitle(selectedDate, today)}",
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Text(
+        text = "Add an event in Google Calendar or capture a task with emails, phone numbers, or contact names.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(modifier = Modifier.height(4.dp))
+      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FilledTonalButton(onClick = onCreateEvent) {
+          Text("New Event")
+        }
+        OutlinedButton(onClick = onCreateTask) {
+          Text("New Task")
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun InspectorSupportingPane(
+  item: InspectableItem,
+  use24HourFormat: Boolean,
+  onDismiss: () -> Unit,
+  onOpenEventInGoogleCalendar: (CalendarEvent) -> Unit,
+  onEditEventInGoogleCalendar: (CalendarEvent) -> Unit,
+  onOpenTaskEditor: (TaskItem) -> Unit,
+  onOpenGoogleTasks: () -> Unit,
+  onExecuteSmartAction: (SmartAction) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    shape = RoundedCornerShape(22.dp),
+    modifier = modifier,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxSize()
+        .verticalScroll(rememberScrollState())
+        .padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = when (item) {
+            is InspectableItem.Event -> "Event Details"
+            is InspectableItem.Task -> "Task Details"
+          },
+          style = MaterialTheme.typography.titleMedium,
+        )
+        IconButton(onClick = onDismiss) {
+          Icon(Icons.Outlined.Close, contentDescription = "Close details")
+        }
+      }
+
+      when (item) {
+        is InspectableItem.Event -> {
+          val event = item.event
+          Text(
+            text = event.title,
+            style = MaterialTheme.typography.headlineSmall,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+          )
+          val zone = ZoneId.systemDefault()
+          val startTime = Instant.ofEpochMilli(event.startMillis).atZone(zone)
+          val endTime = Instant.ofEpochMilli(event.endMillis).atZone(zone)
+          val timeLine = if (event.allDay) {
+            "${startTime.toLocalDate().format(DAY_SECTION_FORMATTER)} • All day"
+          } else {
+            "${startTime.toLocalDate().format(DAY_SECTION_FORMATTER)} • ${
+              formatLocalTime(startTime.toLocalTime(), use24HourFormat)
+            } – ${formatLocalTime(endTime.toLocalTime(), use24HourFormat)}"
+          }
+          Text(
+            text = timeLine,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          if (event.location.isNotBlank()) {
+            Text(
+              text = event.location,
+              style = MaterialTheme.typography.bodyMedium,
+            )
+          }
+          if (event.description.isNotBlank()) {
+            Text(
+              text = event.description,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          if (event.smartActions.isNotEmpty()) {
+            Text(
+              text = "Quick Actions",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            event.smartActions.forEach { action ->
+              val spec = actionVisualSpec(action)
+              FilledTonalButton(
+                onClick = { onExecuteSmartAction(action) },
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Icon(spec.icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(spec.tooltip, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+            }
+          }
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+          Button(
+            onClick = { onEditEventInGoogleCalendar(event) },
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Edit in Google Calendar")
+          }
+          OutlinedButton(
+            onClick = { onOpenEventInGoogleCalendar(event) },
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Open Calendar View")
+          }
+        }
+        is InspectableItem.Task -> {
+          val task = item.task
+          Text(
+            text = task.title,
+            style = MaterialTheme.typography.headlineSmall,
+          )
+          if (task.notes.isNotBlank()) {
+            Text(
+              text = task.notes,
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          if (task.smartActions.isNotEmpty()) {
+            Text(
+              text = "Smart Actions",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            task.smartActions.forEach { action ->
+              val spec = actionVisualSpec(action)
+              FilledTonalButton(
+                onClick = { onExecuteSmartAction(action) },
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Icon(spec.icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(spec.tooltip, maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+            }
+          }
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+          Button(
+            onClick = { onOpenTaskEditor(task) },
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Edit Task")
+          }
+          OutlinedButton(
+            onClick = onOpenGoogleTasks,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Open Google Tasks")
+          }
+        }
+      }
+    }
+  }
+}
+
+private fun formatSelectedDayTitle(date: LocalDate, today: LocalDate): String {
+  val prefix = when (date) {
+    today -> "Today • "
+    today.plusDays(1) -> "Tomorrow • "
+    today.minusDays(1) -> "Yesterday • "
+    else -> ""
+  }
+  return "$prefix${date.format(DAY_SECTION_FORMATTER)}"
+}

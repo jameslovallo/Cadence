@@ -1,0 +1,6 @@
+{
+  "name": "Cadence",
+  "description": "Calm Material 3 Expressive calendar and tasks agenda optimized for phone, tablet, foldable, and desktop with smart actionable event and task lines.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

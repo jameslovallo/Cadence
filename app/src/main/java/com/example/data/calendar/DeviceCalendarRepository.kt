@@ -1,0 +1,193 @@
+package com.example.data.calendar
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.CalendarContract
+import androidx.core.content.ContextCompat
+import com.example.domain.model.CalendarAccountInfo
+import com.example.domain.model.CalendarEvent
+import com.example.domain.parser.SmartActionExtractor
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.withContext
+
+interface CalendarRepository {
+  fun hasCalendarPermission(): Boolean
+  suspend fun loadCalendars(hiddenCalendarIds: Set<Long>): List<CalendarAccountInfo>
+  suspend fun loadEvents(
+    startDate: LocalDate,
+    endDate: LocalDate,
+    hiddenCalendarIds: Set<Long>,
+  ): List<CalendarEvent>
+  fun observeCalendarChanges(): Flow<Unit>
+}
+
+class DeviceCalendarRepository(
+  private val context: Context,
+  private val smartActionExtractor: SmartActionExtractor,
+) : CalendarRepository {
+
+  override fun hasCalendarPermission(): Boolean {
+    return ContextCompat.checkSelfPermission(
+      context,
+      Manifest.permission.READ_CALENDAR,
+    ) == PackageManager.PERMISSION_GRANTED
+  }
+
+  override fun observeCalendarChanges(): Flow<Unit> = callbackFlow {
+    if (!hasCalendarPermission()) {
+      close()
+      return@callbackFlow
+    }
+    val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+      override fun onChange(selfChange: Boolean) {
+        trySend(Unit)
+      }
+    }
+    context.contentResolver.registerContentObserver(
+      CalendarContract.Events.CONTENT_URI,
+      true,
+      observer,
+    )
+    awaitClose {
+      context.contentResolver.unregisterContentObserver(observer)
+    }
+  }
+
+  override suspend fun loadCalendars(hiddenCalendarIds: Set<Long>): List<CalendarAccountInfo> =
+    withContext(Dispatchers.IO) {
+      if (!hasCalendarPermission()) return@withContext emptyList()
+
+      val projection = arrayOf(
+        CalendarContract.Calendars._ID,
+        CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+        CalendarContract.Calendars.ACCOUNT_NAME,
+        CalendarContract.Calendars.CALENDAR_COLOR,
+        CalendarContract.Calendars.VISIBLE,
+      )
+      val calendars = mutableListOf<CalendarAccountInfo>()
+      runCatching {
+        context.contentResolver.query(
+          CalendarContract.Calendars.CONTENT_URI,
+          projection,
+          null,
+          null,
+          "${CalendarContract.Calendars.ACCOUNT_NAME} ASC, ${CalendarContract.Calendars.CALENDAR_DISPLAY_NAME} ASC",
+        )?.use { cursor ->
+          val idIdx = cursor.getColumnIndexOrThrow(CalendarContract.Calendars._ID)
+          val nameIdx = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME)
+          val accountIdx = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.ACCOUNT_NAME)
+          val colorIdx = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.CALENDAR_COLOR)
+          val visibleIdx = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.VISIBLE)
+
+          while (cursor.moveToNext()) {
+            val id = cursor.getLong(idIdx)
+            val systemVisible = cursor.getInt(visibleIdx) == 1
+            if (systemVisible) {
+              calendars.add(
+                CalendarAccountInfo(
+                  id = id,
+                  displayName = cursor.getString(nameIdx).orEmpty().ifBlank { "Calendar" },
+                  accountName = cursor.getString(accountIdx).orEmpty(),
+                  colorInt = cursor.getInt(colorIdx),
+                  isVisible = id !in hiddenCalendarIds,
+                )
+              )
+            }
+          }
+        }
+      }
+      calendars
+    }
+
+  override suspend fun loadEvents(
+    startDate: LocalDate,
+    endDate: LocalDate,
+    hiddenCalendarIds: Set<Long>,
+  ): List<CalendarEvent> = withContext(Dispatchers.IO) {
+    if (!hasCalendarPermission()) return@withContext emptyList()
+
+    val zone = ZoneId.systemDefault()
+    val startMillis = startDate.atStartOfDay(zone).toInstant().toEpochMilli()
+    val endMillis = endDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+
+    val builder = CalendarContract.Instances.CONTENT_URI.buildUpon()
+    ContentUris.appendId(builder, startMillis)
+    ContentUris.appendId(builder, endMillis)
+
+    val projection = arrayOf(
+      CalendarContract.Instances.EVENT_ID,
+      CalendarContract.Instances.CALENDAR_ID,
+      CalendarContract.Instances.CALENDAR_DISPLAY_NAME,
+      CalendarContract.Instances.TITLE,
+      CalendarContract.Instances.DESCRIPTION,
+      CalendarContract.Instances.EVENT_LOCATION,
+      CalendarContract.Instances.BEGIN,
+      CalendarContract.Instances.END,
+      CalendarContract.Instances.ALL_DAY,
+      CalendarContract.Instances.DISPLAY_COLOR,
+    )
+
+    val events = mutableListOf<CalendarEvent>()
+    runCatching {
+      context.contentResolver.query(
+        builder.build(),
+        projection,
+        "${CalendarContract.Instances.VISIBLE} = 1",
+        null,
+        "${CalendarContract.Instances.BEGIN} ASC",
+      )?.use { cursor ->
+        val eventIdIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.EVENT_ID)
+        val calIdIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.CALENDAR_ID)
+        val calNameIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.CALENDAR_DISPLAY_NAME)
+        val titleIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.TITLE)
+        val descIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.DESCRIPTION)
+        val locIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.EVENT_LOCATION)
+        val beginIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.BEGIN)
+        val endIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.END)
+        val allDayIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.ALL_DAY)
+        val colorIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.DISPLAY_COLOR)
+
+        while (cursor.moveToNext()) {
+          val calendarId = cursor.getLong(calIdIdx)
+          if (calendarId in hiddenCalendarIds) continue
+
+          val title = cursor.getString(titleIdx).orEmpty().ifBlank { "(No title)" }
+          val description = cursor.getString(descIdx).orEmpty()
+          val location = cursor.getString(locIdx).orEmpty()
+          val actions = smartActionExtractor.extractForEventWithSystemAi(
+            title = title,
+            location = location,
+            description = description,
+          )
+
+          events.add(
+            CalendarEvent(
+              id = cursor.getLong(eventIdIdx),
+              calendarId = calendarId,
+              calendarName = cursor.getString(calNameIdx).orEmpty(),
+              title = title,
+              description = description,
+              location = location,
+              startMillis = cursor.getLong(beginIdx),
+              endMillis = cursor.getLong(endIdx),
+              allDay = cursor.getInt(allDayIdx) == 1,
+              colorInt = cursor.getInt(colorIdx),
+              smartActions = actions,
+            )
+          )
+        }
+      }
+    }
+    events
+  }
+}
