@@ -592,7 +592,7 @@ private fun AgendaAdaptiveScreen(
     Column(
       modifier = Modifier
         .fillMaxSize(),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+      verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
       Surface(
         modifier = Modifier.fillMaxWidth(),
