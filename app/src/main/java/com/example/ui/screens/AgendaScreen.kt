@@ -241,7 +241,6 @@ fun CadenceRootScreen(
               onRefreshGoogleTasks = onRefreshGoogleTasks,
               onDismissGoogleTasksError = onDismissGoogleTasksError,
               onExecuteSmartAction = onExecuteSmartAction,
-              onSetShowCompletedTasks = onSetShowCompletedTasks,
             )
           }
           AppSection.CALENDARS -> {
@@ -708,7 +707,7 @@ private fun AgendaAdaptiveScreen(
           modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            .padding(top = 8.dp, bottom = 8.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           AgendaHeaderBar(
@@ -721,10 +720,12 @@ private fun AgendaAdaptiveScreen(
             onPreviousMonth = onPreviousMonth,
             onNextMonth = onNextMonth,
             onSearchQueryChange = onSearchQueryChange,
+            modifier = Modifier.padding(horizontal = 16.dp),
           )
 
           AnimatedContent(
             targetState = uiState.isMonthExpanded,
+            modifier = Modifier.fillMaxWidth(),
             label = "calendar_expand_transition",
           ) { expanded ->
             if (expanded) {
@@ -790,8 +791,12 @@ private fun AgendaHeaderBar(
   onPreviousMonth: () -> Unit,
   onNextMonth: () -> Unit,
   onSearchQueryChange: (String) -> Unit,
+  modifier: Modifier = Modifier,
 ) {
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  Column(
+    modifier = modifier,
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
     val monthTitle = uiState.visibleMonth.format(HEADER_MONTH_FORMATTER)
     ScreenHeader(
       title = {

@@ -324,7 +324,7 @@ fun FantasticalMonthGrid(
   val weekFields = WeekFields.of(Locale.getDefault())
   val collapseThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
 
-  Surface(
+  Column(
     modifier = modifier
       .fillMaxWidth()
       .testTag("month_grid")
@@ -352,8 +352,6 @@ fun FantasticalMonthGrid(
           Modifier
         }
       ),
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
-    shape = RoundedCornerShape(20.dp),
   ) {
     Column(
       modifier = Modifier

@@ -68,13 +68,9 @@ fun TasksScreen(
   onRefreshGoogleTasks: () -> Unit,
   onDismissGoogleTasksError: () -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
-  onSetShowCompletedTasks: (Boolean) -> Unit,
 ) {
   val horizontalPad = 16.dp
-  val activeTasks = uiState.tasks.filter { !it.isCompleted }
-  val completedTasks = uiState.tasks.filter { it.isCompleted }
-  val activeTasksByList = activeTasks.groupBy { it.listName.ifBlank { "My Tasks" } }.toSortedMap()
-  val completedTasksByList = completedTasks.groupBy { it.listName.ifBlank { "My Tasks" } }.toSortedMap()
+  val tasksByList = uiState.tasks.groupBy { it.listName.ifBlank { "My Tasks" } }.toSortedMap()
 
   Column(
     modifier = Modifier
@@ -155,7 +151,7 @@ fun TasksScreen(
         contentPadding = PaddingValues(bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        if (activeTasks.isEmpty() && completedTasks.isEmpty()) {
+        if (tasksByList.isEmpty()) {
           item {
             Surface(
               color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -191,119 +187,40 @@ fun TasksScreen(
             }
           }
         } else {
-          if (activeTasks.isNotEmpty()) {
-            item {
+          tasksByList.forEach { (listName, tasks) ->
+            item(key = "task_list_$listName") {
               Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("task_list_card_$listName"),
               ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                   Text(
-                    text = "Open (${activeTasks.size})",
+                    text = "$listName (${tasks.size})",
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                   )
-                  activeTasksByList.entries.forEachIndexed { listIndex, (listName, tasks) ->
-                    Text(
-                      text = "$listName (${tasks.size})",
-                      style = MaterialTheme.typography.titleSmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                  tasks.forEachIndexed { taskIndex, task ->
+                    TaskAgendaRow(
+                      task = task,
+                      today = uiState.today,
+                      use24HourFormat = uiState.preferences.use24HourFormat,
+                      isSelected = false,
+                      onToggleComplete = { onToggleTaskCompleted(task) },
+                      onClick = {
+                        if (task.isGoogleTask) onOpenGoogleTasks(task) else onOpenTaskEditor(task)
+                      },
+                      onSmartAction = onExecuteSmartAction,
                     )
-                    tasks.forEachIndexed { taskIndex, task ->
-                      TaskAgendaRow(
-                        task = task,
-                        today = uiState.today,
-                        use24HourFormat = uiState.preferences.use24HourFormat,
-                        isSelected = false,
-                        onToggleComplete = { onToggleTaskCompleted(task) },
-                        onClick = {
-                          if (task.isGoogleTask) onOpenGoogleTasks(task) else onOpenTaskEditor(task)
-                        },
-                        onSmartAction = onExecuteSmartAction,
-                      )
-                      if (taskIndex < tasks.lastIndex) {
-                        HorizontalDivider(
-                          thickness = 0.5.dp,
-                          color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                          modifier = Modifier.padding(horizontal = 12.dp),
-                        )
-                      }
-                    }
-                    if (listIndex < activeTasksByList.size - 1) {
+                    if (taskIndex < tasks.lastIndex) {
                       HorizontalDivider(
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                         modifier = Modifier.padding(horizontal = 12.dp),
                       )
-                    }
-                  }
-                }
-              }
-            }
-          }
-
-          if (completedTasks.isNotEmpty()) {
-            item {
-              Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth(),
-              ) {
-                Column(modifier = Modifier.padding(10.dp)) {
-                  Row(
-                    modifier = Modifier
-                      .fillMaxWidth()
-                      .padding(horizontal = 10.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                  ) {
-                    Text(
-                      text = "Completed (${completedTasks.size})",
-                      style = MaterialTheme.typography.titleSmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(onClick = { onSetShowCompletedTasks(!uiState.preferences.showCompletedTasks) }) {
-                      Text(if (uiState.preferences.showCompletedTasks) "Hide" else "Show")
-                    }
-                  }
-                  if (uiState.preferences.showCompletedTasks) {
-                    completedTasksByList.entries.forEachIndexed { listIndex, (listName, tasks) ->
-                      Text(
-                        text = "$listName (${tasks.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                      )
-                      tasks.forEachIndexed { taskIndex, task ->
-                        TaskAgendaRow(
-                          task = task,
-                          today = uiState.today,
-                          use24HourFormat = uiState.preferences.use24HourFormat,
-                          isSelected = false,
-                          onToggleComplete = { onToggleTaskCompleted(task) },
-                          onClick = {
-                            if (task.isGoogleTask) onOpenGoogleTasks(task) else onOpenTaskEditor(task)
-                          },
-                          onSmartAction = onExecuteSmartAction,
-                        )
-                        if (taskIndex < tasks.lastIndex) {
-                          HorizontalDivider(
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                          )
-                        }
-                      }
-                      if (listIndex < completedTasksByList.size - 1) {
-                        HorizontalDivider(
-                          thickness = 0.5.dp,
-                          color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                          modifier = Modifier.padding(horizontal = 12.dp),
-                        )
-                      }
                     }
                   }
                 }

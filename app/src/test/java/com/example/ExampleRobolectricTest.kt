@@ -8,10 +8,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -21,6 +25,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import androidx.window.core.layout.WindowSizeClass
+import com.example.data.prefs.UserPreferences
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.MeetingProvider
 import com.example.domain.model.SmartAction
@@ -29,6 +34,7 @@ import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.agenda.AgendaUiState
 import com.example.ui.agenda.AppSection
 import com.example.ui.screens.CadenceRootScreen
+import com.example.ui.screens.TasksScreen
 import com.example.ui.theme.CadenceTheme
 import java.time.LocalDate
 import java.time.ZoneId
@@ -148,6 +154,11 @@ class ExampleRobolectricTest {
 
     composeTestRule.waitForIdle()
 
+    val rootBounds = composeTestRule.onRoot().getUnclippedBoundsInRoot()
+    val weekStripBounds = composeTestRule.onNodeWithTag("week_strip").getUnclippedBoundsInRoot()
+    assertEquals(rootBounds.left.value, weekStripBounds.left.value, 0.5f)
+    assertEquals(rootBounds.right.value, weekStripBounds.right.value, 0.5f)
+
     // Filter row removed from home page
     composeTestRule.onNodeWithTag("agenda_filter_row").assertDoesNotExist()
 
@@ -169,6 +180,9 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("week_strip").performTouchInput { swipeDown() }
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("previous_month_button", useUnmergedTree = true).assertIsDisplayed()
+    val monthGridBounds = composeTestRule.onNodeWithTag("month_grid").getUnclippedBoundsInRoot()
+    assertEquals(rootBounds.left.value, monthGridBounds.left.value, 0.5f)
+    assertEquals(rootBounds.right.value, monthGridBounds.right.value, 0.5f)
 
     composeTestRule.onNodeWithTag("month_grid").performTouchInput { swipeUp() }
     composeTestRule.waitForIdle()
@@ -250,6 +264,71 @@ class ExampleRobolectricTest {
     assertEquals(agendaTitle.top.value, tasksTitle.top.value, 0.5f)
     assertEquals(agendaTitle.left.value, calendarsTitle.left.value, 0.5f)
     assertEquals(agendaTitle.top.value, calendarsTitle.top.value, 0.5f)
+  }
+
+  @Test
+  fun `tasks from each list share a card including completed tasks`() {
+    val today = LocalDate.of(2026, 12, 13)
+    val tasks = listOf(
+      TaskItem(
+        id = 101L,
+        title = "Open work task",
+        notes = "",
+        dueDate = null,
+        dueTime = null,
+        isCompleted = false,
+        listName = "Work",
+        createdAtMillis = 1L,
+      ),
+      TaskItem(
+        id = 102L,
+        title = "Completed work task",
+        notes = "",
+        dueDate = null,
+        dueTime = null,
+        isCompleted = true,
+        listName = "Work",
+        createdAtMillis = 2L,
+      ),
+      TaskItem(
+        id = 103L,
+        title = "Personal task",
+        notes = "",
+        dueDate = null,
+        dueTime = null,
+        isCompleted = false,
+        listName = "Personal",
+        createdAtMillis = 3L,
+      ),
+    )
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        TasksScreen(
+          uiState = AgendaUiState(
+            today = today,
+            tasks = tasks,
+            preferences = UserPreferences(showCompletedTasks = true),
+          ),
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onOpenGoogleTasks = {},
+          onConnectGoogleTasks = {},
+          onRefreshGoogleTasks = {},
+          onDismissGoogleTasksError = {},
+          onExecuteSmartAction = {},
+        )
+      }
+    }
+
+    val workCard = composeTestRule.onNodeWithTag("task_list_card_Work")
+    workCard.assertIsDisplayed()
+    workCard.assert(hasAnyDescendant(hasTestTag("task_row_101")))
+    workCard.assert(hasAnyDescendant(hasTestTag("task_row_102")))
+
+    val personalCard = composeTestRule.onNodeWithTag("task_list_card_Personal")
+    personalCard.assertIsDisplayed()
+    personalCard.assert(hasAnyDescendant(hasTestTag("task_row_103")))
   }
 
   @Test
