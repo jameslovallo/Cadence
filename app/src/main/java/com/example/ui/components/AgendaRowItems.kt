@@ -160,7 +160,7 @@ fun EventAgendaRow(
       Column(modifier = Modifier.weight(1f)) {
         Text(
           text = event.title,
-          style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+          style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
           color = MaterialTheme.colorScheme.onSurface,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,

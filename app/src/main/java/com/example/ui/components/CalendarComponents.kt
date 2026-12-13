@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RectangleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
@@ -185,8 +186,8 @@ fun FantasticalWeekStrip(
           Modifier
         }
       ),
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
-    shape = RoundedCornerShape(18.dp),
+    color = Color.Transparent,
+    shape = RectangleShape,
   ) {
     Column(modifier = Modifier.fillMaxWidth()) {
       BoxWithConstraints(
@@ -209,25 +210,20 @@ fun FantasticalWeekStrip(
             key = { index -> index },
           ) { index ->
             val date = anchorDate.plusDays(index.toLong())
-            val isSelected = date == selectedDate
             val isToday = date == today
             val dayEvents = eventsByDate[date].orEmpty()
             val dayTaskCount = openTasksByDate[date].orEmpty().size + if (isToday) overdueCount else 0
             val dayShort = date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault())
 
             val containerColor by animateColorAsState(
-              targetValue = when {
-                isSelected -> MaterialTheme.colorScheme.primary
-                isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                else -> Color.Transparent
-              },
+              targetValue = if (isToday) MaterialTheme.colorScheme.primary else Color.Transparent,
               animationSpec = spring(),
               label = "day_pill_bg",
             )
-            val numberColor = when {
-              isSelected -> MaterialTheme.colorScheme.onPrimary
-              isToday -> MaterialTheme.colorScheme.primary
-              else -> MaterialTheme.colorScheme.onSurface
+            val numberColor = if (isToday) {
+              MaterialTheme.colorScheme.onPrimary
+            } else {
+              MaterialTheme.colorScheme.onSurface
             }
 
             Column(
@@ -247,7 +243,7 @@ fun FantasticalWeekStrip(
               Text(
                 text = dayShort,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (isSelected || isToday) {
+                color = if (isToday) {
                   MaterialTheme.colorScheme.primary
                 } else {
                   MaterialTheme.colorScheme.onSurfaceVariant
@@ -258,20 +254,13 @@ fun FantasticalWeekStrip(
                 modifier = Modifier
                   .size(34.dp)
                   .clip(CircleShape)
-                  .background(containerColor)
-                  .then(
-                    if (isToday && !isSelected) {
-                      Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), CircleShape)
-                    } else {
-                      Modifier
-                    }
-                  ),
+                  .background(containerColor),
                 contentAlignment = Alignment.Center,
               ) {
                 Text(
                   text = date.dayOfMonth.toString(),
                   style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = if (isSelected || isToday) FontWeight.SemiBold else FontWeight.Medium
+                    fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium
                   ),
                   color = numberColor,
                 )
@@ -280,7 +269,7 @@ fun FantasticalWeekStrip(
               DayIndicatorDots(
                 events = dayEvents,
                 taskCount = dayTaskCount,
-                isSelectedDay = isSelected,
+                isSelectedDay = isToday,
                 maxVisibleDots = 4,
                 showOverflowCount = true,
                 modifier = Modifier.testTag("week_day_indicators_${date}"),

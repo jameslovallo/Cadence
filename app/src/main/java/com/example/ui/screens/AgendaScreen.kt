@@ -579,47 +579,60 @@ private fun AgendaAdaptiveScreen(
     // Compact Phone Layout: Authentic Fantastical collapsible week ticker + agenda feed
     Column(
       modifier = Modifier
-        .fillMaxSize()
-        .padding(horizontal = 16.dp),
+        .fillMaxSize(),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Spacer(modifier = Modifier.height(2.dp))
-      AgendaHeaderBar(
-        uiState = uiState,
-        isMonthCollapsible = true,
-        isSearchVisible = isSearchVisible,
-        onToggleSearch = onToggleSearch,
-        onToggleMonthExpanded = onToggleMonthExpanded,
-        onJumpToToday = onJumpToToday,
-        onSearchQueryChange = onSearchQueryChange,
-      )
+      Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
+        tonalElevation = 2.dp,
+        shadowElevation = 4.dp,
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          AgendaHeaderBar(
+            uiState = uiState,
+            isMonthCollapsible = true,
+            isSearchVisible = isSearchVisible,
+            onToggleSearch = onToggleSearch,
+            onToggleMonthExpanded = onToggleMonthExpanded,
+            onJumpToToday = onJumpToToday,
+            onSearchQueryChange = onSearchQueryChange,
+          )
 
-      AnimatedContent(
-        targetState = uiState.isMonthExpanded,
-        label = "calendar_expand_transition",
-      ) { expanded ->
-        if (expanded) {
-          FantasticalMonthGrid(
-            visibleMonth = uiState.visibleMonth,
-            selectedDate = uiState.selectedDate,
-            today = uiState.today,
-            eventsByDate = uiState.eventsByDate,
-            tasks = uiState.tasks,
-            showWeekNumbers = uiState.preferences.showWeekNumbers,
-            onSelectDate = onSelectDate,
-            onPreviousMonth = onPreviousMonth,
-            onNextMonth = onNextMonth,
-            onPullUpToCollapse = { if (uiState.isMonthExpanded) onToggleMonthExpanded() },
-          )
-        } else {
-          FantasticalWeekStrip(
-            selectedDate = uiState.selectedDate,
-            today = uiState.today,
-            eventsByDate = uiState.eventsByDate,
-            tasks = uiState.tasks,
-            onSelectDate = onSelectDate,
-            onPullDownToExpand = { if (!uiState.isMonthExpanded) onToggleMonthExpanded() },
-          )
+          AnimatedContent(
+            targetState = uiState.isMonthExpanded,
+            label = "calendar_expand_transition",
+          ) { expanded ->
+            if (expanded) {
+              FantasticalMonthGrid(
+                visibleMonth = uiState.visibleMonth,
+                selectedDate = uiState.selectedDate,
+                today = uiState.today,
+                eventsByDate = uiState.eventsByDate,
+                tasks = uiState.tasks,
+                showWeekNumbers = uiState.preferences.showWeekNumbers,
+                onSelectDate = onSelectDate,
+                onPreviousMonth = onPreviousMonth,
+                onNextMonth = onNextMonth,
+                onPullUpToCollapse = { if (uiState.isMonthExpanded) onToggleMonthExpanded() },
+              )
+            } else {
+              FantasticalWeekStrip(
+                selectedDate = uiState.selectedDate,
+                today = uiState.today,
+                eventsByDate = uiState.eventsByDate,
+                tasks = uiState.tasks,
+                onSelectDate = onSelectDate,
+                onPullDownToExpand = { if (!uiState.isMonthExpanded) onToggleMonthExpanded() },
+              )
+            }
+          }
         }
       }
 
@@ -638,7 +651,9 @@ private fun AgendaAdaptiveScreen(
         onOpenSettings = onOpenSettings,
         onCreateEventInGoogleCalendar = onCreateEventInGoogleCalendar,
         onOpenTaskEditor = { onOpenTaskEditor(null) },
-        modifier = Modifier.weight(1f),
+        modifier = Modifier
+          .weight(1f)
+          .padding(horizontal = 16.dp),
       )
     }
   }
@@ -793,7 +808,7 @@ private fun AgendaStreamList(
     state = listState,
     modifier = modifier.fillMaxWidth(),
     contentPadding = PaddingValues(bottom = 96.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+    verticalArrangement = Arrangement.spacedBy(20.dp),
   ) {
     if (!uiState.hasCalendarPermission) {
       item(key = "calendar_permission_card") {
@@ -827,8 +842,8 @@ private fun AgendaStreamList(
     }
 
     if (!hasAnyEntries && uiState.hasCalendarPermission) {
-      item(key = "empty_schedule_card") {
-        EmptyAgendaCard(
+      item(key = "empty_schedule") {
+        EmptyAgendaState(
           selectedDate = uiState.selectedDate,
           today = uiState.today,
           onCreateEvent = onCreateEventInGoogleCalendar,
@@ -838,7 +853,7 @@ private fun AgendaStreamList(
     }
 
     items(dayBlocks, key = { (date, _, _) -> "day_$date" }) { (date, events, tasks) ->
-      DayAgendaSectionCard(
+      DayAgendaSection(
         date = date,
         today = uiState.today,
         events = events,
@@ -854,38 +869,34 @@ private fun AgendaStreamList(
 
     if (unscheduledTasks.isNotEmpty()) {
       item(key = "unscheduled_tasks_card") {
-        Surface(
-          color = MaterialTheme.colorScheme.surfaceContainerLow,
-          shape = RoundedCornerShape(20.dp),
-          modifier = Modifier.fillMaxWidth(),
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            Text(
-              text = "Anytime Tasks",
-              style = MaterialTheme.typography.titleSmall,
-              color = MaterialTheme.colorScheme.tertiary,
-              modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+          Text(
+            text = "Anytime Tasks",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+          unscheduledTasks.forEachIndexed { idx, task ->
+            TaskAgendaRow(
+              task = task,
+              today = uiState.today,
+              use24HourFormat = uiState.preferences.use24HourFormat,
+              isSelected = (uiState.inspectedItem as? InspectableItem.Task)?.task?.id == task.id,
+              onToggleComplete = { onToggleTaskCompleted(task) },
+              onClick = { onTaskClick(task) },
+              onSmartAction = onExecuteSmartAction,
             )
-            unscheduledTasks.forEachIndexed { idx, task ->
-              TaskAgendaRow(
-                task = task,
-                today = uiState.today,
-                use24HourFormat = uiState.preferences.use24HourFormat,
-                isSelected = (uiState.inspectedItem as? InspectableItem.Task)?.task?.id == task.id,
-                onToggleComplete = { onToggleTaskCompleted(task) },
-                onClick = { onTaskClick(task) },
-                onSmartAction = onExecuteSmartAction,
+            if (idx < unscheduledTasks.lastIndex) {
+              HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                modifier = Modifier.padding(horizontal = 12.dp),
               )
-              if (idx < unscheduledTasks.lastIndex) {
-                HorizontalDivider(
-                  thickness = 0.5.dp,
-                  color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                  modifier = Modifier.padding(horizontal = 12.dp),
-                )
-              }
             }
           }
         }
@@ -895,7 +906,7 @@ private fun AgendaStreamList(
 }
 
 @Composable
-private fun DayAgendaSectionCard(
+private fun DayAgendaSection(
   date: LocalDate,
   today: LocalDate,
   events: List<CalendarEvent>,
@@ -908,82 +919,77 @@ private fun DayAgendaSectionCard(
   onExecuteSmartAction: (SmartAction) -> Unit,
 ) {
   val isToday = date == today
-  Surface(
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
-    shape = RoundedCornerShape(20.dp),
+  Column(
     modifier = Modifier
       .fillMaxWidth()
-      .testTag("day_section_$date"),
+      .testTag("day_section_$date")
+      .padding(vertical = 4.dp),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    Column(
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(2.dp),
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 10.dp, vertical = 6.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 10.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
+      Text(
+        text = formatSelectedDayTitle(date, today),
+        style = MaterialTheme.typography.titleMedium.copy(
+          fontWeight = if (isToday) FontWeight.Bold else FontWeight.SemiBold,
+        ),
+        color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+      )
+      val count = events.size + tasks.size
+      if (count > 0) {
         Text(
-          text = formatSelectedDayTitle(date, today),
-          style = MaterialTheme.typography.titleSmall.copy(
-            fontWeight = if (isToday) FontWeight.Bold else FontWeight.SemiBold,
-          ),
-          color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+          text = "$count",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        val count = events.size + tasks.size
-        if (count > 0) {
-          Text(
-            text = "$count",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+      }
+    }
+
+    if (events.isEmpty() && tasks.isEmpty()) {
+      Text(
+        text = "Nothing scheduled",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+      )
+    } else {
+      events.forEachIndexed { idx, event ->
+        EventAgendaRow(
+          event = event,
+          use24HourFormat = use24HourFormat,
+          isSelected = (inspectedItem as? InspectableItem.Event)?.event?.id == event.id,
+          onClick = { onEventClick(event) },
+          onSmartAction = onExecuteSmartAction,
+        )
+        if (idx < events.lastIndex || tasks.isNotEmpty()) {
+          HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            modifier = Modifier.padding(horizontal = 12.dp),
           )
         }
       }
-
-      if (events.isEmpty() && tasks.isEmpty()) {
-        Text(
-          text = "Nothing scheduled",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+      tasks.forEachIndexed { idx, task ->
+        TaskAgendaRow(
+          task = task,
+          today = today,
+          use24HourFormat = use24HourFormat,
+          isSelected = (inspectedItem as? InspectableItem.Task)?.task?.id == task.id,
+          onToggleComplete = { onToggleTaskCompleted(task) },
+          onClick = { onTaskClick(task) },
+          onSmartAction = onExecuteSmartAction,
         )
-      } else {
-        events.forEachIndexed { idx, event ->
-          EventAgendaRow(
-            event = event,
-            use24HourFormat = use24HourFormat,
-            isSelected = (inspectedItem as? InspectableItem.Event)?.event?.id == event.id,
-            onClick = { onEventClick(event) },
-            onSmartAction = onExecuteSmartAction,
+        if (idx < tasks.lastIndex) {
+          HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            modifier = Modifier.padding(horizontal = 12.dp),
           )
-          if (idx < events.lastIndex || tasks.isNotEmpty()) {
-            HorizontalDivider(
-              thickness = 0.5.dp,
-              color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-              modifier = Modifier.padding(horizontal = 12.dp),
-            )
-          }
-        }
-        tasks.forEachIndexed { idx, task ->
-          TaskAgendaRow(
-            task = task,
-            today = today,
-            use24HourFormat = use24HourFormat,
-            isSelected = (inspectedItem as? InspectableItem.Task)?.task?.id == task.id,
-            onToggleComplete = { onToggleTaskCompleted(task) },
-            onClick = { onTaskClick(task) },
-            onSmartAction = onExecuteSmartAction,
-          )
-          if (idx < tasks.lastIndex) {
-            HorizontalDivider(
-              thickness = 0.5.dp,
-              color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-              modifier = Modifier.padding(horizontal = 12.dp),
-            )
-          }
         }
       }
     }
@@ -1083,50 +1089,43 @@ private fun ContactsResolutionHintCard(
 }
 
 @Composable
-private fun EmptyAgendaCard(
+private fun EmptyAgendaState(
   selectedDate: LocalDate,
   today: LocalDate,
   onCreateEvent: () -> Unit,
   onCreateTask: () -> Unit,
 ) {
-  Surface(
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
-    shape = RoundedCornerShape(20.dp),
+  Column(
     modifier = Modifier
       .fillMaxWidth()
-      .testTag("empty_agenda_card"),
+      .testTag("empty_agenda_card")
+      .padding(vertical = 24.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(24.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      Icon(
-        imageVector = Icons.Outlined.EventAvailable,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(36.dp),
-      )
-      Text(
-        text = "Clear horizon from ${formatSelectedDayTitle(selectedDate, today)}",
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-      Text(
-        text = "Add an event in Google Calendar or capture a task with emails, phone numbers, or contact names.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      Spacer(modifier = Modifier.height(4.dp))
-      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        FilledTonalButton(onClick = onCreateEvent) {
-          Text("New Event")
-        }
-        OutlinedButton(onClick = onCreateTask) {
-          Text("New Task")
-        }
+    Icon(
+      imageVector = Icons.Outlined.EventAvailable,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.primary,
+      modifier = Modifier.size(36.dp),
+    )
+    Text(
+      text = "Clear horizon from ${formatSelectedDayTitle(selectedDate, today)}",
+      style = MaterialTheme.typography.titleMedium,
+      color = MaterialTheme.colorScheme.onSurface,
+    )
+    Text(
+      text = "Add an event in Google Calendar or capture a task with emails, phone numbers, or contact names.",
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(modifier = Modifier.height(4.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      FilledTonalButton(onClick = onCreateEvent) {
+        Text("New Event")
+      }
+      OutlinedButton(onClick = onCreateTask) {
+        Text("New Task")
       }
     }
   }
