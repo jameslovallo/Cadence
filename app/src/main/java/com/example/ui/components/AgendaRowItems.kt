@@ -136,6 +136,7 @@ fun EventAgendaRow(
       ) {
         Text(
           text = startText,
+          modifier = Modifier.testTag("event_start_time_${event.id}"),
           style = timeTextStyle,
           color = MaterialTheme.colorScheme.onSurface,
           maxLines = 1,

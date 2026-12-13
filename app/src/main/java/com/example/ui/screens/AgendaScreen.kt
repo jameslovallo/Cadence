@@ -42,8 +42,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -54,11 +53,13 @@ import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -283,31 +284,38 @@ fun CadenceRootScreen(
       modifier = Modifier
         .align(Alignment.BottomCenter)
         .fillMaxWidth()
+        .widthIn(max = 600.dp)
         .navigationBarsPadding()
-        .padding(horizontal = 16.dp, vertical = 8.dp),
-      horizontalArrangement = Arrangement.SpaceBetween,
+        .padding(horizontal = 14.dp, vertical = 10.dp),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       FloatingNavigationCapsule(
         currentSection = uiState.currentSection,
         onSelectSection = onSelectSection,
+        modifier = Modifier.weight(1f),
       )
       if (uiState.currentSection != AppSection.CALENDARS) {
         FloatingActionButton(
           onClick = {
             onOpenQuickAdd(if (uiState.currentSection == AppSection.TASKS) true else null)
           },
+          shape = CircleShape,
           containerColor = MaterialTheme.colorScheme.primaryContainer,
           contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-          modifier = Modifier.testTag("quick_add_fab"),
+          elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
+          modifier = Modifier
+            .size(56.dp)
+            .testTag("quick_add_fab"),
         ) {
           Icon(
-            imageVector = Icons.Outlined.Add,
+            imageVector = Icons.Rounded.Add,
             contentDescription = if (uiState.currentSection == AppSection.TASKS) {
               "Add task"
             } else {
               "Quick add"
             },
+            modifier = Modifier.size(24.dp),
           )
         }
       }
@@ -357,16 +365,18 @@ fun CadenceRootScreen(
 private fun FloatingNavigationCapsule(
   currentSection: AppSection,
   onSelectSection: (AppSection) -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   Surface(
-    modifier = Modifier.testTag("navigation_capsule"),
-    shape = RoundedCornerShape(percent = 50),
+    modifier = modifier.testTag("navigation_capsule"),
+    shape = CircleShape,
     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    tonalElevation = 3.dp,
-    shadowElevation = 8.dp,
+    shadowElevation = 4.dp,
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(4.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       FloatingNavigationButton(
@@ -379,6 +389,7 @@ private fun FloatingNavigationCapsule(
         },
         selected = currentSection == AppSection.AGENDA,
         onClick = { onSelectSection(AppSection.AGENDA) },
+        modifier = Modifier.weight(1f),
       )
       FloatingNavigationButton(
         section = AppSection.TASKS,
@@ -390,17 +401,19 @@ private fun FloatingNavigationCapsule(
         },
         selected = currentSection == AppSection.TASKS,
         onClick = { onSelectSection(AppSection.TASKS) },
+        modifier = Modifier.weight(1f),
       )
       FloatingNavigationButton(
         section = AppSection.CALENDARS,
         label = "Calendars & Preferences",
         icon = if (currentSection == AppSection.CALENDARS) {
-          Icons.Filled.Tune
+          Icons.Filled.Settings
         } else {
-          Icons.Outlined.Tune
+          Icons.Outlined.Settings
         },
         selected = currentSection == AppSection.CALENDARS,
         onClick = { onSelectSection(AppSection.CALENDARS) },
+        modifier = Modifier.weight(1f),
       )
     }
   }
@@ -413,19 +426,22 @@ private fun FloatingNavigationButton(
   icon: androidx.compose.ui.graphics.vector.ImageVector,
   selected: Boolean,
   onClick: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   IconButton(
     onClick = onClick,
-    modifier = Modifier
-      .size(48.dp)
+    modifier = modifier
+      .fillMaxWidth()
+      .height(48.dp)
       .testTag("navigation_${section.name.lowercase()}"),
   ) {
     Box(
       modifier = Modifier
-        .size(36.dp)
+        .fillMaxWidth()
+        .height(48.dp)
         .clip(CircleShape)
         .background(
-          if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+          if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         ),
       contentAlignment = Alignment.Center,
     ) {
@@ -433,10 +449,11 @@ private fun FloatingNavigationButton(
         imageVector = icon,
         contentDescription = label,
         tint = if (selected) {
-          MaterialTheme.colorScheme.onPrimaryContainer
+          MaterialTheme.colorScheme.onSecondaryContainer
         } else {
           MaterialTheme.colorScheme.onSurfaceVariant
         },
+        modifier = Modifier.size(20.dp),
       )
     }
   }

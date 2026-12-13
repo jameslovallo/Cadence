@@ -178,6 +178,20 @@ class ExampleRobolectricTest {
   @Test
   fun `screen title boxes share the same top-left position across pages`() {
     val today = LocalDate.of(2026, 12, 13)
+    val eventStartMillis = today.atTime(9, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val eventEndMillis = today.atTime(10, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val sampleEvent = CalendarEvent(
+      id = 42L,
+      calendarId = 1L,
+      calendarName = "Work",
+      title = "Alignment test event",
+      description = "",
+      location = "",
+      startMillis = eventStartMillis,
+      endMillis = eventEndMillis,
+      allDay = false,
+      colorInt = 0,
+    )
     val currentSection = mutableStateOf(AppSection.AGENDA)
 
     composeTestRule.setContent {
@@ -188,6 +202,7 @@ class ExampleRobolectricTest {
             today = today,
             selectedDate = today,
             hasCalendarPermission = true,
+            eventsByDate = mapOf(today to listOf(sampleEvent)),
           ),
           smartActionExtractor = SmartActionExtractor(),
           snackbarHostState = remember { SnackbarHostState() },
@@ -229,6 +244,9 @@ class ExampleRobolectricTest {
     }
 
     val agendaTitle = composeTestRule.onNodeWithTag("screen_title_box").getUnclippedBoundsInRoot()
+    val eventStartTime = composeTestRule
+      .onNodeWithTag("event_start_time_42", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
     composeTestRule.onNodeWithTag("navigation_capsule").assertIsDisplayed()
     composeTestRule.onNodeWithTag("floating_controls_scrim").assertIsDisplayed()
     composeTestRule.onNodeWithTag("quick_add_fab").assertIsDisplayed()
@@ -238,7 +256,7 @@ class ExampleRobolectricTest {
     composeTestRule.runOnIdle { currentSection.value = AppSection.CALENDARS }
     val calendarsTitle = composeTestRule.onNodeWithTag("screen_title_box").getUnclippedBoundsInRoot()
 
-    assertEquals(16f, agendaTitle.left.value, 0.5f)
+    assertEquals(eventStartTime.left.value, agendaTitle.left.value, 0.5f)
     assertEquals(agendaTitle.left.value, tasksTitle.left.value, 0.5f)
     assertEquals(agendaTitle.top.value, tasksTitle.top.value, 0.5f)
     assertEquals(agendaTitle.left.value, calendarsTitle.left.value, 0.5f)

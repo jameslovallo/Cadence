@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +30,7 @@ fun ScreenHeader(
     Box(
       modifier = Modifier
         .heightIn(min = 48.dp)
+        .padding(start = 25.dp)
         .testTag("screen_title_box"),
       contentAlignment = Alignment.CenterStart,
     ) {
