@@ -23,6 +23,11 @@ interface GoogleTasksRepository {
     taskId: String,
     completed: Boolean,
   ): Result<Unit>
+  suspend fun deleteTask(
+    accessToken: String,
+    listId: String,
+    taskId: String,
+  ): Result<Unit>
   suspend fun createTask(
     accessToken: String,
     title: String,
@@ -134,6 +139,25 @@ class RestGoogleTasksRepository(
       client.newCall(request).execute().use { response ->
         if (!response.isSuccessful) {
           throw IOException("Google Tasks update failed (${response.code})")
+        }
+      }
+    }
+  }
+
+  override suspend fun deleteTask(
+    accessToken: String,
+    listId: String,
+    taskId: String,
+  ): Result<Unit> = withContext(Dispatchers.IO) {
+    runCatching {
+      val request = Request.Builder()
+        .url("$BASE_URL/lists/$listId/tasks/$taskId")
+        .header("Authorization", "Bearer $accessToken")
+        .delete()
+        .build()
+      client.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) {
+          throw IOException("Google Tasks delete failed (${response.code})")
         }
       }
     }

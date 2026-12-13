@@ -308,6 +308,7 @@ class MainActivity : ComponentActivity() {
               handleOutcome(actionLauncher.executeSmartAction(action))
             },
             onToggleTaskCompleted = viewModel::toggleTaskCompleted,
+            onDeleteCompletedTask = viewModel::deleteCompletedTask,
             onOpenTaskEditor = viewModel::openTaskEditor,
             onCloseTaskEditor = viewModel::closeTaskEditor,
             onSaveTask = viewModel::saveTask,

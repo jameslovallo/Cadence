@@ -581,6 +581,47 @@ class AgendaViewModel(
     }
   }
 
+  fun deleteCompletedTask(task: TaskItem) {
+    if (!task.isCompleted) return
+    viewModelScope.launch {
+      if (task.isGoogleTask) {
+        val remoteTaskId = task.remoteTaskId
+        val remoteListId = task.remoteListId
+        val token = googleTasksAccessToken
+        if (remoteTaskId == null || remoteListId == null || token == null) {
+          googleTasksState.update {
+            it.copy(errorMessage = "Google Tasks access is required to delete this task.")
+          }
+          return@launch
+        }
+
+        googleTasksState.update { syncState ->
+          syncState.copy(tasks = syncState.tasks.filterNot { it.remoteTaskId == remoteTaskId })
+        }
+        googleTasksRepository.deleteTask(token, remoteListId, remoteTaskId)
+          .onFailure { error ->
+            googleTasksState.update { syncState ->
+              syncState.copy(
+                errorMessage = error.message ?: "Failed to delete task in Google Tasks.",
+                tasks = if (syncState.tasks.any { it.remoteTaskId == remoteTaskId }) {
+                  syncState.tasks
+                } else {
+                  syncState.tasks + task
+                },
+              )
+            }
+            return@launch
+          }
+      } else {
+        taskRepository.deleteTask(task.id)
+      }
+
+      if ((internalState.value.inspectedItem as? InspectableItem.Task)?.task?.id == task.id) {
+        internalState.update { it.copy(inspectedItem = null) }
+      }
+    }
+  }
+
   fun toggleCalendarVisibility(calendarId: Long) {
     viewModelScope.launch {
       preferencesRepository.toggleCalendarVisibility(calendarId)

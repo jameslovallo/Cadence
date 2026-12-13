@@ -141,4 +141,34 @@ class GoogleTasksRepositoryTest {
     assertEquals("Work", tasks.first { it.title == "First work task" }.listName)
     assertEquals("Personal", tasks.first { it.title == "Personal task" }.listName)
   }
+
+  @Test
+  fun `deleteTask sends an authenticated delete request to its task list`() = runBlocking {
+    var method = ""
+    var path = ""
+    var authorization = ""
+    val fakeClient = OkHttpClient.Builder()
+      .addInterceptor(Interceptor { chain ->
+        val request = chain.request()
+        method = request.method
+        path = request.url.encodedPath
+        authorization = request.header("Authorization").orEmpty()
+        Response.Builder()
+          .request(request)
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body("{}".toResponseBody("application/json".toMediaType()))
+          .build()
+      })
+      .build()
+    val repo = RestGoogleTasksRepository(SmartActionExtractor(), fakeClient)
+
+    val result = repo.deleteTask("fake-token", "list_work", "task_done")
+
+    assertTrue(result.isSuccess)
+    assertEquals("DELETE", method)
+    assertEquals("/tasks/v1/lists/list_work/tasks/task_done", path)
+    assertEquals("Bearer fake-token", authorization)
+  }
 }

@@ -278,8 +278,9 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `tasks from each list share a card including completed tasks`() {
+  fun `tasks share list cards and completed tasks can be swiped to delete`() {
     val today = LocalDate.of(2026, 12, 13)
+    var deletedTaskId: Long? = null
     val tasks = listOf(
       TaskItem(
         id = 101L,
@@ -328,6 +329,7 @@ class ExampleRobolectricTest {
           onRefreshGoogleTasks = {},
           onDismissGoogleTasksError = {},
           onExecuteSmartAction = {},
+          onDeleteCompletedTask = { deletedTaskId = it.id },
         )
       }
     }
@@ -340,6 +342,15 @@ class ExampleRobolectricTest {
     val personalCard = composeTestRule.onNodeWithTag("task_list_card_Personal")
     personalCard.assertIsDisplayed()
     personalCard.assert(hasAnyDescendant(hasTestTag("task_row_103")))
+
+    composeTestRule.onNodeWithTag("task_row_102").performTouchInput { swipeLeft() }
+    composeTestRule.waitForIdle()
+    assertEquals(102L, deletedTaskId)
+
+    composeTestRule.runOnIdle { deletedTaskId = null }
+    composeTestRule.onNodeWithTag("task_row_101").performTouchInput { swipeLeft() }
+    composeTestRule.waitForIdle()
+    assertEquals(null, deletedTaskId)
   }
 
   @Test

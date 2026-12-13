@@ -162,6 +162,7 @@ fun CadenceRootScreen(
   onSetShowCompletedTasks: (Boolean) -> Unit,
   onSetUse24HourFormat: (Boolean) -> Unit,
   onSetShowWeekNumbers: (Boolean) -> Unit,
+  onDeleteCompletedTask: (TaskItem) -> Unit = {},
   adaptiveInfo: androidx.compose.material3.adaptive.WindowAdaptiveInfo = currentWindowAdaptiveInfo(),
 ) {
   val widthSizeClass = adaptiveInfo.windowSizeClass.windowWidthSizeClass
@@ -241,6 +242,7 @@ fun CadenceRootScreen(
               onRefreshGoogleTasks = onRefreshGoogleTasks,
               onDismissGoogleTasksError = onDismissGoogleTasksError,
               onExecuteSmartAction = onExecuteSmartAction,
+              onDeleteCompletedTask = onDeleteCompletedTask,
             )
           }
           AppSection.CALENDARS -> {

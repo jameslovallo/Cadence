@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.Button
@@ -36,14 +37,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +61,7 @@ import com.example.ui.agenda.AgendaUiState
 import com.example.ui.components.ScreenHeader
 import com.example.ui.components.ScreenHeaderTitle
 import com.example.ui.components.TaskAgendaRow
+import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,6 +74,7 @@ fun TasksScreen(
   onRefreshGoogleTasks: () -> Unit,
   onDismissGoogleTasksError: () -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
+  onDeleteCompletedTask: (TaskItem) -> Unit = {},
 ) {
   val horizontalPad = 16.dp
   val tasksByList = uiState.tasks.groupBy { it.listName.ifBlank { "My Tasks" } }.toSortedMap()
@@ -204,17 +211,19 @@ fun TasksScreen(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                   )
                   tasks.forEachIndexed { taskIndex, task ->
-                    TaskAgendaRow(
-                      task = task,
-                      today = uiState.today,
-                      use24HourFormat = uiState.preferences.use24HourFormat,
-                      isSelected = false,
-                      onToggleComplete = { onToggleTaskCompleted(task) },
-                      onClick = {
-                        if (task.isGoogleTask) onOpenGoogleTasks(task) else onOpenTaskEditor(task)
-                      },
-                      onSmartAction = onExecuteSmartAction,
-                    )
+                    key(task.id) {
+                      TaskListItemRow(
+                        task = task,
+                        today = uiState.today,
+                        use24HourFormat = uiState.preferences.use24HourFormat,
+                        onToggleComplete = { onToggleTaskCompleted(task) },
+                        onClick = {
+                          if (task.isGoogleTask) onOpenGoogleTasks(task) else onOpenTaskEditor(task)
+                        },
+                        onDeleteCompletedTask = { onDeleteCompletedTask(task) },
+                        onSmartAction = onExecuteSmartAction,
+                      )
+                    }
                     if (taskIndex < tasks.lastIndex) {
                       HorizontalDivider(
                         thickness = 0.5.dp,
@@ -229,6 +238,70 @@ fun TasksScreen(
           }
         }
       }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TaskListItemRow(
+  task: TaskItem,
+  today: LocalDate,
+  use24HourFormat: Boolean,
+  onToggleComplete: () -> Unit,
+  onClick: () -> Unit,
+  onDeleteCompletedTask: () -> Unit,
+  onSmartAction: (SmartAction) -> Unit,
+) {
+  if (!task.isCompleted) {
+    TaskAgendaRow(
+      task = task,
+      today = today,
+      use24HourFormat = use24HourFormat,
+      isSelected = false,
+      onToggleComplete = onToggleComplete,
+      onClick = onClick,
+      onSmartAction = onSmartAction,
+    )
+  } else {
+    val dismissState = rememberSwipeToDismissBoxState(
+      confirmValueChange = { targetValue ->
+        if (targetValue == SwipeToDismissBoxValue.EndToStart) {
+          onDeleteCompletedTask()
+        }
+        false
+      },
+    )
+    SwipeToDismissBox(
+      state = dismissState,
+      modifier = Modifier.fillMaxWidth(),
+      enableDismissFromStartToEnd = false,
+      backgroundContent = {
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.errorContainer)
+            .padding(horizontal = 16.dp),
+          contentAlignment = Alignment.CenterEnd,
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Delete,
+            contentDescription = "Delete completed task",
+            tint = MaterialTheme.colorScheme.onErrorContainer,
+          )
+        }
+      },
+    ) {
+      TaskAgendaRow(
+        task = task,
+        today = today,
+        use24HourFormat = use24HourFormat,
+        isSelected = false,
+        onToggleComplete = onToggleComplete,
+        onClick = onClick,
+        onSmartAction = onSmartAction,
+      )
     }
   }
 }
