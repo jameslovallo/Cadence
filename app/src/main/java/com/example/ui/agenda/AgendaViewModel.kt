@@ -7,7 +7,7 @@ import com.example.data.calendar.CalendarRepository
 import com.example.data.local.TaskRepository
 import com.example.data.prefs.UserPreferences
 import com.example.data.prefs.UserPreferencesRepository
-import com.example.domain.model.AgendaFilter
+import com.example.data.tasks.GoogleTasksRepository
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.NaturalLanguageDraft
@@ -47,10 +47,12 @@ data class AgendaUiState(
   val selectedDate: LocalDate = LocalDate.now(),
   val visibleMonth: YearMonth = YearMonth.from(LocalDate.now()),
   val isMonthExpanded: Boolean = false,
-  val activeFilter: AgendaFilter = AgendaFilter.ALL,
   val searchQuery: String = "",
   val hasCalendarPermission: Boolean = false,
   val hasContactsPermission: Boolean = false,
+  val isGoogleTasksConnected: Boolean = false,
+  val isSyncingGoogleTasks: Boolean = false,
+  val googleTasksError: String? = null,
   val calendars: List<CalendarAccountInfo> = emptyList(),
   val eventsByDate: Map<LocalDate, List<CalendarEvent>> = emptyMap(),
   val tasks: List<TaskItem> = emptyList(),
@@ -76,6 +78,7 @@ data class AgendaUiState(
 class AgendaViewModel(
   private val calendarRepository: CalendarRepository,
   private val taskRepository: TaskRepository,
+  private val googleTasksRepository: GoogleTasksRepository,
   private val preferencesRepository: UserPreferencesRepository,
   private val naturalLanguageParser: NaturalLanguageParser,
   private val smartActionExtractor: SmartActionExtractor,
@@ -88,7 +91,6 @@ class AgendaViewModel(
     val selectedDate: LocalDate = LocalDate.now(),
     val visibleMonth: YearMonth = YearMonth.from(LocalDate.now()),
     val isMonthExpanded: Boolean = false,
-    val activeFilter: AgendaFilter = AgendaFilter.ALL,
     val searchQuery: String = "",
     val hasCalendarPermission: Boolean = false,
     val hasContactsPermission: Boolean = false,
@@ -102,6 +104,13 @@ class AgendaViewModel(
     val editingTask: TaskItem? = null,
   )
 
+  private data class GoogleTasksSyncState(
+    val isConnected: Boolean = false,
+    val isSyncing: Boolean = false,
+    val errorMessage: String? = null,
+    val tasks: List<TaskItem> = emptyList(),
+  )
+
   private val internalState = MutableStateFlow(
     InternalState(
       hasCalendarPermission = calendarRepository.hasCalendarPermission(),
@@ -109,15 +118,18 @@ class AgendaViewModel(
     )
   )
 
+  private val googleTasksState = MutableStateFlow(GoogleTasksSyncState())
+  private var googleTasksAccessToken: String? = null
   private val refreshTrigger = MutableStateFlow(0)
 
   val uiState: StateFlow<AgendaUiState> = combine(
     internalState,
     taskRepository.observeTasks(),
+    googleTasksState,
     preferencesRepository.preferences,
-  ) { state, rawTasks, prefs ->
+  ) { state, rawLocalTasks, gtState, prefs ->
     val query = state.searchQuery.trim().lowercase()
-    val filteredTasks = rawTasks
+    val mergedTasks = (gtState.tasks + rawLocalTasks)
       .map { task ->
         if (state.hasContactsPermission) {
           task.copy(smartActions = smartActionExtractor.extractForTask(task.title, task.notes))
@@ -129,8 +141,14 @@ class AgendaViewModel(
         (prefs.showCompletedTasks || !task.isCompleted) &&
           (query.isEmpty() ||
             task.title.lowercase().contains(query) ||
-            task.notes.lowercase().contains(query))
+            task.notes.lowercase().contains(query) ||
+            task.listName.lowercase().contains(query))
       }
+      .sortedWith(
+        compareBy<TaskItem> { it.isCompleted }
+          .thenBy { it.dueDate ?: LocalDate.MAX }
+          .thenByDescending { it.createdAtMillis }
+      )
 
     val filteredEventsByDate = if (query.isEmpty()) {
       state.eventsByDate
@@ -156,13 +174,15 @@ class AgendaViewModel(
       selectedDate = state.selectedDate,
       visibleMonth = state.visibleMonth,
       isMonthExpanded = state.isMonthExpanded,
-      activeFilter = state.activeFilter,
       searchQuery = state.searchQuery,
       hasCalendarPermission = state.hasCalendarPermission,
       hasContactsPermission = state.hasContactsPermission,
+      isGoogleTasksConnected = gtState.isConnected,
+      isSyncingGoogleTasks = gtState.isSyncing,
+      googleTasksError = gtState.errorMessage,
       calendars = state.calendars,
       eventsByDate = filteredEventsByDate,
-      tasks = filteredTasks,
+      tasks = mergedTasks,
       preferences = prefs,
       isLoadingEvents = state.isLoadingEvents,
       inspectedItem = state.inspectedItem,
@@ -244,6 +264,56 @@ class AgendaViewModel(
     }
   }
 
+  fun onGoogleTasksTokenReceived(accessToken: String) {
+    googleTasksAccessToken = accessToken
+    googleTasksState.update {
+      it.copy(isConnected = true, isSyncing = true, errorMessage = null)
+    }
+    viewModelScope.launch {
+      syncGoogleTasksInternal(accessToken)
+    }
+  }
+
+  fun onGoogleTasksAuthFailed(message: String) {
+    googleTasksState.update {
+      it.copy(isSyncing = false, errorMessage = message)
+    }
+  }
+
+  fun dismissGoogleTasksError() {
+    googleTasksState.update { it.copy(errorMessage = null) }
+  }
+
+  fun refreshGoogleTasks() {
+    val token = googleTasksAccessToken ?: return
+    googleTasksState.update { it.copy(isSyncing = true, errorMessage = null) }
+    viewModelScope.launch {
+      syncGoogleTasksInternal(token)
+    }
+  }
+
+  private suspend fun syncGoogleTasksInternal(accessToken: String) {
+    googleTasksRepository.fetchTasks(accessToken)
+      .onSuccess { fetched ->
+        googleTasksState.update {
+          it.copy(
+            isConnected = true,
+            isSyncing = false,
+            errorMessage = null,
+            tasks = fetched,
+          )
+        }
+      }
+      .onFailure { error ->
+        googleTasksState.update {
+          it.copy(
+            isSyncing = false,
+            errorMessage = error.message ?: "Unable to sync Google Tasks.",
+          )
+        }
+      }
+  }
+
   fun onPermissionsUpdated(calendarGranted: Boolean, contactsGranted: Boolean) {
     val previousContacts = internalState.value.hasContactsPermission
     if (contactsGranted && !previousContacts) {
@@ -303,10 +373,6 @@ class AgendaViewModel(
     internalState.update { it.copy(isMonthExpanded = !it.isMonthExpanded) }
   }
 
-  fun setFilter(filter: AgendaFilter) {
-    internalState.update { it.copy(activeFilter = filter) }
-  }
-
   fun setSearchQuery(query: String) {
     internalState.update { it.copy(searchQuery = query) }
   }
@@ -342,6 +408,24 @@ class AgendaViewModel(
     val draft = state.quickAddDraft
     if (draft.title.isBlank()) return
     viewModelScope.launch {
+      val token = googleTasksAccessToken
+      if (token != null) {
+        val remoteResult = googleTasksRepository.createTask(
+          accessToken = token,
+          title = draft.title,
+          notes = "",
+          dueDate = draft.date,
+        )
+        remoteResult.onSuccess { created ->
+          googleTasksState.update { syncState ->
+            syncState.copy(tasks = listOf(created) + syncState.tasks)
+          }
+          closeQuickAdd()
+          onSaved()
+          return@launch
+        }
+      }
+
       taskRepository.upsertTask(
         TaskItem(
           id = 0,
@@ -387,6 +471,26 @@ class AgendaViewModel(
   ) {
     if (title.isBlank()) return
     viewModelScope.launch {
+      val token = googleTasksAccessToken
+      if (id == 0L && token != null) {
+        val remoteResult = googleTasksRepository.createTask(
+          accessToken = token,
+          title = title.trim(),
+          notes = notes.trim(),
+          dueDate = dueDate,
+        )
+        if (remoteResult.isSuccess) {
+          val created = remoteResult.getOrNull()
+          if (created != null) {
+            googleTasksState.update { syncState ->
+              syncState.copy(tasks = listOf(created) + syncState.tasks)
+            }
+          }
+          closeTaskEditor()
+          return@launch
+        }
+      }
+
       val existingCompleted = uiState.value.tasks.firstOrNull { it.id == id }?.isCompleted ?: false
       taskRepository.upsertTask(
         TaskItem(
@@ -406,7 +510,40 @@ class AgendaViewModel(
 
   fun toggleTaskCompleted(task: TaskItem) {
     viewModelScope.launch {
-      taskRepository.setCompleted(task.id, !task.isCompleted)
+      val remoteTaskId = task.remoteTaskId
+      val remoteListId = task.remoteListId
+      val token = googleTasksAccessToken
+      if (remoteTaskId != null && remoteListId != null && token != null) {
+        val targetCompleted = !task.isCompleted
+        googleTasksState.update { syncState ->
+          syncState.copy(
+            tasks = syncState.tasks.map { existing ->
+              if (existing.remoteTaskId == remoteTaskId) {
+                existing.copy(isCompleted = targetCompleted)
+              } else {
+                existing
+              }
+            }
+          )
+        }
+        googleTasksRepository.setTaskCompleted(token, remoteListId, remoteTaskId, targetCompleted)
+          .onFailure { error ->
+            googleTasksState.update { syncState ->
+              syncState.copy(
+                errorMessage = error.message ?: "Failed to update task in Google Tasks.",
+                tasks = syncState.tasks.map { existing ->
+                  if (existing.remoteTaskId == remoteTaskId) {
+                    existing.copy(isCompleted = task.isCompleted)
+                  } else {
+                    existing
+                  }
+                }
+              )
+            }
+          }
+      } else {
+        taskRepository.setCompleted(task.id, !task.isCompleted)
+      }
     }
   }
 
@@ -453,6 +590,7 @@ class AgendaViewModel(
   class Factory(
     private val calendarRepository: CalendarRepository,
     private val taskRepository: TaskRepository,
+    private val googleTasksRepository: GoogleTasksRepository,
     private val preferencesRepository: UserPreferencesRepository,
     private val naturalLanguageParser: NaturalLanguageParser,
     private val smartActionExtractor: SmartActionExtractor,
@@ -464,6 +602,7 @@ class AgendaViewModel(
       return AgendaViewModel(
         calendarRepository = calendarRepository,
         taskRepository = taskRepository,
+        googleTasksRepository = googleTasksRepository,
         preferencesRepository = preferencesRepository,
         naturalLanguageParser = naturalLanguageParser,
         smartActionExtractor = smartActionExtractor,

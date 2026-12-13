@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Optional permission for resolving contact names mentioned in tasks -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Network access for syncing existing Google Tasks via Google Tasks REST API -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Targeted package & intent queries (Play compliant, avoids QUERY_ALL_PACKAGES) -->
     <queries>

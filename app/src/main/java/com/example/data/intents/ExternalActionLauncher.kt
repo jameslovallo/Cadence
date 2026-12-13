@@ -10,6 +10,7 @@ import android.provider.ContactsContract
 import android.provider.Settings
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.SmartAction
+import com.example.domain.model.TaskItem
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -64,6 +65,15 @@ class ExternalActionLauncher(private val context: Context) {
       if (!description.isNullOrBlank()) putExtra(CalendarContract.Events.DESCRIPTION, description)
     }
     return launchPreferringPackage(intent, GOOGLE_CALENDAR_PACKAGE, "No Calendar app available to create events.")
+  }
+
+  fun openGoogleTask(task: TaskItem? = null): LaunchOutcome {
+    val webLink = task?.remoteWebLink
+    if (!webLink.isNullOrBlank()) {
+      val taskIntent = Intent(Intent.ACTION_VIEW, Uri.parse(webLink))
+      return launchPreferringPackage(taskIntent, GOOGLE_TASKS_PACKAGE, "Unable to open Google Task.")
+    }
+    return openGoogleTasks()
   }
 
   fun openGoogleTasks(): LaunchOutcome {

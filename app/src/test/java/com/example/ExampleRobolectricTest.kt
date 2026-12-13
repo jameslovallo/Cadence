@@ -16,13 +16,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import androidx.window.core.layout.WindowSizeClass
-import com.example.domain.model.AgendaFilter
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.MeetingProvider
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.agenda.AgendaUiState
+import com.example.ui.agenda.AppSection
 import com.example.ui.screens.CadenceRootScreen
 import com.example.ui.theme.CadenceTheme
 import java.time.LocalDate
@@ -48,7 +48,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `agenda renders events and tasks with subtle inline action buttons`() {
+  fun `agenda renders events and google tasks without all-events-tasks filter`() {
     val today = LocalDate.of(2026, 12, 13)
     val startMillis = today.atTime(9, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     val endMillis = today.atTime(10, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -70,8 +70,8 @@ class ExampleRobolectricTest {
       ),
     )
 
-    val sampleTask = TaskItem(
-      id = 7L,
+    val syncedGoogleTask = TaskItem(
+      id = -99L,
       title = "Email alex@company.com about Q1",
       notes = "",
       dueDate = today,
@@ -82,6 +82,8 @@ class ExampleRobolectricTest {
       smartActions = listOf(
         SmartAction.SendEmail("email_1", "alex@company.com", "alex@company.com")
       ),
+      remoteTaskId = "gt_1",
+      remoteListId = "list_1",
     )
 
     var lastAction: SmartAction? = null
@@ -89,15 +91,14 @@ class ExampleRobolectricTest {
     composeTestRule.setContent {
       CadenceTheme(dynamicColor = false) {
         var expanded by remember { mutableStateOf(false) }
-        var filter by remember { mutableStateOf(AgendaFilter.ALL) }
         val state = AgendaUiState(
           today = today,
           selectedDate = today,
           isMonthExpanded = expanded,
-          activeFilter = filter,
           hasCalendarPermission = true,
+          isGoogleTasksConnected = true,
           eventsByDate = mapOf(today to listOf(sampleEvent)),
-          tasks = listOf(sampleTask),
+          tasks = listOf(syncedGoogleTask),
         )
         CadenceRootScreen(
           uiState = state,
@@ -111,7 +112,6 @@ class ExampleRobolectricTest {
           onPreviousMonth = {},
           onNextMonth = {},
           onToggleMonthExpanded = { expanded = !expanded },
-          onSelectFilter = { filter = it },
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
@@ -142,6 +142,9 @@ class ExampleRobolectricTest {
     }
 
     composeTestRule.waitForIdle()
+
+    // Filter row removed from home page
+    composeTestRule.onNodeWithTag("agenda_filter_row").assertDoesNotExist()
 
     composeTestRule.onNodeWithText("Product Architecture Sync").assertIsDisplayed()
     composeTestRule.onNodeWithText("Email alex@company.com about Q1").assertIsDisplayed()
@@ -184,7 +187,6 @@ class ExampleRobolectricTest {
           onPreviousMonth = {},
           onNextMonth = {},
           onToggleMonthExpanded = {},
-          onSelectFilter = {},
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
@@ -216,6 +218,7 @@ class ExampleRobolectricTest {
     }
 
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("agenda_filter_row").assertDoesNotExist()
     composeTestRule.onNodeWithTag("desktop_search_field").assertIsDisplayed()
     composeTestRule.onNodeWithTag("today_button").assertIsDisplayed()
   }
@@ -265,7 +268,6 @@ class ExampleRobolectricTest {
           onPreviousMonth = {},
           onNextMonth = {},
           onToggleMonthExpanded = {},
-          onSelectFilter = {},
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
@@ -348,7 +350,6 @@ class ExampleRobolectricTest {
           onPreviousMonth = {},
           onNextMonth = {},
           onToggleMonthExpanded = {},
-          onSelectFilter = {},
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
@@ -382,5 +383,135 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithText("Submit quarterly expenses").assertIsDisplayed()
     composeTestRule.onNodeWithText("Overdue • Dec 11").assertIsDisplayed()
     composeTestRule.onNodeWithText("Already finished yesterday").assertDoesNotExist()
+  }
+
+  @Test
+  fun `tasks tab hides contacts prompt, uses header icon button, and displays google tasks`() {
+    val today = LocalDate.of(2026, 12, 13)
+    val googleTask = TaskItem(
+      id = -55L,
+      title = "Review tax return",
+      notes = "",
+      dueDate = today,
+      dueTime = null,
+      isCompleted = false,
+      listName = "Personal",
+      createdAtMillis = 500L,
+      remoteTaskId = "gt_55",
+      remoteListId = "list_personal",
+    )
+    var openedGoogleTasks = false
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            currentSection = AppSection.TASKS,
+            today = today,
+            selectedDate = today,
+            hasContactsPermission = false,
+            isGoogleTasksConnected = true,
+            tasks = listOf(googleTask),
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onDismissContactsPrompt = {},
+          onOpenSettings = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = { openedGoogleTasks = true },
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Contact matching").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Review tax return").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("open_google_tasks_button", useUnmergedTree = true).performClick()
+    assertEquals(true, openedGoogleTasks)
+  }
+
+  @Test
+  fun `calendars tab removes bottom google calendar and google tasks buttons`() {
+    val today = LocalDate.of(2026, 12, 13)
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            currentSection = AppSection.CALENDARS,
+            today = today,
+            selectedDate = today,
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onDismissContactsPrompt = {},
+          onOpenSettings = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Calendars & Preferences").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Google Calendar").assertDoesNotExist()
   }
 }

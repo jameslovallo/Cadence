@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -11,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,11 +47,17 @@ import com.example.data.intents.LaunchOutcome
 import com.example.data.local.CadenceDatabase
 import com.example.data.local.RoomTaskRepository
 import com.example.data.prefs.UserPreferencesRepository
+import com.example.data.tasks.RestGoogleTasksRepository
 import com.example.domain.parser.NaturalLanguageParser
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.agenda.AgendaViewModel
 import com.example.ui.screens.CadenceRootScreen
 import com.example.ui.theme.CadenceTheme
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -69,12 +77,15 @@ class MainActivity : ComponentActivity() {
     val calendarRepository = DeviceCalendarRepository(appContext, smartActionExtractor)
     val database = CadenceDatabase.getInstance(appContext)
     val taskRepository = RoomTaskRepository(database.taskDao(), smartActionExtractor)
+    val googleTasksRepository = RestGoogleTasksRepository(smartActionExtractor)
     val preferencesRepository = UserPreferencesRepository(appContext)
     val actionLauncher = ExternalActionLauncher(this)
+    val authorizationClient = Identity.getAuthorizationClient(this)
 
     val viewModelFactory = AgendaViewModel.Factory(
       calendarRepository = calendarRepository,
       taskRepository = taskRepository,
+      googleTasksRepository = googleTasksRepository,
       preferencesRepository = preferencesRepository,
       naturalLanguageParser = naturalLanguageParser,
       smartActionExtractor = smartActionExtractor,
@@ -114,15 +125,77 @@ class MainActivity : ComponentActivity() {
           )
         }
 
-        // Request only READ_CALENDAR initially if not yet granted
+        val googleTasksAuthLauncher = rememberLauncherForActivityResult(
+          contract = ActivityResultContracts.StartIntentSenderForResult(),
+        ) { result ->
+          if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            runCatching {
+              authorizationClient.getAuthorizationResultFromIntent(result.data)
+            }.onSuccess { authResult ->
+              val token = authResult.accessToken
+              if (!token.isNullOrBlank()) {
+                viewModel.onGoogleTasksTokenReceived(token)
+              } else {
+                viewModel.onGoogleTasksAuthFailed("Google did not return a Tasks access token.")
+              }
+            }.onFailure { err ->
+              viewModel.onGoogleTasksAuthFailed(
+                err.localizedMessage ?: "Google Tasks authorization failed.",
+              )
+            }
+          }
+        }
+
+        fun requestGoogleTasksAuthorization(interactive: Boolean) {
+          val authRequest = AuthorizationRequest.builder()
+            .setRequestedScopes(listOf(Scope(RestGoogleTasksRepository.GOOGLE_TASKS_SCOPE)))
+            .build()
+
+          authorizationClient.authorize(authRequest)
+            .addOnSuccessListener { authResult ->
+              if (authResult.hasResolution()) {
+                if (interactive) {
+                  val pendingIntent = authResult.pendingIntent
+                  if (pendingIntent != null) {
+                    googleTasksAuthLauncher.launch(
+                      IntentSenderRequest.Builder(pendingIntent).build(),
+                    )
+                  } else {
+                    viewModel.onGoogleTasksAuthFailed("Unable to open Google Tasks authorization.")
+                  }
+                }
+              } else {
+                val token = authResult.accessToken
+                if (!token.isNullOrBlank()) {
+                  viewModel.onGoogleTasksTokenReceived(token)
+                }
+              }
+            }
+            .addOnFailureListener { exception ->
+              if (interactive) {
+                val message = when (val apiEx = exception as? ApiException) {
+                  null -> exception.localizedMessage ?: "Unable to connect Google Tasks."
+                  else -> when (apiEx.statusCode) {
+                    CommonStatusCodes.DEVELOPER_ERROR ->
+                      "Google Tasks OAuth Android client ID for $packageName is not registered in Google Cloud Console yet."
+                    else -> apiEx.localizedMessage ?: "Google Tasks authorization error (${apiEx.statusCode})."
+                  }
+                }
+                viewModel.onGoogleTasksAuthFailed(message)
+              }
+            }
+        }
+
+        // Request only READ_CALENDAR initially if not yet granted, and check silent Google Tasks auth
         LaunchedEffect(Unit) {
           if (!hasPromptedInitialCalendar && !checkPermission(Manifest.permission.READ_CALENDAR)) {
             hasPromptedInitialCalendar = true
             calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
           }
+          requestGoogleTasksAuthorization(interactive = false)
         }
 
-        // Refresh calendar & permissions when returning from Google Calendar floating view or Settings
+        // Refresh calendar, permissions, & Google Tasks when returning from external views or Settings
         val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner) {
           val observer = LifecycleEventObserver { _, event ->
@@ -131,6 +204,9 @@ class MainActivity : ComponentActivity() {
                 calendarGranted = checkPermission(Manifest.permission.READ_CALENDAR),
                 contactsGranted = checkPermission(Manifest.permission.READ_CONTACTS),
               )
+              if (uiState.isGoogleTasksConnected) {
+                viewModel.refreshGoogleTasks()
+              }
             }
           }
           lifecycleOwner.lifecycle.addObserver(observer)
@@ -190,7 +266,6 @@ class MainActivity : ComponentActivity() {
             onPreviousMonth = { viewModel.shiftMonth(-1) },
             onNextMonth = { viewModel.shiftMonth(1) },
             onToggleMonthExpanded = viewModel::toggleMonthExpanded,
-            onSelectFilter = viewModel::setFilter,
             onSearchQueryChange = viewModel::setSearchQuery,
             onRequestCalendarPermission = {
               calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
@@ -220,9 +295,14 @@ class MainActivity : ComponentActivity() {
               }
               handleOutcome(outcome)
             },
-            onOpenGoogleTasks = {
-              handleOutcome(actionLauncher.openGoogleTasks())
+            onOpenGoogleTasks = { task ->
+              handleOutcome(actionLauncher.openGoogleTask(task))
             },
+            onConnectGoogleTasks = {
+              requestGoogleTasksAuthorization(interactive = true)
+            },
+            onRefreshGoogleTasks = viewModel::refreshGoogleTasks,
+            onDismissGoogleTasksError = viewModel::dismissGoogleTasksError,
             onInspectItem = viewModel::inspectItem,
             onExecuteSmartAction = { action ->
               handleOutcome(actionLauncher.executeSmartAction(action))

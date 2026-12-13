@@ -58,9 +58,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -85,7 +82,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowWidthSizeClass
-import com.example.domain.model.AgendaFilter
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.NaturalLanguageDraft
 import com.example.domain.model.SmartAction
@@ -125,7 +121,6 @@ fun CadenceRootScreen(
   onPreviousMonth: () -> Unit,
   onNextMonth: () -> Unit,
   onToggleMonthExpanded: () -> Unit,
-  onSelectFilter: (AgendaFilter) -> Unit,
   onSearchQueryChange: (String) -> Unit,
   onRequestCalendarPermission: () -> Unit,
   onRequestContactsPermission: () -> Unit,
@@ -134,7 +129,10 @@ fun CadenceRootScreen(
   onOpenEventInGoogleCalendar: (CalendarEvent) -> Unit,
   onEditEventInGoogleCalendar: (CalendarEvent) -> Unit,
   onCreateEventInGoogleCalendar: (NaturalLanguageDraft?) -> Unit,
-  onOpenGoogleTasks: () -> Unit,
+  onOpenGoogleTasks: (TaskItem?) -> Unit,
+  onConnectGoogleTasks: () -> Unit = {},
+  onRefreshGoogleTasks: () -> Unit = {},
+  onDismissGoogleTasksError: () -> Unit = {},
   onInspectItem: (InspectableItem?) -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
   onToggleTaskCompleted: (TaskItem) -> Unit,
@@ -244,7 +242,6 @@ fun CadenceRootScreen(
               onPreviousMonth = onPreviousMonth,
               onNextMonth = onNextMonth,
               onToggleMonthExpanded = onToggleMonthExpanded,
-              onSelectFilter = onSelectFilter,
               onSearchQueryChange = onSearchQueryChange,
               onRequestCalendarPermission = onRequestCalendarPermission,
               onRequestContactsPermission = onRequestContactsPermission,
@@ -263,6 +260,8 @@ fun CadenceRootScreen(
               onTaskClick = { task ->
                 if (isExpanded) {
                   onInspectItem(InspectableItem.Task(task))
+                } else if (task.isGoogleTask) {
+                  onOpenGoogleTasks(task)
                 } else {
                   onOpenTaskEditor(task)
                 }
@@ -270,6 +269,9 @@ fun CadenceRootScreen(
               onToggleTaskCompleted = onToggleTaskCompleted,
               onOpenTaskEditor = onOpenTaskEditor,
               onOpenGoogleTasks = onOpenGoogleTasks,
+              onConnectGoogleTasks = onConnectGoogleTasks,
+              onRefreshGoogleTasks = onRefreshGoogleTasks,
+              onDismissGoogleTasksError = onDismissGoogleTasksError,
               onExecuteSmartAction = onExecuteSmartAction,
               onDismissInspector = { onInspectItem(null) },
             )
@@ -281,8 +283,10 @@ fun CadenceRootScreen(
               onToggleTaskCompleted = onToggleTaskCompleted,
               onOpenTaskEditor = onOpenTaskEditor,
               onOpenGoogleTasks = onOpenGoogleTasks,
+              onConnectGoogleTasks = onConnectGoogleTasks,
+              onRefreshGoogleTasks = onRefreshGoogleTasks,
+              onDismissGoogleTasksError = onDismissGoogleTasksError,
               onExecuteSmartAction = onExecuteSmartAction,
-              onRequestContactsPermission = onRequestContactsPermission,
               onSetShowCompletedTasks = onSetShowCompletedTasks,
             )
           }
@@ -291,13 +295,13 @@ fun CadenceRootScreen(
               uiState = uiState,
               onRequestCalendarPermission = onRequestCalendarPermission,
               onRequestContactsPermission = onRequestContactsPermission,
+              onConnectGoogleTasks = onConnectGoogleTasks,
+              onRefreshGoogleTasks = onRefreshGoogleTasks,
               onOpenSettings = onOpenSettings,
               onToggleCalendarVisibility = onToggleCalendarVisibility,
               onSetShowCompletedTasks = onSetShowCompletedTasks,
               onSetUse24HourFormat = onSetUse24HourFormat,
               onSetShowWeekNumbers = onSetShowWeekNumbers,
-              onOpenGoogleTasks = onOpenGoogleTasks,
-              onCreateEventInGoogleCalendar = { onCreateEventInGoogleCalendar(null) },
             )
           }
         }
@@ -321,7 +325,7 @@ fun CadenceRootScreen(
       onSaveTask = onSaveQuickAddTask,
       onOpenGoogleTasks = {
         onCloseQuickAdd()
-        onOpenGoogleTasks()
+        onOpenGoogleTasks(null)
       },
     )
   }
@@ -337,7 +341,7 @@ fun CadenceRootScreen(
       onDelete = onDeleteTask,
       onOpenGoogleTasks = {
         onCloseTaskEditor()
-        onOpenGoogleTasks()
+        onOpenGoogleTasks(editing)
       },
       onExecuteSmartAction = onExecuteSmartAction,
     )
@@ -358,7 +362,6 @@ private fun AgendaAdaptiveScreen(
   onPreviousMonth: () -> Unit,
   onNextMonth: () -> Unit,
   onToggleMonthExpanded: () -> Unit,
-  onSelectFilter: (AgendaFilter) -> Unit,
   onSearchQueryChange: (String) -> Unit,
   onRequestCalendarPermission: () -> Unit,
   onRequestContactsPermission: () -> Unit,
@@ -371,7 +374,10 @@ private fun AgendaAdaptiveScreen(
   onTaskClick: (TaskItem) -> Unit,
   onToggleTaskCompleted: (TaskItem) -> Unit,
   onOpenTaskEditor: (TaskItem?) -> Unit,
-  onOpenGoogleTasks: () -> Unit,
+  onOpenGoogleTasks: (TaskItem?) -> Unit,
+  onConnectGoogleTasks: () -> Unit,
+  onRefreshGoogleTasks: () -> Unit,
+  onDismissGoogleTasksError: () -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
   onDismissInspector: () -> Unit,
 ) {
@@ -416,10 +422,6 @@ private fun AgendaAdaptiveScreen(
           .fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        AgendaFilterSegmentedRow(
-          activeFilter = uiState.activeFilter,
-          onSelectFilter = onSelectFilter,
-        )
         AgendaStreamList(
           uiState = uiState,
           onEventClick = onEventClick,
@@ -429,6 +431,9 @@ private fun AgendaAdaptiveScreen(
           onRequestCalendarPermission = onRequestCalendarPermission,
           onRequestContactsPermission = onRequestContactsPermission,
           onDismissContactsPrompt = onDismissContactsPrompt,
+          onConnectGoogleTasks = onConnectGoogleTasks,
+          onRefreshGoogleTasks = onRefreshGoogleTasks,
+          onDismissGoogleTasksError = onDismissGoogleTasksError,
           onOpenSettings = onOpenSettings,
           onCreateEventInGoogleCalendar = onCreateEventInGoogleCalendar,
           onOpenTaskEditor = { onOpenTaskEditor(null) },
@@ -482,11 +487,6 @@ private fun AgendaAdaptiveScreen(
           onNextMonth = onNextMonth,
         )
 
-        AgendaFilterSegmentedRow(
-          activeFilter = uiState.activeFilter,
-          onSelectFilter = onSelectFilter,
-        )
-
         OutlinedTextField(
           value = uiState.searchQuery,
           onValueChange = onSearchQueryChange,
@@ -520,7 +520,7 @@ private fun AgendaAdaptiveScreen(
             Text("GCal", maxLines = 1)
           }
           OutlinedButton(
-            onClick = onOpenGoogleTasks,
+            onClick = { onOpenGoogleTasks(null) },
             modifier = Modifier.weight(1f),
           ) {
             Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -552,6 +552,9 @@ private fun AgendaAdaptiveScreen(
           onRequestCalendarPermission = onRequestCalendarPermission,
           onRequestContactsPermission = onRequestContactsPermission,
           onDismissContactsPrompt = onDismissContactsPrompt,
+          onConnectGoogleTasks = onConnectGoogleTasks,
+          onRefreshGoogleTasks = onRefreshGoogleTasks,
+          onDismissGoogleTasksError = onDismissGoogleTasksError,
           onOpenSettings = onOpenSettings,
           onCreateEventInGoogleCalendar = onCreateEventInGoogleCalendar,
           onOpenTaskEditor = { onOpenTaskEditor(null) },
@@ -624,11 +627,6 @@ private fun AgendaAdaptiveScreen(
         }
       }
 
-      AgendaFilterSegmentedRow(
-        activeFilter = uiState.activeFilter,
-        onSelectFilter = onSelectFilter,
-      )
-
       AgendaStreamList(
         uiState = uiState,
         onEventClick = onEventClick,
@@ -638,6 +636,9 @@ private fun AgendaAdaptiveScreen(
         onRequestCalendarPermission = onRequestCalendarPermission,
         onRequestContactsPermission = onRequestContactsPermission,
         onDismissContactsPrompt = onDismissContactsPrompt,
+        onConnectGoogleTasks = onConnectGoogleTasks,
+        onRefreshGoogleTasks = onRefreshGoogleTasks,
+        onDismissGoogleTasksError = onDismissGoogleTasksError,
         onOpenSettings = onOpenSettings,
         onCreateEventInGoogleCalendar = onCreateEventInGoogleCalendar,
         onOpenTaskEditor = { onOpenTaskEditor(null) },
@@ -753,34 +754,6 @@ private fun AgendaHeaderBar(
 }
 
 @Composable
-private fun AgendaFilterSegmentedRow(
-  activeFilter: AgendaFilter,
-  onSelectFilter: (AgendaFilter) -> Unit,
-) {
-  SingleChoiceSegmentedButtonRow(
-    modifier = Modifier
-      .fillMaxWidth()
-      .testTag("agenda_filter_row"),
-  ) {
-    val items = listOf(
-      AgendaFilter.ALL to "All",
-      AgendaFilter.EVENTS to "Events",
-      AgendaFilter.TASKS to "Tasks",
-    )
-    items.forEachIndexed { index, (filter, label) ->
-      SegmentedButton(
-        selected = activeFilter == filter,
-        onClick = { onSelectFilter(filter) },
-        shape = SegmentedButtonDefaults.itemShape(index = index, count = items.size),
-        modifier = Modifier.testTag("filter_${filter.name.lowercase()}"),
-      ) {
-        Text(label)
-      }
-    }
-  }
-}
-
-@Composable
 private fun AgendaStreamList(
   uiState: AgendaUiState,
   onEventClick: (CalendarEvent) -> Unit,
@@ -790,6 +763,9 @@ private fun AgendaStreamList(
   onRequestCalendarPermission: () -> Unit,
   onRequestContactsPermission: () -> Unit,
   onDismissContactsPrompt: () -> Unit,
+  onConnectGoogleTasks: () -> Unit,
+  onRefreshGoogleTasks: () -> Unit,
+  onDismissGoogleTasksError: () -> Unit,
   onOpenSettings: () -> Unit,
   onCreateEventInGoogleCalendar: () -> Unit,
   onOpenTaskEditor: () -> Unit,
@@ -804,18 +780,14 @@ private fun AgendaStreamList(
     listState.scrollToItem(0)
   }
 
-  val showEvents = uiState.activeFilter != AgendaFilter.TASKS
-  val showTasks = uiState.activeFilter != AgendaFilter.EVENTS
-  val unscheduledTasks = if (showTasks) uiState.tasks.filter { it.dueDate == null } else emptyList()
-  val overdueTasks = if (showTasks) {
-    uiState.tasks.filter { !it.isCompleted && it.dueDate != null && it.dueDate.isBefore(uiState.today) }
-  } else {
-    emptyList()
+  val unscheduledTasks = uiState.tasks.filter { it.dueDate == null }
+  val overdueTasks = uiState.tasks.filter {
+    !it.isCompleted && it.dueDate != null && it.dueDate.isBefore(uiState.today)
   }
 
   val dayBlocks = upcomingDates.mapNotNull { date ->
-    val events = if (showEvents) uiState.eventsByDate[date].orEmpty() else emptyList()
-    val dueOnDate = if (showTasks) uiState.tasks.filter { it.dueDate == date } else emptyList()
+    val events = uiState.eventsByDate[date].orEmpty()
+    val dueOnDate = uiState.tasks.filter { it.dueDate == date }
     val tasks = if (date == uiState.today) overdueTasks + dueOnDate else dueOnDate
     if (date == uiState.selectedDate || events.isNotEmpty() || tasks.isNotEmpty()) {
       Triple(date, events, tasks)
@@ -837,11 +809,24 @@ private fun AgendaStreamList(
     contentPadding = PaddingValues(bottom = 96.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    if (!uiState.hasCalendarPermission && showEvents) {
+    if (!uiState.hasCalendarPermission) {
       item(key = "calendar_permission_card") {
         CalendarPermissionCard(
           onGrant = onRequestCalendarPermission,
           onOpenSettings = onOpenSettings,
+        )
+      }
+    }
+
+    if (!uiState.isGoogleTasksConnected || uiState.googleTasksError != null) {
+      item(key = "google_tasks_sync_card") {
+        GoogleTasksSyncBannerCard(
+          isConnected = uiState.isGoogleTasksConnected,
+          isSyncing = uiState.isSyncingGoogleTasks,
+          errorMessage = uiState.googleTasksError,
+          onConnect = onConnectGoogleTasks,
+          onRefresh = onRefreshGoogleTasks,
+          onDismissError = onDismissGoogleTasksError,
         )
       }
     }
@@ -1169,7 +1154,7 @@ private fun InspectorSupportingPane(
   onOpenEventInGoogleCalendar: (CalendarEvent) -> Unit,
   onEditEventInGoogleCalendar: (CalendarEvent) -> Unit,
   onOpenTaskEditor: (TaskItem) -> Unit,
-  onOpenGoogleTasks: () -> Unit,
+  onOpenGoogleTasks: (TaskItem?) -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -1307,21 +1292,32 @@ private fun InspectorSupportingPane(
             }
           }
           HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-          Button(
-            onClick = { onOpenTaskEditor(task) },
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Edit Task")
-          }
-          OutlinedButton(
-            onClick = onOpenGoogleTasks,
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Open Google Tasks")
+          if (task.isGoogleTask) {
+            Button(
+              onClick = { onOpenGoogleTasks(task) },
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(8.dp))
+              Text("Open in Google Tasks")
+            }
+          } else {
+            Button(
+              onClick = { onOpenTaskEditor(task) },
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(8.dp))
+              Text("Edit Task")
+            }
+            OutlinedButton(
+              onClick = { onOpenGoogleTasks(null) },
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(8.dp))
+              Text("Open Google Tasks")
+            }
           }
         }
       }

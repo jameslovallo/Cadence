@@ -89,7 +89,12 @@ data class TaskItem(
   val listName: String,
   val createdAtMillis: Long,
   val smartActions: List<SmartAction> = emptyList(),
-)
+  val remoteTaskId: String? = null,
+  val remoteListId: String? = null,
+  val remoteWebLink: String? = null,
+) {
+  val isGoogleTask: Boolean get() = remoteTaskId != null
+}
 
 data class NaturalLanguageDraft(
   val title: String,
@@ -113,10 +118,4 @@ sealed interface AgendaEntry {
   data class TaskEntry(val task: TaskItem, override val sortMillis: Long) : AgendaEntry {
     override val stableKey: String = "task_${task.id}"
   }
-}
-
-enum class AgendaFilter {
-  ALL,
-  EVENTS,
-  TASKS,
 }
