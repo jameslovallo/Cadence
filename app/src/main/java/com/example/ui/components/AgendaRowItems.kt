@@ -143,7 +143,11 @@ fun EventAgendaRow(
         if (endText.isNotEmpty()) {
           Text(
             text = endText,
-            style = timeTextStyle.copy(fontWeight = FontWeight.Normal),
+            style = TabularTimeTextStyle.copy(
+              fontSize = MaterialTheme.typography.bodySmall.fontSize,
+              lineHeight = MaterialTheme.typography.bodySmall.lineHeight,
+              fontWeight = FontWeight.Normal,
+            ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
           )
