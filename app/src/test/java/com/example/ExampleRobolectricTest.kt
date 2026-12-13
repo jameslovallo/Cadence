@@ -229,11 +229,16 @@ class ExampleRobolectricTest {
     }
 
     val agendaTitle = composeTestRule.onNodeWithTag("screen_title_box").getUnclippedBoundsInRoot()
+    composeTestRule.onNodeWithTag("navigation_capsule").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("floating_controls_scrim").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_add_fab").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Quick Add").assertDoesNotExist()
     composeTestRule.runOnIdle { currentSection.value = AppSection.TASKS }
     val tasksTitle = composeTestRule.onNodeWithTag("screen_title_box").getUnclippedBoundsInRoot()
     composeTestRule.runOnIdle { currentSection.value = AppSection.CALENDARS }
     val calendarsTitle = composeTestRule.onNodeWithTag("screen_title_box").getUnclippedBoundsInRoot()
 
+    assertEquals(16f, agendaTitle.left.value, 0.5f)
     assertEquals(agendaTitle.left.value, tasksTitle.left.value, 0.5f)
     assertEquals(agendaTitle.top.value, tasksTitle.top.value, 0.5f)
     assertEquals(agendaTitle.left.value, calendarsTitle.left.value, 0.5f)

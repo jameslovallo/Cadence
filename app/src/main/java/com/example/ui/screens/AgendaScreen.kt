@@ -7,6 +7,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -30,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -53,8 +57,8 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,7 +76,6 @@ import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,6 +85,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -163,72 +169,14 @@ fun CadenceRootScreen(
   val isExpanded = widthSizeClass == WindowWidthSizeClass.EXPANDED
   val isTabletop = adaptiveInfo.windowPosture.isTabletop
 
-  NavigationSuiteScaffold(
-    navigationSuiteItems = {
-      item(
-        icon = {
-          Icon(
-            imageVector = if (uiState.currentSection == AppSection.AGENDA) {
-              Icons.Filled.CalendarToday
-            } else {
-              Icons.Outlined.CalendarToday
-            },
-            contentDescription = "Agenda",
-          )
-        },
-        label = { Text("Agenda") },
-        selected = uiState.currentSection == AppSection.AGENDA,
-        onClick = { onSelectSection(AppSection.AGENDA) },
-      )
-      item(
-        icon = {
-          Icon(
-            imageVector = if (uiState.currentSection == AppSection.TASKS) {
-              Icons.Filled.CheckCircle
-            } else {
-              Icons.Outlined.CheckCircle
-            },
-            contentDescription = "Tasks",
-          )
-        },
-        label = { Text("Tasks") },
-        selected = uiState.currentSection == AppSection.TASKS,
-        onClick = { onSelectSection(AppSection.TASKS) },
-      )
-      item(
-        icon = {
-          Icon(
-            imageVector = if (uiState.currentSection == AppSection.CALENDARS) {
-              Icons.Filled.Tune
-            } else {
-              Icons.Outlined.Tune
-            },
-            contentDescription = "Calendars & Preferences",
-          )
-        },
-        label = { Text("Calendars") },
-        selected = uiState.currentSection == AppSection.CALENDARS,
-        onClick = { onSelectSection(AppSection.CALENDARS) },
-      )
-    },
-  ) {
+  Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
-      contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.statusBars),
+      modifier = Modifier.fillMaxSize(),
+      containerColor = MaterialTheme.colorScheme.surface,
+      contentWindowInsets = WindowInsets.safeDrawing
+        .exclude(WindowInsets.statusBars)
+        .exclude(WindowInsets.navigationBars),
       snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-      floatingActionButton = {
-        if (uiState.currentSection != AppSection.CALENDARS) {
-          ExtendedFloatingActionButton(
-            onClick = {
-              onOpenQuickAdd(if (uiState.currentSection == AppSection.TASKS) true else null)
-            },
-            icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-            text = { Text(if (uiState.currentSection == AppSection.TASKS) "Add Task" else "Quick Add") },
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.testTag("quick_add_fab"),
-          )
-        }
-      },
     ) { innerPadding ->
       Box(
         modifier = Modifier
@@ -312,6 +260,58 @@ fun CadenceRootScreen(
         }
       }
     }
+
+    val screenBackground = MaterialTheme.colorScheme.surface
+    Box(
+      modifier = Modifier
+        .align(Alignment.BottomCenter)
+        .fillMaxWidth()
+        .height(152.dp)
+        .background(
+          Brush.verticalGradient(
+            colorStops = arrayOf(
+              0f to Color.Transparent,
+              0.48f to screenBackground.copy(alpha = 0.9f),
+              1f to screenBackground,
+            ),
+          ),
+        )
+        .testTag("floating_controls_scrim"),
+    )
+
+    Row(
+      modifier = Modifier
+        .align(Alignment.BottomCenter)
+        .fillMaxWidth()
+        .navigationBarsPadding()
+        .padding(horizontal = 16.dp, vertical = 8.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      FloatingNavigationCapsule(
+        currentSection = uiState.currentSection,
+        onSelectSection = onSelectSection,
+      )
+      if (uiState.currentSection != AppSection.CALENDARS) {
+        FloatingActionButton(
+          onClick = {
+            onOpenQuickAdd(if (uiState.currentSection == AppSection.TASKS) true else null)
+          },
+          containerColor = MaterialTheme.colorScheme.primaryContainer,
+          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+          modifier = Modifier.testTag("quick_add_fab"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Add,
+            contentDescription = if (uiState.currentSection == AppSection.TASKS) {
+              "Add task"
+            } else {
+              "Quick add"
+            },
+          )
+        }
+      }
+    }
   }
 
   if (uiState.isQuickAddOpen) {
@@ -350,6 +350,95 @@ fun CadenceRootScreen(
       },
       onExecuteSmartAction = onExecuteSmartAction,
     )
+  }
+}
+
+@Composable
+private fun FloatingNavigationCapsule(
+  currentSection: AppSection,
+  onSelectSection: (AppSection) -> Unit,
+) {
+  Surface(
+    modifier = Modifier.testTag("navigation_capsule"),
+    shape = RoundedCornerShape(percent = 50),
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    tonalElevation = 3.dp,
+    shadowElevation = 8.dp,
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      FloatingNavigationButton(
+        section = AppSection.AGENDA,
+        label = "Agenda",
+        icon = if (currentSection == AppSection.AGENDA) {
+          Icons.Filled.CalendarToday
+        } else {
+          Icons.Outlined.CalendarToday
+        },
+        selected = currentSection == AppSection.AGENDA,
+        onClick = { onSelectSection(AppSection.AGENDA) },
+      )
+      FloatingNavigationButton(
+        section = AppSection.TASKS,
+        label = "Tasks",
+        icon = if (currentSection == AppSection.TASKS) {
+          Icons.Filled.CheckCircle
+        } else {
+          Icons.Outlined.CheckCircle
+        },
+        selected = currentSection == AppSection.TASKS,
+        onClick = { onSelectSection(AppSection.TASKS) },
+      )
+      FloatingNavigationButton(
+        section = AppSection.CALENDARS,
+        label = "Calendars & Preferences",
+        icon = if (currentSection == AppSection.CALENDARS) {
+          Icons.Filled.Tune
+        } else {
+          Icons.Outlined.Tune
+        },
+        selected = currentSection == AppSection.CALENDARS,
+        onClick = { onSelectSection(AppSection.CALENDARS) },
+      )
+    }
+  }
+}
+
+@Composable
+private fun FloatingNavigationButton(
+  section: AppSection,
+  label: String,
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  selected: Boolean,
+  onClick: () -> Unit,
+) {
+  IconButton(
+    onClick = onClick,
+    modifier = Modifier
+      .size(48.dp)
+      .testTag("navigation_${section.name.lowercase()}"),
+  ) {
+    Box(
+      modifier = Modifier
+        .size(36.dp)
+        .clip(CircleShape)
+        .background(
+          if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        ),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = label,
+        tint = if (selected) {
+          MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+          MaterialTheme.colorScheme.onSurfaceVariant
+        },
+      )
+    }
   }
 }
 
@@ -392,7 +481,7 @@ private fun AgendaAdaptiveScreen(
       modifier = Modifier
         .fillMaxSize()
         .statusBarsPadding()
-        .padding(horizontal = 12.dp, vertical = 8.dp),
+        .padding(horizontal = 16.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Column(
@@ -455,7 +544,7 @@ private fun AgendaAdaptiveScreen(
       modifier = Modifier
         .fillMaxSize()
         .statusBarsPadding()
-        .padding(horizontal = 12.dp, vertical = 8.dp),
+        .padding(horizontal = 16.dp, vertical = 8.dp),
       horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
       // Left Sidebar Pane: Month Calendar + Filters + Native Quick Links
@@ -605,7 +694,7 @@ private fun AgendaAdaptiveScreen(
           modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           AgendaHeaderBar(
@@ -669,7 +758,7 @@ private fun AgendaAdaptiveScreen(
         onOpenTaskEditor = { onOpenTaskEditor(null) },
         modifier = Modifier
           .weight(1f)
-          .padding(horizontal = 12.dp),
+          .padding(horizontal = 16.dp),
       )
     }
   }
