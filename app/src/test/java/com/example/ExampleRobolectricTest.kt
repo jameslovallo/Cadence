@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import androidx.window.core.layout.WindowSizeClass
@@ -98,6 +99,8 @@ class ExampleRobolectricTest {
     )
 
     var lastAction: SmartAction? = null
+    var previousMonthRequests = 0
+    var nextMonthRequests = 0
 
     composeTestRule.setContent {
       CadenceTheme(dynamicColor = false) {
@@ -120,8 +123,8 @@ class ExampleRobolectricTest {
           onSelectSection = {},
           onSelectDate = {},
           onJumpToToday = {},
-          onPreviousMonth = {},
-          onNextMonth = {},
+          onPreviousMonth = { previousMonthRequests++ },
+          onNextMonth = { nextMonthRequests++ },
           onToggleMonthExpanded = { expanded = !expanded },
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
@@ -183,6 +186,14 @@ class ExampleRobolectricTest {
     val monthGridBounds = composeTestRule.onNodeWithTag("month_grid").getUnclippedBoundsInRoot()
     assertEquals(rootBounds.left.value, monthGridBounds.left.value, 0.5f)
     assertEquals(rootBounds.right.value, monthGridBounds.right.value, 0.5f)
+
+    composeTestRule.onNodeWithTag("month_grid").performTouchInput { swipeLeft() }
+    composeTestRule.waitForIdle()
+    assertEquals(1, nextMonthRequests)
+
+    composeTestRule.onNodeWithTag("month_grid").performTouchInput { swipeRight() }
+    composeTestRule.waitForIdle()
+    assertEquals(1, previousMonthRequests)
 
     composeTestRule.onNodeWithTag("month_grid").performTouchInput { swipeUp() }
     composeTestRule.waitForIdle()

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
@@ -323,6 +324,7 @@ fun FantasticalMonthGrid(
   val overdueCount = openTasks.count { it.dueDate != null && it.dueDate.isBefore(today) }
   val weekFields = WeekFields.of(Locale.getDefault())
   val collapseThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+  val monthSwipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
 
   Column(
     modifier = modifier
@@ -351,7 +353,25 @@ fun FantasticalMonthGrid(
         } else {
           Modifier
         }
-      ),
+      )
+      .pointerInput(onPreviousMonth, onNextMonth, monthSwipeThresholdPx) {
+        var totalDragX = 0f
+        var triggered = false
+        detectHorizontalDragGestures(
+          onDragStart = {
+            totalDragX = 0f
+            triggered = false
+          },
+          onHorizontalDrag = { change, dragAmount ->
+            totalDragX += dragAmount
+            if (!triggered && abs(totalDragX) >= monthSwipeThresholdPx) {
+              triggered = true
+              change.consume()
+              if (totalDragX < 0f) onNextMonth() else onPreviousMonth()
+            }
+          },
+        )
+      },
   ) {
     Column(
       modifier = Modifier
