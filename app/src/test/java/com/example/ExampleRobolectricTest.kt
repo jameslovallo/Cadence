@@ -234,10 +234,10 @@ class ExampleRobolectricTest {
     composeTestRule.runOnIdle { currentSection.value = AppSection.CALENDARS }
     val calendarsTitle = composeTestRule.onNodeWithTag("screen_title_box").getUnclippedBoundsInRoot()
 
-    assertEquals(agendaTitle.left, tasksTitle.left, 0.5f)
-    assertEquals(agendaTitle.top, tasksTitle.top, 0.5f)
-    assertEquals(agendaTitle.left, calendarsTitle.left, 0.5f)
-    assertEquals(agendaTitle.top, calendarsTitle.top, 0.5f)
+    assertEquals(agendaTitle.left.value, tasksTitle.left.value, 0.5f)
+    assertEquals(agendaTitle.top.value, tasksTitle.top.value, 0.5f)
+    assertEquals(agendaTitle.left.value, calendarsTitle.left.value, 0.5f)
+    assertEquals(agendaTitle.top.value, calendarsTitle.top.value, 0.5f)
   }
 
   @Test
