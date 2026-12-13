@@ -94,6 +94,8 @@ import com.example.ui.components.EventAgendaRow
 import com.example.ui.components.FantasticalMonthGrid
 import com.example.ui.components.FantasticalWeekStrip
 import com.example.ui.components.QuickAddBottomSheet
+import com.example.ui.components.ScreenHeader
+import com.example.ui.components.ScreenHeaderTitle
 import com.example.ui.components.TaskAgendaRow
 import com.example.ui.components.TaskEditorBottomSheet
 import com.example.ui.components.actionVisualSpec
@@ -297,7 +299,6 @@ fun CadenceRootScreen(
               onRequestContactsPermission = onRequestContactsPermission,
               onConnectGoogleTasks = onConnectGoogleTasks,
               onRefreshGoogleTasks = onRefreshGoogleTasks,
-              onOpenSettings = onOpenSettings,
               onToggleCalendarVisibility = onToggleCalendarVisibility,
               onSetShowCompletedTasks = onSetShowCompletedTasks,
               onSetUse24HourFormat = onSetUse24HourFormat,
@@ -457,24 +458,17 @@ private fun AgendaAdaptiveScreen(
           .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text = "Cadence",
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-          FilledTonalButton(
-            onClick = onJumpToToday,
-            modifier = Modifier.testTag("today_button"),
-          ) {
-            Text("Today")
-          }
-        }
-
+        ScreenHeader(
+          title = { ScreenHeaderTitle("Cadence") },
+          actions = {
+            FilledTonalButton(
+              onClick = onJumpToToday,
+              modifier = Modifier.testTag("today_button"),
+            ) {
+              Text("Today")
+            }
+          },
+        )
         FantasticalMonthGrid(
           visibleMonth = uiState.visibleMonth,
           selectedDate = uiState.selectedDate,
@@ -662,72 +656,62 @@ private fun AgendaHeaderBar(
   onSearchQueryChange: (String) -> Unit,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-      val monthTitle = uiState.visibleMonth.format(HEADER_MONTH_FORMATTER)
-      if (isMonthCollapsible) {
-        TextButton(
-          onClick = onToggleMonthExpanded,
-          modifier = Modifier.testTag("month_toggle_button"),
-        ) {
-          Text(
-            text = monthTitle,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-          Spacer(modifier = Modifier.width(4.dp))
-          Icon(
-            imageVector = if (uiState.isMonthExpanded) {
-              Icons.Outlined.ExpandLess
-            } else {
-              Icons.Outlined.ExpandMore
-            },
-            contentDescription = if (uiState.isMonthExpanded) "Collapse month" else "Expand month",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      } else {
-        Text(
-          text = monthTitle,
-          style = MaterialTheme.typography.titleLarge,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-      }
-
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        if (uiState.selectedDate != uiState.today) {
-          FilledTonalButton(
-            onClick = onJumpToToday,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            modifier = Modifier.testTag("today_button"),
+    val monthTitle = uiState.visibleMonth.format(HEADER_MONTH_FORMATTER)
+    ScreenHeader(
+      title = {
+        if (isMonthCollapsible) {
+          TextButton(
+            onClick = onToggleMonthExpanded,
+            modifier = Modifier.testTag("month_toggle_button"),
           ) {
-            Text("Today", style = MaterialTheme.typography.labelMedium)
-          }
-        }
-        TooltipBox(
-          positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-          tooltip = { PlainTooltip { Text("Search schedule") } },
-          state = rememberTooltipState(),
-        ) {
-          IconButton(
-            onClick = { onToggleSearch(!isSearchVisible) },
-            modifier = Modifier.testTag("search_toggle_button"),
-          ) {
+            ScreenHeaderTitle(monthTitle)
+            Spacer(modifier = Modifier.width(4.dp))
             Icon(
-              imageVector = if (isSearchVisible) Icons.Outlined.Close else Icons.Outlined.Search,
-              contentDescription = if (isSearchVisible) "Close search" else "Search",
+              imageVector = if (uiState.isMonthExpanded) {
+                Icons.Outlined.ExpandLess
+              } else {
+                Icons.Outlined.ExpandMore
+              },
+              contentDescription = if (uiState.isMonthExpanded) "Collapse month" else "Expand month",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
+        } else {
+          ScreenHeaderTitle(monthTitle)
         }
-      }
-    }
-
+      },
+      actions = {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          if (uiState.selectedDate != uiState.today) {
+            FilledTonalButton(
+              onClick = onJumpToToday,
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+              modifier = Modifier.testTag("today_button"),
+            ) {
+              Text("Today", style = MaterialTheme.typography.labelMedium)
+            }
+          }
+          TooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+            tooltip = { PlainTooltip { Text("Search schedule") } },
+            state = rememberTooltipState(),
+          ) {
+            IconButton(
+              onClick = { onToggleSearch(!isSearchVisible) },
+              modifier = Modifier.testTag("search_toggle_button"),
+            ) {
+              Icon(
+                imageVector = if (isSearchVisible) Icons.Outlined.Close else Icons.Outlined.Search,
+                contentDescription = if (isSearchVisible) "Close search" else "Search",
+              )
+            }
+          }
+        }
+      },
+    )
     AnimatedVisibility(
       visible = isSearchVisible,
       enter = expandVertically(spring()) + fadeIn(),

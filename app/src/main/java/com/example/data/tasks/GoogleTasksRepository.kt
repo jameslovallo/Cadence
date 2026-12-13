@@ -8,6 +8,7 @@ import java.time.LocalDate
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -38,56 +39,71 @@ class RestGoogleTasksRepository(
   override suspend fun fetchTasks(accessToken: String): Result<List<TaskItem>> =
     withContext(Dispatchers.IO) {
       runCatching {
-        val listsJson = executeGet(
-          url = "$BASE_URL/users/@me/lists?maxResults=50",
-          accessToken = accessToken,
-        )
-        val listsArray = listsJson.optJSONArray("items") ?: return@runCatching emptyList()
         val allTasks = mutableListOf<TaskItem>()
+        var listPageToken: String? = null
 
-        for (i in 0 until listsArray.length()) {
-          val listObj = listsArray.optJSONObject(i) ?: continue
-          val listId = listObj.optString("id").takeIf { it.isNotBlank() } ?: continue
-          val listTitle = listObj.optString("title", "Google Tasks").ifBlank { "Google Tasks" }
-
-          val tasksJson = executeGet(
-            url = "$BASE_URL/lists/$listId/tasks?showCompleted=true&showHidden=true&maxResults=100",
+        do {
+          val listsJson = executeGet(
+            url = withPageToken("$BASE_URL/users/@me/lists?maxResults=100", listPageToken),
             accessToken = accessToken,
           )
-          val tasksArray = tasksJson.optJSONArray("items") ?: continue
-          for (j in 0 until tasksArray.length()) {
-            val taskObj = tasksArray.optJSONObject(j) ?: continue
-            val taskId = taskObj.optString("id").takeIf { it.isNotBlank() } ?: continue
-            val title = taskObj.optString("title").trim()
-            if (title.isEmpty()) continue
-            val notes = taskObj.optString("notes", "").trim()
-            val status = taskObj.optString("status", "needsAction")
-            val isCompleted = status == "completed"
-            val dueRaw = taskObj.optString("due", "")
-            val dueDate = parseGoogleTasksDueDate(dueRaw)
-            val updatedRaw = taskObj.optString("updated", "")
-            val updatedMillis = runCatching { Instant.parse(updatedRaw).toEpochMilli() }
-              .getOrDefault(System.currentTimeMillis())
-            val webLink = taskObj.optString("webViewLink", "").ifBlank { null }
+          val listsArray = listsJson.optJSONArray("items")
+          if (listsArray != null) {
+            for (i in 0 until listsArray.length()) {
+              val listObj = listsArray.optJSONObject(i) ?: continue
+              val listId = listObj.optString("id").takeIf { it.isNotBlank() } ?: continue
+              val listTitle = listObj.optString("title", "Google Tasks").ifBlank { "Google Tasks" }
+              var taskPageToken: String? = null
 
-            allTasks.add(
-              TaskItem(
-                id = -((taskId.hashCode().toLong().absoluteValue) + 1L),
-                title = title,
-                notes = notes,
-                dueDate = dueDate,
-                dueTime = null,
-                isCompleted = isCompleted,
-                listName = listTitle,
-                createdAtMillis = updatedMillis,
-                smartActions = smartActionExtractor.extractForTask(title, notes),
-                remoteTaskId = taskId,
-                remoteListId = listId,
-                remoteWebLink = webLink,
-              )
-            )
+              do {
+                val tasksJson = executeGet(
+                  url = withPageToken(
+                    "$BASE_URL/lists/$listId/tasks?showCompleted=true&showHidden=true&maxResults=100",
+                    taskPageToken,
+                  ),
+                  accessToken = accessToken,
+                )
+                val tasksArray = tasksJson.optJSONArray("items")
+                if (tasksArray != null) {
+                  for (j in 0 until tasksArray.length()) {
+                    val taskObj = tasksArray.optJSONObject(j) ?: continue
+                    val taskId = taskObj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    val title = taskObj.optString("title").trim()
+                    if (title.isEmpty()) continue
+                    val notes = taskObj.optString("notes", "").trim()
+                    val status = taskObj.optString("status", "needsAction")
+                    val isCompleted = status == "completed"
+                    val dueRaw = taskObj.optString("due", "")
+                    val dueDate = parseGoogleTasksDueDate(dueRaw)
+                    val updatedRaw = taskObj.optString("updated", "")
+                    val updatedMillis = runCatching { Instant.parse(updatedRaw).toEpochMilli() }
+                      .getOrDefault(System.currentTimeMillis())
+                    val webLink = taskObj.optString("webViewLink", "").ifBlank { null }
+
+                    allTasks.add(
+                      TaskItem(
+                        id = -((taskId.hashCode().toLong().absoluteValue) + 1L),
+                        title = title,
+                        notes = notes,
+                        dueDate = dueDate,
+                        dueTime = null,
+                        isCompleted = isCompleted,
+                        listName = listTitle,
+                        createdAtMillis = updatedMillis,
+                        smartActions = smartActionExtractor.extractForTask(title, notes),
+                        remoteTaskId = taskId,
+                        remoteListId = listId,
+                        remoteWebLink = webLink,
+                      )
+                    )
+                  }
+                }
+                taskPageToken = tasksJson.optString("nextPageToken").takeIf { it.isNotBlank() }
+              } while (taskPageToken != null)
+            }
           }
-        }
+          listPageToken = listsJson.optString("nextPageToken").takeIf { it.isNotBlank() }
+        } while (listPageToken != null)
 
         allTasks.sortedWith(
           compareBy<TaskItem> { it.isCompleted }
@@ -179,6 +195,11 @@ class RestGoogleTasksRepository(
       return JSONObject(body)
     }
   }
+
+  private fun withPageToken(url: String, pageToken: String?): String =
+    url.toHttpUrl().newBuilder().apply {
+      if (pageToken != null) addQueryParameter("pageToken", pageToken)
+    }.build().toString()
 
   private fun parseGoogleTasksDueDate(dueRaw: String): LocalDate? {
     if (dueRaw.length < 10) return null

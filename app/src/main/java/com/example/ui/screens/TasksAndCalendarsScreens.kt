@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
 import com.example.ui.agenda.AgendaUiState
+import com.example.ui.components.ScreenHeader
+import com.example.ui.components.ScreenHeaderTitle
 import com.example.ui.components.TaskAgendaRow
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,6 +73,8 @@ fun TasksScreen(
   val horizontalPad = if (isMediumOrWider) 24.dp else 16.dp
   val activeTasks = uiState.tasks.filter { !it.isCompleted }
   val completedTasks = uiState.tasks.filter { it.isCompleted }
+  val activeTasksByList = activeTasks.groupBy { it.listName.ifBlank { "My Tasks" } }.toSortedMap()
+  val completedTasksByList = completedTasks.groupBy { it.listName.ifBlank { "My Tasks" } }.toSortedMap()
 
   Column(
     modifier = Modifier
@@ -84,62 +88,56 @@ fun TasksScreen(
         .widthIn(max = 760.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = "Tasks",
-          style = MaterialTheme.typography.headlineSmall,
-        )
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          if (uiState.isGoogleTasksConnected) {
-            TooltipBox(
-              positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-              tooltip = { PlainTooltip { Text("Sync Google Tasks") } },
-              state = rememberTooltipState(),
-            ) {
-              IconButton(
-                onClick = onRefreshGoogleTasks,
-                enabled = !uiState.isSyncingGoogleTasks,
-                modifier = Modifier.testTag("sync_google_tasks_button"),
+      ScreenHeader(
+        title = { ScreenHeaderTitle("Tasks") },
+        actions = {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            if (uiState.isGoogleTasksConnected) {
+              TooltipBox(
+                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                tooltip = { PlainTooltip { Text("Sync Google Tasks") } },
+                state = rememberTooltipState(),
               ) {
-                if (uiState.isSyncingGoogleTasks) {
-                  CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                  )
-                } else {
-                  Icon(
-                    imageVector = Icons.Outlined.Refresh,
-                    contentDescription = "Sync Google Tasks",
-                  )
+                IconButton(
+                  onClick = onRefreshGoogleTasks,
+                  enabled = !uiState.isSyncingGoogleTasks,
+                  modifier = Modifier.testTag("sync_google_tasks_button"),
+                ) {
+                  if (uiState.isSyncingGoogleTasks) {
+                    CircularProgressIndicator(
+                      modifier = Modifier.size(18.dp),
+                      strokeWidth = 2.dp,
+                    )
+                  } else {
+                    Icon(
+                      imageVector = Icons.Outlined.Refresh,
+                      contentDescription = "Sync Google Tasks",
+                    )
+                  }
                 }
               }
             }
-          }
-          TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-            tooltip = { PlainTooltip { Text("Open Google Tasks") } },
-            state = rememberTooltipState(),
-          ) {
-            IconButton(
-              onClick = { onOpenGoogleTasks(null) },
-              modifier = Modifier.testTag("open_google_tasks_button"),
+            TooltipBox(
+              positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+              tooltip = { PlainTooltip { Text("Open Google Tasks") } },
+              state = rememberTooltipState(),
             ) {
-              Icon(
-                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                contentDescription = "Open Google Tasks",
-              )
+              IconButton(
+                onClick = { onOpenGoogleTasks(null) },
+                modifier = Modifier.testTag("open_google_tasks_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                  contentDescription = "Open Google Tasks",
+                )
+              }
             }
           }
-        }
-      }
-
+        },
+      )
       if (!uiState.isGoogleTasksConnected || uiState.googleTasksError != null) {
         GoogleTasksSyncBannerCard(
           isConnected = uiState.isGoogleTasksConnected,
@@ -206,19 +204,34 @@ fun TasksScreen(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                   )
-                  activeTasks.forEachIndexed { idx, task ->
-                    TaskAgendaRow(
-                      task = task,
-                      today = uiState.today,
-                      use24HourFormat = uiState.preferences.use24HourFormat,
-                      isSelected = false,
-                      onToggleComplete = { onToggleTaskCompleted(task) },
-                      onClick = {
-                        if (task.isGoogleTask) onOpenGoogleTasks(task) else onOpenTaskEditor(task)
-                      },
-                      onSmartAction = onExecuteSmartAction,
+                  activeTasksByList.entries.forEachIndexed { listIndex, (listName, tasks) ->
+                    Text(
+                      text = "$listName (${tasks.size})",
+                      style = MaterialTheme.typography.titleSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
-                    if (idx < activeTasks.lastIndex) {
+                    tasks.forEachIndexed { taskIndex, task ->
+                      TaskAgendaRow(
+                        task = task,
+                        today = uiState.today,
+                        use24HourFormat = uiState.preferences.use24HourFormat,
+                        isSelected = false,
+                        onToggleComplete = { onToggleTaskCompleted(task) },
+                        onClick = {
+                          if (task.isGoogleTask) onOpenGoogleTasks(task) else onOpenTaskEditor(task)
+                        },
+                        onSmartAction = onExecuteSmartAction,
+                      )
+                      if (taskIndex < tasks.lastIndex) {
+                        HorizontalDivider(
+                          thickness = 0.5.dp,
+                          color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                          modifier = Modifier.padding(horizontal = 12.dp),
+                        )
+                      }
+                    }
+                    if (listIndex < activeTasksByList.size - 1) {
                       HorizontalDivider(
                         thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -256,19 +269,34 @@ fun TasksScreen(
                     }
                   }
                   if (uiState.preferences.showCompletedTasks) {
-                    completedTasks.forEachIndexed { idx, task ->
-                      TaskAgendaRow(
-                        task = task,
-                        today = uiState.today,
-                        use24HourFormat = uiState.preferences.use24HourFormat,
-                        isSelected = false,
-                        onToggleComplete = { onToggleTaskCompleted(task) },
-                        onClick = {
-                          if (task.isGoogleTask) onOpenGoogleTasks(task) else onOpenTaskEditor(task)
-                        },
-                        onSmartAction = onExecuteSmartAction,
+                    completedTasksByList.entries.forEachIndexed { listIndex, (listName, tasks) ->
+                      Text(
+                        text = "$listName (${tasks.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                       )
-                      if (idx < completedTasks.lastIndex) {
+                      tasks.forEachIndexed { taskIndex, task ->
+                        TaskAgendaRow(
+                          task = task,
+                          today = uiState.today,
+                          use24HourFormat = uiState.preferences.use24HourFormat,
+                          isSelected = false,
+                          onToggleComplete = { onToggleTaskCompleted(task) },
+                          onClick = {
+                            if (task.isGoogleTask) onOpenGoogleTasks(task) else onOpenTaskEditor(task)
+                          },
+                          onSmartAction = onExecuteSmartAction,
+                        )
+                        if (taskIndex < tasks.lastIndex) {
+                          HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                          )
+                        }
+                      }
+                      if (listIndex < completedTasksByList.size - 1) {
                         HorizontalDivider(
                           thickness = 0.5.dp,
                           color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -360,7 +388,6 @@ fun CalendarsAndSettingsScreen(
   onRequestContactsPermission: () -> Unit,
   onConnectGoogleTasks: () -> Unit,
   onRefreshGoogleTasks: () -> Unit,
-  onOpenSettings: () -> Unit,
   onToggleCalendarVisibility: (Long) -> Unit,
   onSetShowCompletedTasks: (Boolean) -> Unit,
   onSetUse24HourFormat: (Boolean) -> Unit,
@@ -379,10 +406,7 @@ fun CalendarsAndSettingsScreen(
           .widthIn(max = 720.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
-        Text(
-          text = "Calendars & Preferences",
-          style = MaterialTheme.typography.headlineSmall,
-        )
+        ScreenHeader(title = { ScreenHeaderTitle("Calendars & Preferences") })
 
         // Permissions & Accounts section
         Surface(
@@ -399,13 +423,14 @@ fun CalendarsAndSettingsScreen(
               style = MaterialTheme.typography.titleSmall,
               color = MaterialTheme.colorScheme.primary,
             )
-            PermissionStatusRow(
-              title = "Calendar (Read-only)",
-              subtitle = "Reads events from device calendars; editing uses Google Calendar",
-              isGranted = uiState.hasCalendarPermission,
-              onAction = if (uiState.hasCalendarPermission) onOpenSettings else onRequestCalendarPermission,
-            )
-            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            if (!uiState.hasCalendarPermission) {
+              PermissionStatusRow(
+                title = "Calendar (Read-only)",
+                subtitle = "Reads events from device calendars; editing uses Google Calendar",
+                onAction = onRequestCalendarPermission,
+              )
+              HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            }
             GoogleTasksAccountRow(
               isConnected = uiState.isGoogleTasksConnected,
               isSyncing = uiState.isSyncingGoogleTasks,
@@ -413,13 +438,14 @@ fun CalendarsAndSettingsScreen(
               onConnect = onConnectGoogleTasks,
               onRefresh = onRefreshGoogleTasks,
             )
-            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-            PermissionStatusRow(
-              title = "Contacts (Optional)",
-              subtitle = "Resolves contact names inside tasks to phone & email actions",
-              isGranted = uiState.hasContactsPermission,
-              onAction = if (uiState.hasContactsPermission) onOpenSettings else onRequestContactsPermission,
-            )
+            if (!uiState.hasContactsPermission) {
+              HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+              PermissionStatusRow(
+                title = "Contacts (Optional)",
+                subtitle = "Resolves contact names inside tasks to phone & email actions",
+                onAction = onRequestContactsPermission,
+              )
+            }
           }
         }
 
@@ -562,7 +588,6 @@ private fun GoogleTasksAccountRow(
 private fun PermissionStatusRow(
   title: String,
   subtitle: String,
-  isGranted: Boolean,
   onAction: () -> Unit,
 ) {
   Row(
@@ -578,14 +603,8 @@ private fun PermissionStatusRow(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
-    if (isGranted) {
-      OutlinedButton(onClick = onAction) {
-        Text("Granted")
-      }
-    } else {
-      Button(onClick = onAction) {
-        Text("Allow")
-      }
+    Button(onClick = onAction) {
+      Text("Allow")
     }
   }
 }

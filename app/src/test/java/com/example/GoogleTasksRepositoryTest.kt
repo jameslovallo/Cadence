@@ -89,4 +89,56 @@ class GoogleTasksRepositoryTest {
     assertTrue(first.smartActions.any { it is SmartAction.SendEmail && it.email == "alice@example.com" })
     assertTrue(tasks[1].isCompleted)
   }
+
+  @Test
+  fun `fetchTasks includes every page of task lists and tasks`() = runBlocking {
+    val fakeClient = OkHttpClient.Builder()
+      .addInterceptor(Interceptor { chain ->
+        val requestUrl = chain.request().url
+        val pageToken = requestUrl.queryParameter("pageToken")
+        val bodyJson = when {
+          requestUrl.encodedPath.endsWith("/users/@me/lists") && pageToken == null -> """
+            {
+              "items": [{ "id": "list_work", "title": "Work" }],
+              "nextPageToken": "lists-page-2"
+            }
+          """.trimIndent()
+          requestUrl.encodedPath.endsWith("/users/@me/lists") -> """
+            { "items": [{ "id": "list_personal", "title": "Personal" }] }
+          """.trimIndent()
+          requestUrl.encodedPath.endsWith("/lists/list_work/tasks") && pageToken == null -> """
+            {
+              "items": [{ "id": "work_1", "title": "First work task" }],
+              "nextPageToken": "tasks-page-2"
+            }
+          """.trimIndent()
+          requestUrl.encodedPath.endsWith("/lists/list_work/tasks") -> """
+            { "items": [{ "id": "work_2", "title": "Second work task" }] }
+          """.trimIndent()
+          requestUrl.encodedPath.endsWith("/lists/list_personal/tasks") -> """
+            { "items": [{ "id": "personal_1", "title": "Personal task" }] }
+          """.trimIndent()
+          else -> "{}"
+        }
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body(bodyJson.toResponseBody("application/json".toMediaType()))
+          .build()
+      })
+      .build()
+    val repo = RestGoogleTasksRepository(SmartActionExtractor(), fakeClient)
+
+    val tasks = repo.fetchTasks("fake-token").getOrThrow()
+
+    assertEquals(3, tasks.size)
+    assertEquals(
+      setOf("First work task", "Second work task", "Personal task"),
+      tasks.map { it.title }.toSet(),
+    )
+    assertEquals("Work", tasks.first { it.title == "First work task" }.listName)
+    assertEquals("Personal", tasks.first { it.title == "Personal task" }.listName)
+  }
 }
