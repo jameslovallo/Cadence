@@ -699,10 +699,10 @@ private fun AgendaAdaptiveScreen(
     ) {
       Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
         tonalElevation = 4.dp,
-        shadowElevation = 8.dp,
+        shadowElevation = 4.dp,
       ) {
         Column(
           modifier = Modifier
