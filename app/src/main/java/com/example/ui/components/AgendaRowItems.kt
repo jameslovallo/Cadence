@@ -100,6 +100,10 @@ fun EventAgendaRow(
 
   // Show up to 2 subtle inline action buttons on the line
   val primaryActions = event.smartActions.take(2)
+  val timeTextStyle = TabularTimeTextStyle.copy(
+    fontSize = MaterialTheme.typography.bodyLarge.fontSize,
+    lineHeight = MaterialTheme.typography.bodyLarge.lineHeight,
+  )
 
   Row(
     modifier = modifier
@@ -132,29 +136,29 @@ fun EventAgendaRow(
       ) {
         Text(
           text = startText,
-          style = TabularTimeTextStyle,
+          style = timeTextStyle,
           color = MaterialTheme.colorScheme.onSurface,
           maxLines = 1,
         )
         if (endText.isNotEmpty()) {
           Text(
             text = endText,
-            style = TabularTimeTextStyle.copy(fontWeight = FontWeight.Normal),
+            style = timeTextStyle.copy(fontWeight = FontWeight.Normal),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
           )
         }
       }
 
-      Spacer(modifier = Modifier.width(10.dp))
+      Spacer(modifier = Modifier.width(6.dp))
 
       // Event Title & calendar/location subtitle aligned vertically with the times
       Column(modifier = Modifier.weight(1f)) {
         Text(
           text = event.title,
-          style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+          style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
           color = MaterialTheme.colorScheme.onSurface,
-          maxLines = 2,
+          maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
         val subtitle = event.location.takeIf { it.isNotBlank() } ?: event.calendarName
