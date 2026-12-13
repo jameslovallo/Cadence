@@ -186,7 +186,7 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("day_header_$tickerSelection").assertIsDisplayed()
 
     // Pull down on week ticker to open month picker, then pull up to collapse
-    composeTestRule.onNodeWithTag("week_strip").performTouchInput { swipeDown() }
+    composeTestRule.onNodeWithTag("week_strip").performTouchInput { swipeDown(durationMillis = 50) }
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("previous_month_button", useUnmergedTree = true).assertIsDisplayed()
     val monthGridBounds = composeTestRule.onNodeWithTag("month_grid").getUnclippedBoundsInRoot()
