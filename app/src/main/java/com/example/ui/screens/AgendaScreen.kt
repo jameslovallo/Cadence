@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -208,7 +210,13 @@ fun CadenceRootScreen(
     },
   ) {
     Scaffold(
-      contentWindowInsets = WindowInsets.safeDrawing,
+      contentWindowInsets = if (
+        uiState.currentSection == AppSection.AGENDA && !isMediumOrWider
+      ) {
+        WindowInsets.safeDrawing.exclude(WindowInsets.statusBars)
+      } else {
+        WindowInsets.safeDrawing
+      },
       snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
       floatingActionButton = {
         if (uiState.currentSection != AppSection.CALENDARS) {
@@ -533,8 +541,12 @@ private fun AgendaAdaptiveScreen(
       ) {
         Text(
           text = formatSelectedDayTitle(uiState.selectedDate, uiState.today),
-          style = MaterialTheme.typography.titleLarge,
-          color = MaterialTheme.colorScheme.onSurface,
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+          color = if (uiState.selectedDate == uiState.today) {
+            MaterialTheme.colorScheme.primary
+          } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+          },
         )
 
         AgendaStreamList(
@@ -592,6 +604,7 @@ private fun AgendaAdaptiveScreen(
         Column(
           modifier = Modifier
             .fillMaxWidth()
+            .statusBarsPadding()
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -935,10 +948,10 @@ private fun DayAgendaSection(
     ) {
       Text(
         text = formatSelectedDayTitle(date, today),
-        style = MaterialTheme.typography.titleMedium.copy(
+        style = MaterialTheme.typography.titleSmall.copy(
           fontWeight = if (isToday) FontWeight.Bold else FontWeight.SemiBold,
         ),
-        color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
       )
       val count = events.size + tasks.size
       if (count > 0) {
