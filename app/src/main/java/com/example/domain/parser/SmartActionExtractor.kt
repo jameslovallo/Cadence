@@ -189,10 +189,7 @@ class SmartActionExtractor(
 
     // 4. Resolved contacts from system ContactsProvider (if READ_CONTACTS granted)
     val matchedContacts = contactMatcher.findMatches(combined)
-    val matchedLowerNames = mutableSetOf<String>()
     matchedContacts.forEach { contact ->
-      matchedLowerNames.add(contact.matchedName.lowercase())
-      matchedLowerNames.add(contact.displayName.lowercase())
       addUnique(
         SmartAction.OpenContact(
           id = "contact_${contact.lookupUri}",
@@ -222,23 +219,6 @@ class SmartActionExtractor(
             id = "email_${contact.email.lowercase()}",
             email = contact.email,
             label = "Email ${contact.displayName.substringBefore(" ")}",
-          )
-        )
-      }
-    }
-
-    // 5. Regex contact name extraction (works even without READ_CONTACTS permission)
-    extractContactNames(combined).forEach { candidateName ->
-      val normalized = candidateName.lowercase()
-      val alreadyResolved = matchedLowerNames.any {
-        it.contains(normalized) || normalized.contains(it)
-      }
-      if (!alreadyResolved) {
-        addUnique(
-          SmartAction.OpenContact(
-            id = "contact_name_$normalized",
-            queryName = candidateName,
-            label = candidateName,
           )
         )
       }
@@ -279,48 +259,6 @@ class SmartActionExtractor(
     return stripped.isEmpty() || stripped.equals("phone", ignoreCase = true)
   }
 
-  private fun extractContactNames(text: String): List<String> {
-    val results = linkedSetOf<String>()
-
-    ACTION_CONTACT_REGEX.findAll(text).forEach { match ->
-      val raw = match.groupValues[1].trim()
-      val cleaned = trimTrailingStopWords(raw)
-      if (isValidCandidateName(cleaned)) {
-        results.add(cleaned)
-      }
-    }
-
-    TWO_WORD_NAME_REGEX.findAll(text).forEach { match ->
-      val candidate = match.groupValues[1].trim()
-      val parts = candidate.split(" ")
-      if (parts.size == 2 &&
-        parts.none { it.lowercase() in NON_PERSON_WORDS } &&
-        isValidCandidateName(candidate)
-      ) {
-        results.add(candidate)
-      }
-    }
-
-    return results.toList()
-  }
-
-  private fun trimTrailingStopWords(raw: String): String {
-    val words = raw.split(Regex("\\s+")).toMutableList()
-    while (words.isNotEmpty() && words.last().lowercase() in TRAILING_CONNECTORS) {
-      words.removeAt(words.lastIndex)
-    }
-    return words.joinToString(" ")
-  }
-
-  private fun isValidCandidateName(name: String): Boolean {
-    if (name.length < 2) return false
-    val lower = name.lowercase()
-    if (lower in NON_PERSON_WORDS) return false
-    val parts = lower.split(" ")
-    if (parts.all { it in NON_PERSON_WORDS }) return false
-    return true
-  }
-
   companion object {
     private val URL_REGEX = Regex("""https?://[^\s<>()"]+""", RegexOption.IGNORE_CASE)
     private val EMAIL_REGEX =
@@ -333,24 +271,5 @@ class SmartActionExtractor(
       Regex("""\b(?:call|phone|ring|dial|text|sms)\b""", RegexOption.IGNORE_CASE)
     private val EMAIL_VERB_REGEX =
       Regex("""\b(?:email|e-mail|mail|send)\b""", RegexOption.IGNORE_CASE)
-
-    private val ACTION_CONTACT_REGEX = Regex(
-      """\b(?i:call|email|e-mail|mail|text|sms|ping|message|meet(?:\s+with)?|sync\s+with|ask|reply\s+to|follow\s+up\s+with|check\s+in\s+with|coffee\s+with|lunch\s+with|dinner\s+with|talk\s+to)\s+([A-Z][a-zA-Z'’-]+(?:\s+[A-Z][a-zA-Z'’-]+){0,2})"""
-    )
-    private val TWO_WORD_NAME_REGEX =
-      Regex("""\b([A-Z][a-z]{1,18}\s+[A-Z][a-z]{1,18})\b""")
-
-    private val TRAILING_CONNECTORS = setOf("at", "on", "about", "for", "regarding", "today", "tomorrow")
-    private val NON_PERSON_WORDS = setOf(
-      "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
-      "january", "february", "march", "april", "may", "june", "july", "august",
-      "september", "october", "november", "december", "today", "tomorrow", "tonight",
-      "google", "meet", "zoom", "teams", "webex", "calendar", "tasks", "project",
-      "sprint", "review", "standup", "sync", "office", "home", "street", "avenue",
-      "boulevard", "parkway", "blue", "bottle", "coffee", "lunch", "dinner",
-      "report", "budget", "team", "client", "support", "invoice", "receipt",
-      "call", "email", "e-mail", "mail", "text", "sms", "ping", "message",
-      "ask", "reply", "follow", "check", "talk", "schedule",
-    )
   }
 }

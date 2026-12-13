@@ -10,10 +10,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import androidx.window.core.layout.WindowSizeClass
 import com.example.domain.model.CalendarEvent
@@ -152,13 +157,22 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("smart_action_meet_1").performClick()
     assertEquals("meet_1", lastAction?.id)
 
+    // Directions button should match other icon-only action buttons (no "Map" label)
+    composeTestRule.onNodeWithText("Map").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("smart_action_nav_1").performClick()
+    assertEquals("nav_1", lastAction?.id)
+
     composeTestRule.onNodeWithTag("smart_action_email_1").performClick()
     assertEquals("email_1", lastAction?.id)
 
-    // Toggle month expansion on phone header
-    composeTestRule.onNodeWithTag("month_toggle_button").performClick()
+    // Pull down on week ticker to open month picker, then pull up to collapse
+    composeTestRule.onNodeWithTag("week_strip").performTouchInput { swipeDown() }
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("previous_month_button", useUnmergedTree = true).assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("month_grid").performTouchInput { swipeUp() }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("week_strip").assertIsDisplayed()
   }
 
   @Test
@@ -513,5 +527,144 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Calendars & Preferences").assertIsDisplayed()
     composeTestRule.onNodeWithText("Google Calendar").assertDoesNotExist()
+  }
+
+  @Test
+  fun `swiping week ticker horizontally snaps first visible day to top of agenda`() {
+    val today = LocalDate.of(2026, 12, 13)
+    var selectedDate by mutableStateOf(today)
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            today = today,
+            selectedDate = selectedDate,
+            hasCalendarPermission = true,
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = { selectedDate = it },
+          onJumpToToday = { selectedDate = today },
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onDismissContactsPrompt = {},
+          onOpenSettings = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("week_strip").performTouchInput { swipeLeft() }
+    composeTestRule.waitForIdle()
+
+    // Swiping left advances past Dec 13 so selectedDate becomes the snapped first visible day
+    assertEquals(true, selectedDate.isAfter(today))
+    composeTestRule.onNodeWithTag("day_section_$selectedDate").assertIsDisplayed()
+  }
+
+  @Test
+  fun `event title and calendar name match size and vertical alignment with times`() {
+    val today = LocalDate.of(2026, 12, 13)
+    val startMillis = today.atTime(8, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val endMillis = today.atTime(9, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    val sampleEvent = CalendarEvent(
+      id = 77L,
+      calendarId = 1L,
+      calendarName = "Family Calendar",
+      title = "Morning Sync",
+      description = "",
+      location = "",
+      startMillis = startMillis,
+      endMillis = endMillis,
+      allDay = false,
+      colorInt = 0xFF1B5E7A.toInt(),
+    )
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+            eventsByDate = mapOf(today to listOf(sampleEvent)),
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onDismissContactsPrompt = {},
+          onOpenSettings = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    val startBounds = composeTestRule.onNodeWithText("8:30 AM", useUnmergedTree = true).getUnclippedBoundsInRoot()
+    val endBounds = composeTestRule.onNodeWithText("9:30 AM", useUnmergedTree = true).getUnclippedBoundsInRoot()
+    val titleBounds = composeTestRule.onNodeWithText("Morning Sync", useUnmergedTree = true).getUnclippedBoundsInRoot()
+    val calendarBounds = composeTestRule.onNodeWithText("Family Calendar", useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+    // Line 1 (start time & title) and Line 2 (end time & calendar name) align vertically with matching line heights
+    assertEquals(startBounds.top.value, titleBounds.top.value, 1.5f)
+    assertEquals(endBounds.top.value, calendarBounds.top.value, 1.5f)
   }
 }

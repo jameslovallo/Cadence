@@ -5,9 +5,15 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +21,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,11 +40,19 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -50,12 +66,16 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 import java.util.Locale
+import kotlin.math.abs
 
 private val MONTH_YEAR_FORMATTER = DateTimeFormatter.ofPattern("MMMM yyyy")
 private val DAY_LABEL_FORMATTER = DateTimeFormatter.ofPattern("EEE, MMM d")
+private const val WEEK_STRIP_PAST_DAYS = 730L
+private const val WEEK_STRIP_TOTAL_DAYS = 1461
 
 @Composable
 fun FantasticalWeekStrip(
@@ -64,101 +84,224 @@ fun FantasticalWeekStrip(
   eventsByDate: Map<LocalDate, List<CalendarEvent>>,
   tasks: List<TaskItem>,
   onSelectDate: (LocalDate) -> Unit,
+  onPullDownToExpand: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
-  val weekStart = selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
-  val days = List(7) { offset -> weekStart.plusDays(offset.toLong()) }
-  val openTasks = tasks.filter { !it.isCompleted }
-  val overdueCount = openTasks.count { it.dueDate != null && it.dueDate.isBefore(today) }
+  val anchorDate = remember(today) { today.minusDays(WEEK_STRIP_PAST_DAYS) }
+  val initialWeekStart = remember(today) {
+    selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+  }
+  val initialIndex = remember(anchorDate, initialWeekStart) {
+    ChronoUnit.DAYS.between(anchorDate, initialWeekStart)
+      .toInt()
+      .coerceIn(0, WEEK_STRIP_TOTAL_DAYS - 7)
+  }
+  val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+  val snapFlingBehavior = rememberSnapFlingBehavior(
+    lazyListState = listState,
+    snapPosition = SnapPosition.Start,
+  )
+
+  val openTasksByDate = remember(tasks) {
+    tasks.filter { !it.isCompleted }.groupBy { it.dueDate }
+  }
+  val overdueCount = remember(tasks, today) {
+    tasks.count { !it.isCompleted && it.dueDate != null && it.dueDate.isBefore(today) }
+  }
+  val pullThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+
+  val currentSelectedDate by rememberUpdatedState(selectedDate)
+  val currentOnSelectDate by rememberUpdatedState(onSelectDate)
+  var hasPendingUserScroll by remember { mutableStateOf(false) }
+
+  LaunchedEffect(listState) {
+    listState.interactionSource.interactions.collect { interaction ->
+      if (interaction is DragInteraction.Start) {
+        hasPendingUserScroll = true
+      }
+    }
+  }
+
+  LaunchedEffect(listState, anchorDate) {
+    snapshotFlow { listState.isScrollInProgress }
+      .collect { inProgress ->
+        if (!inProgress && hasPendingUserScroll) {
+          hasPendingUserScroll = false
+          val snappedIndex = listState.layoutInfo.visibleItemsInfo
+            .minByOrNull { abs(it.offset) }
+            ?.index
+            ?: listState.firstVisibleItemIndex
+          val firstVisibleDate = anchorDate.plusDays(snappedIndex.toLong())
+          if (firstVisibleDate != currentSelectedDate) {
+            currentOnSelectDate(firstVisibleDate)
+          }
+        }
+      }
+  }
+
+  LaunchedEffect(selectedDate, anchorDate) {
+    val targetIndex = ChronoUnit.DAYS.between(anchorDate, selectedDate).toInt()
+    if (targetIndex in 0 until WEEK_STRIP_TOTAL_DAYS) {
+      val layoutInfo = listState.layoutInfo
+      val viewportEnd = layoutInfo.viewportEndOffset
+      val isTargetVisible = layoutInfo.visibleItemsInfo.any { item ->
+        item.index == targetIndex && item.offset >= -2 && (item.offset + item.size) <= viewportEnd + 4
+      }
+      if (!isTargetVisible && viewportEnd > 0) {
+        val targetWeekStart = selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+        val scrollIndex = ChronoUnit.DAYS.between(anchorDate, targetWeekStart)
+          .toInt()
+          .coerceIn(0, WEEK_STRIP_TOTAL_DAYS - 7)
+        listState.animateScrollToItem(scrollIndex)
+      }
+    }
+  }
 
   Surface(
-    modifier = modifier.fillMaxWidth(),
+    modifier = modifier
+      .fillMaxWidth()
+      .testTag("week_strip")
+      .then(
+        if (onPullDownToExpand != null) {
+          Modifier.pointerInput(onPullDownToExpand) {
+            var totalDragY = 0f
+            var triggered = false
+            detectVerticalDragGestures(
+              onDragStart = {
+                totalDragY = 0f
+                triggered = false
+              },
+              onVerticalDrag = { change, dragAmount ->
+                totalDragY += dragAmount
+                if (!triggered && totalDragY > pullThresholdPx) {
+                  triggered = true
+                  change.consume()
+                  onPullDownToExpand()
+                }
+              },
+            )
+          }
+        } else {
+          Modifier
+        }
+      ),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
     shape = RoundedCornerShape(18.dp),
   ) {
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 6.dp, vertical = 8.dp),
-      horizontalArrangement = Arrangement.SpaceEvenly,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      days.forEach { date ->
-        val isSelected = date == selectedDate
-        val isToday = date == today
-        val dayEvents = eventsByDate[date].orEmpty()
-        val dayTaskCount = openTasks.count { it.dueDate == date } + if (isToday) overdueCount else 0
-        val dayShort = date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault())
-
-        val containerColor by animateColorAsState(
-          targetValue = when {
-            isSelected -> MaterialTheme.colorScheme.primary
-            isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-            else -> Color.Transparent
-          },
-          animationSpec = spring(),
-          label = "day_pill_bg",
-        )
-        val numberColor = when {
-          isSelected -> MaterialTheme.colorScheme.onPrimary
-          isToday -> MaterialTheme.colorScheme.primary
-          else -> MaterialTheme.colorScheme.onSurface
-        }
-
-        Column(
-          modifier = Modifier
-            .weight(1f)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable { onSelectDate(date) }
-            .padding(vertical = 4.dp)
-            .semantics {
-              val eventLabel = "${dayEvents.size} ${if (dayEvents.size == 1) "event" else "events"}"
-              val taskLabel = "$dayTaskCount ${if (dayTaskCount == 1) "task" else "tasks"}"
-              contentDescription = "${date.format(DAY_LABEL_FORMATTER)}, $eventLabel, $taskLabel"
-            }
-            .testTag("week_day_${date}"),
-          horizontalAlignment = Alignment.CenterHorizontally,
+    Column(modifier = Modifier.fillMaxWidth()) {
+      BoxWithConstraints(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(
+            top = 8.dp,
+            bottom = if (onPullDownToExpand != null) 4.dp else 8.dp,
+          ),
+      ) {
+        val dayWidth = (maxWidth - 12.dp).coerceAtLeast(0.dp) / 7f
+        LazyRow(
+          state = listState,
+          flingBehavior = snapFlingBehavior,
+          contentPadding = PaddingValues(horizontal = 6.dp),
+          modifier = Modifier.fillMaxWidth(),
         ) {
-          Text(
-            text = dayShort,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (isSelected || isToday) {
-              MaterialTheme.colorScheme.primary
-            } else {
-              MaterialTheme.colorScheme.onSurfaceVariant
-            },
-          )
-          Spacer(modifier = Modifier.height(4.dp))
+          items(
+            count = WEEK_STRIP_TOTAL_DAYS,
+            key = { index -> index },
+          ) { index ->
+            val date = anchorDate.plusDays(index.toLong())
+            val isSelected = date == selectedDate
+            val isToday = date == today
+            val dayEvents = eventsByDate[date].orEmpty()
+            val dayTaskCount = openTasksByDate[date].orEmpty().size + if (isToday) overdueCount else 0
+            val dayShort = date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault())
+
+            val containerColor by animateColorAsState(
+              targetValue = when {
+                isSelected -> MaterialTheme.colorScheme.primary
+                isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                else -> Color.Transparent
+              },
+              animationSpec = spring(),
+              label = "day_pill_bg",
+            )
+            val numberColor = when {
+              isSelected -> MaterialTheme.colorScheme.onPrimary
+              isToday -> MaterialTheme.colorScheme.primary
+              else -> MaterialTheme.colorScheme.onSurface
+            }
+
+            Column(
+              modifier = Modifier
+                .width(dayWidth)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { onSelectDate(date) }
+                .padding(vertical = 4.dp)
+                .semantics {
+                  val eventLabel = "${dayEvents.size} ${if (dayEvents.size == 1) "event" else "events"}"
+                  val taskLabel = "$dayTaskCount ${if (dayTaskCount == 1) "task" else "tasks"}"
+                  contentDescription = "${date.format(DAY_LABEL_FORMATTER)}, $eventLabel, $taskLabel"
+                }
+                .testTag("week_day_${date}"),
+              horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+              Text(
+                text = dayShort,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isSelected || isToday) {
+                  MaterialTheme.colorScheme.primary
+                } else {
+                  MaterialTheme.colorScheme.onSurfaceVariant
+                },
+              )
+              Spacer(modifier = Modifier.height(4.dp))
+              Box(
+                modifier = Modifier
+                  .size(34.dp)
+                  .clip(CircleShape)
+                  .background(containerColor)
+                  .then(
+                    if (isToday && !isSelected) {
+                      Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), CircleShape)
+                    } else {
+                      Modifier
+                    }
+                  ),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = date.dayOfMonth.toString(),
+                  style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (isSelected || isToday) FontWeight.SemiBold else FontWeight.Medium
+                  ),
+                  color = numberColor,
+                )
+              }
+              Spacer(modifier = Modifier.height(4.dp))
+              DayIndicatorDots(
+                events = dayEvents,
+                taskCount = dayTaskCount,
+                isSelectedDay = isSelected,
+                maxVisibleDots = 4,
+                showOverflowCount = true,
+                modifier = Modifier.testTag("week_day_indicators_${date}"),
+              )
+            }
+          }
+        }
+      }
+      if (onPullDownToExpand != null) {
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 5.dp),
+          contentAlignment = Alignment.Center,
+        ) {
           Box(
             modifier = Modifier
-              .size(34.dp)
+              .width(32.dp)
+              .height(3.dp)
               .clip(CircleShape)
-              .background(containerColor)
-              .then(
-                if (isToday && !isSelected) {
-                  Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), CircleShape)
-                } else {
-                  Modifier
-                }
-              ),
-            contentAlignment = Alignment.Center,
-          ) {
-            Text(
-              text = date.dayOfMonth.toString(),
-              style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = if (isSelected || isToday) FontWeight.SemiBold else FontWeight.Medium
-              ),
-              color = numberColor,
-            )
-          }
-          Spacer(modifier = Modifier.height(4.dp))
-          DayIndicatorDots(
-            events = dayEvents,
-            taskCount = dayTaskCount,
-            isSelectedDay = isSelected,
-            maxVisibleDots = 4,
-            showOverflowCount = true,
-            modifier = Modifier.testTag("week_day_indicators_${date}"),
+              .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)),
           )
         }
       }
@@ -178,6 +321,7 @@ fun FantasticalMonthGrid(
   onSelectDate: (LocalDate) -> Unit,
   onPreviousMonth: () -> Unit,
   onNextMonth: () -> Unit,
+  onPullUpToCollapse: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val firstOfMonth = visibleMonth.atDay(1)
@@ -188,16 +332,48 @@ fun FantasticalMonthGrid(
   val openTasks = tasks.filter { !it.isCompleted }
   val overdueCount = openTasks.count { it.dueDate != null && it.dueDate.isBefore(today) }
   val weekFields = WeekFields.of(Locale.getDefault())
+  val collapseThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
 
   Surface(
-    modifier = modifier.fillMaxWidth(),
+    modifier = modifier
+      .fillMaxWidth()
+      .testTag("month_grid")
+      .then(
+        if (onPullUpToCollapse != null) {
+          Modifier.pointerInput(onPullUpToCollapse) {
+            var totalDragY = 0f
+            var triggered = false
+            detectVerticalDragGestures(
+              onDragStart = {
+                totalDragY = 0f
+                triggered = false
+              },
+              onVerticalDrag = { change, dragAmount ->
+                totalDragY += dragAmount
+                if (!triggered && totalDragY < -collapseThresholdPx) {
+                  triggered = true
+                  change.consume()
+                  onPullUpToCollapse()
+                }
+              },
+            )
+          }
+        } else {
+          Modifier
+        }
+      ),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
     shape = RoundedCornerShape(20.dp),
   ) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 12.dp, vertical = 12.dp),
+        .padding(
+          start = 12.dp,
+          end = 12.dp,
+          top = 12.dp,
+          bottom = if (onPullUpToCollapse != null) 6.dp else 12.dp,
+        ),
     ) {
       // Month header controls
       Row(
@@ -368,6 +544,21 @@ fun FantasticalMonthGrid(
               )
             }
           }
+        }
+      }
+      if (onPullUpToCollapse != null) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Box(
+          modifier = Modifier.fillMaxWidth(),
+          contentAlignment = Alignment.Center,
+        ) {
+          Box(
+            modifier = Modifier
+              .width(32.dp)
+              .height(3.dp)
+              .clip(CircleShape)
+              .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)),
+          )
         }
       }
     }

@@ -58,9 +58,43 @@ class DeviceCalendarRepository(
       true,
       observer,
     )
+    context.contentResolver.registerContentObserver(
+      CalendarContract.Calendars.CONTENT_URI,
+      true,
+      observer,
+    )
     awaitClose {
       context.contentResolver.unregisterContentObserver(observer)
     }
+  }
+
+  private fun queryCalendarDisplayNames(): Map<Long, String> {
+    if (!hasCalendarPermission()) return emptyMap()
+    val projection = arrayOf(
+      CalendarContract.Calendars._ID,
+      CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+    )
+    val names = mutableMapOf<Long, String>()
+    runCatching {
+      context.contentResolver.query(
+        CalendarContract.Calendars.CONTENT_URI,
+        projection,
+        null,
+        null,
+        null,
+      )?.use { cursor ->
+        val idIdx = cursor.getColumnIndexOrThrow(CalendarContract.Calendars._ID)
+        val nameIdx = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME)
+        while (cursor.moveToNext()) {
+          val id = cursor.getLong(idIdx)
+          val displayName = cursor.getString(nameIdx).orEmpty().trim()
+          if (displayName.isNotEmpty()) {
+            names[id] = displayName
+          }
+        }
+      }
+    }
+    return names
   }
 
   override suspend fun loadCalendars(hiddenCalendarIds: Set<Long>): List<CalendarAccountInfo> =
@@ -116,6 +150,7 @@ class DeviceCalendarRepository(
   ): List<CalendarEvent> = withContext(Dispatchers.IO) {
     if (!hasCalendarPermission()) return@withContext emptyList()
 
+    val freshCalendarNames = queryCalendarDisplayNames()
     val zone = ZoneId.systemDefault()
     val startMillis = startDate.atStartOfDay(zone).toInstant().toEpochMilli()
     val endMillis = endDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -164,6 +199,7 @@ class DeviceCalendarRepository(
           val title = cursor.getString(titleIdx).orEmpty().ifBlank { "(No title)" }
           val description = cursor.getString(descIdx).orEmpty()
           val location = cursor.getString(locIdx).orEmpty()
+          val calendarName = freshCalendarNames[calendarId] ?: cursor.getString(calNameIdx).orEmpty()
           val actions = smartActionExtractor.extractForEventWithSystemAi(
             title = title,
             location = location,
@@ -174,7 +210,7 @@ class DeviceCalendarRepository(
             CalendarEvent(
               id = cursor.getLong(eventIdIdx),
               calendarId = calendarId,
-              calendarName = cursor.getString(calNameIdx).orEmpty(),
+              calendarName = calendarName,
               title = title,
               description = description,
               location = location,

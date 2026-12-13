@@ -46,13 +46,19 @@ class DeviceContactMatcher(
       val fullName = contact.displayName.trim()
       if (fullName.length < 2) continue
       val lowerFull = fullName.lowercase()
+      val isSingleWordContact = !fullName.contains(" ")
       val firstName = fullName.substringBefore(" ").lowercase()
 
-      val fullMatch = containsWholePhrase(lowerText, lowerFull)
+      val fullMatch = if (isSingleWordContact) {
+        hasSingleWordContactMatch(text, lowerText, lowerFull)
+      } else {
+        containsWholePhrase(lowerText, lowerFull)
+      }
       val firstNameWithActionVerb =
-        firstName.length >= 3 &&
-          Regex("""\b(?:call|email|mail|text|sms|ping|meet|ask|message)\s+${Regex.escape(firstName)}\b""")
-            .containsMatchIn(lowerText)
+        !fullMatch &&
+          !isSingleWordContact &&
+          firstName.length >= 3 &&
+          hasStandaloneFirstNameVerbMatch(text, firstName)
 
       if ((fullMatch || firstNameWithActionVerb) && seenUris.add(contact.lookupUri)) {
         results.add(
@@ -69,9 +75,35 @@ class DeviceContactMatcher(
     return results
   }
 
+  private fun hasSingleWordContactMatch(originalText: String, lowerText: String, lowerName: String): Boolean {
+    if (!containsWholePhrase(lowerText, lowerName)) return false
+    val pattern = Regex("""(?<!\w)(?i:${Regex.escape(lowerName)})(?!\w)(?:\s+([A-Z][a-zA-Z'’-]+))?""")
+    return pattern.findAll(originalText).any { match ->
+      val followingCapitalized = match.groupValues.getOrNull(1).orEmpty()
+      followingCapitalized.isEmpty() || followingCapitalized.lowercase() in NON_SURNAME_FOLLOWERS
+    }
+  }
+
+  private fun hasStandaloneFirstNameVerbMatch(originalText: String, lowerFirstName: String): Boolean {
+    val pattern = Regex(
+      """\b(?i:call|email|mail|text|sms|ping|meet|ask|message)\s+(?i:${Regex.escape(lowerFirstName)})\b(?:\s+([A-Z][a-zA-Z'’-]+))?"""
+    )
+    return pattern.findAll(originalText).any { match ->
+      val followingCapitalized = match.groupValues.getOrNull(1).orEmpty()
+      followingCapitalized.isEmpty() || followingCapitalized.lowercase() in NON_SURNAME_FOLLOWERS
+    }
+  }
+
   private fun containsWholePhrase(text: String, phrase: String): Boolean {
     val pattern = Regex("""(?<!\w)${Regex.escape(phrase)}(?!\w)""")
     return pattern.containsMatchIn(text)
+  }
+
+  private companion object {
+    val NON_SURNAME_FOLLOWERS = setOf(
+      "today", "tomorrow", "tonight", "monday", "tuesday", "wednesday",
+      "thursday", "friday", "saturday", "sunday",
+    )
   }
 
   private fun loadContacts(): List<CachedContact> {

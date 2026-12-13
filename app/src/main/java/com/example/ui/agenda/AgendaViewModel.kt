@@ -24,8 +24,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -204,11 +206,11 @@ class AgendaViewModel(
   init {
     viewModelScope.launch {
       combine(
-        internalState.flatMapLatest { flowOf(Pair(it.visibleMonth, it.hasCalendarPermission)) },
-        preferencesRepository.preferences,
+        internalState.map { Pair(it.visibleMonth, it.hasCalendarPermission) }.distinctUntilChanged(),
+        preferencesRepository.preferences.map { it.hiddenCalendarIds }.distinctUntilChanged(),
         refreshTrigger,
-      ) { (month, hasPerm), prefs, _ ->
-        Triple(month, hasPerm, prefs.hiddenCalendarIds)
+      ) { (month, hasPerm), hiddenIds, _ ->
+        Triple(month, hasPerm, hiddenIds)
       }.collect { (month, hasPerm, hiddenIds) ->
         if (hasPerm) {
           fetchCalendarData(month, hiddenIds)
@@ -222,8 +224,10 @@ class AgendaViewModel(
 
     viewModelScope.launch {
       internalState
-        .flatMapLatest { state ->
-          if (state.hasCalendarPermission) {
+        .map { it.hasCalendarPermission }
+        .distinctUntilChanged()
+        .flatMapLatest { hasPerm ->
+          if (hasPerm) {
             calendarRepository.observeCalendarChanges()
           } else {
             flowOf()
@@ -240,7 +244,15 @@ class AgendaViewModel(
     val startDate = month.minusMonths(1).atDay(1)
     val endDate = month.plusMonths(1).atEndOfMonth()
     val calendars = calendarRepository.loadCalendars(hiddenCalendarIds)
-    val events = calendarRepository.loadEvents(startDate, endDate, hiddenCalendarIds)
+    val calendarNamesById = calendars.associate { it.id to it.displayName }
+    val events = calendarRepository.loadEvents(startDate, endDate, hiddenCalendarIds).map { event ->
+      val freshName = calendarNamesById[event.calendarId]?.takeIf { it.isNotBlank() }
+      if (freshName != null && freshName != event.calendarName) {
+        event.copy(calendarName = freshName)
+      } else {
+        event
+      }
+    }
 
     val zone = ZoneId.systemDefault()
     val grouped = mutableMapOf<LocalDate, MutableList<CalendarEvent>>()
@@ -255,11 +267,23 @@ class AgendaViewModel(
         cursor = cursor.plusDays(1)
       }
     }
-    internalState.update {
-      it.copy(
+    internalState.update { state ->
+      val updatedInspected = when (val inspected = state.inspectedItem) {
+        is InspectableItem.Event -> {
+          val refreshedName = calendarNamesById[inspected.event.calendarId]?.takeIf { it.isNotBlank() }
+          if (refreshedName != null && refreshedName != inspected.event.calendarName) {
+            InspectableItem.Event(inspected.event.copy(calendarName = refreshedName))
+          } else {
+            inspected
+          }
+        }
+        else -> inspected
+      }
+      state.copy(
         calendars = calendars,
         eventsByDate = grouped,
         isLoadingEvents = false,
+        inspectedItem = updatedInspected,
       )
     }
   }

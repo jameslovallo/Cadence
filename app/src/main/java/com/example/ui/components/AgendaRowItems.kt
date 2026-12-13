@@ -115,54 +115,58 @@ fun EventAgendaRow(
     Box(
       modifier = Modifier
         .width(3.dp)
-        .height(34.dp)
+        .height(32.dp)
         .clip(CircleShape)
         .background(accentColor.copy(alpha = 0.85f)),
     )
 
     Spacer(modifier = Modifier.width(10.dp))
 
-    // Fixed-width tabular time column
-    Column(
-      modifier = Modifier.width(64.dp),
-      verticalArrangement = Arrangement.Center,
+    Row(
+      modifier = Modifier.weight(1f),
+      verticalAlignment = Alignment.Top,
     ) {
-      Text(
-        text = startText,
-        style = TabularTimeTextStyle,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
-      )
-      if (endText.isNotEmpty()) {
+      // Fixed-width tabular time column
+      Column(
+        modifier = Modifier.width(64.dp),
+      ) {
         Text(
-          text = endText,
-          style = TabularTimeTextStyle.copy(fontWeight = FontWeight.Normal),
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          text = startText,
+          style = TabularTimeTextStyle,
+          color = MaterialTheme.colorScheme.onSurface,
           maxLines = 1,
         )
+        if (endText.isNotEmpty()) {
+          Text(
+            text = endText,
+            style = TabularTimeTextStyle.copy(fontWeight = FontWeight.Normal),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+          )
+        }
       }
-    }
 
-    Spacer(modifier = Modifier.width(10.dp))
+      Spacer(modifier = Modifier.width(10.dp))
 
-    // Event Title & subtle subtitle
-    Column(modifier = Modifier.weight(1f)) {
-      Text(
-        text = event.title,
-        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-      )
-      val subtitle = event.location.takeIf { it.isNotBlank() } ?: event.calendarName
-      if (subtitle.isNotBlank()) {
+      // Event Title & calendar/location subtitle aligned vertically with the times
+      Column(modifier = Modifier.weight(1f)) {
         Text(
-          text = subtitle,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
+          text = event.title,
+          style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis,
         )
+        val subtitle = event.location.takeIf { it.isNotBlank() } ?: event.calendarName
+        if (subtitle.isNotBlank()) {
+          Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
     }
 
@@ -351,7 +355,7 @@ fun actionVisualSpec(action: SmartAction): ActionVisualSpec = when (action) {
   is SmartAction.NavigateLocation -> ActionVisualSpec(
     icon = Icons.Outlined.Directions,
     tooltip = "Navigate to ${action.address}",
-    compactLabel = "Map",
+    compactLabel = null,
   )
   is SmartAction.SendEmail -> ActionVisualSpec(
     icon = Icons.Outlined.Email,

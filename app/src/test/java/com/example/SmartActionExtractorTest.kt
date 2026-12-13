@@ -60,15 +60,14 @@ class SmartActionExtractorTest {
   }
 
   @Test
-  fun `extracts contact name via regex when no contacts permission`() {
+  fun `does not show unverified contact action when not in contacts list`() {
     val actions = extractor.extractForTask(
-      title = "Call Sarah Jenkins about Q4 roadmap",
+      title = "Call Liberty Mutual about policy",
       notes = "",
     )
 
     val contacts = actions.filterIsInstance<SmartAction.OpenContact>()
-    assertEquals(1, contacts.size)
-    assertEquals("Sarah Jenkins", contacts.first().queryName)
+    assertEquals(0, contacts.size)
   }
 
   @Test

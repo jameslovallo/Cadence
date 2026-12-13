@@ -615,6 +615,7 @@ private fun AgendaAdaptiveScreen(
             onSelectDate = onSelectDate,
             onPreviousMonth = onPreviousMonth,
             onNextMonth = onNextMonth,
+            onPullUpToCollapse = { if (uiState.isMonthExpanded) onToggleMonthExpanded() },
           )
         } else {
           FantasticalWeekStrip(
@@ -623,6 +624,7 @@ private fun AgendaAdaptiveScreen(
             eventsByDate = uiState.eventsByDate,
             tasks = uiState.tasks,
             onSelectDate = onSelectDate,
+            onPullDownToExpand = { if (!uiState.isMonthExpanded) onToggleMonthExpanded() },
           )
         }
       }
