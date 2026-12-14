@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -42,7 +42,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +68,91 @@ private val TIME_24H = DateTimeFormatter.ofPattern("HH:mm")
 private val OVERDUE_DATE_FORMATTER = DateTimeFormatter.ofPattern("MMM d")
 private val TASK_DUE_DATE_FORMATTER = DateTimeFormatter.ofPattern("EEE, MMM d")
 
+enum class MultiDayPosition {
+  SINGLE_DAY,
+  FIRST_DAY,
+  MIDDLE_DAY,
+  LAST_DAY,
+}
+
+fun CalendarEvent.multiDayPositionOn(
+  displayDate: LocalDate?,
+  zone: ZoneId = ZoneId.systemDefault(),
+): MultiDayPosition {
+  if (displayDate == null) return MultiDayPosition.SINGLE_DAY
+  val eventStartDate = Instant.ofEpochMilli(startMillis).atZone(zone).toLocalDate()
+  val effectiveEndMillis = if (endMillis > startMillis) endMillis - 1 else startMillis
+  val eventEndDate = Instant.ofEpochMilli(effectiveEndMillis).atZone(zone).toLocalDate()
+  if (!eventEndDate.isAfter(eventStartDate)) return MultiDayPosition.SINGLE_DAY
+  return when {
+    !displayDate.isAfter(eventStartDate) -> MultiDayPosition.FIRST_DAY
+    !displayDate.isBefore(eventEndDate) -> MultiDayPosition.LAST_DAY
+    else -> MultiDayPosition.MIDDLE_DAY
+  }
+}
+
+internal fun eventIndicatorTipHeight(width: Float, height: Float): Float =
+  (width * 0.9f).coerceAtMost(height * 0.35f)
+
+internal fun eventIndicatorTopInsetVertices(
+  width: Float,
+  height: Float,
+): List<Pair<Float, Float>> {
+  val tipHeight = eventIndicatorTipHeight(width, height)
+  return listOf(0f to 0f, width / 2f to tipHeight, width to 0f)
+}
+
+internal fun eventIndicatorBottomTipVertices(
+  width: Float,
+  height: Float,
+): List<Pair<Float, Float>> {
+  val tipHeight = eventIndicatorTipHeight(width, height)
+  return listOf(width to (height - tipHeight), width / 2f to height, 0f to (height - tipHeight))
+}
+
+internal fun buildEventIndicatorPath(
+  width: Float,
+  height: Float,
+  position: MultiDayPosition,
+): Path {
+  val radius = width / 2f
+  val hasTopInset = position == MultiDayPosition.MIDDLE_DAY || position == MultiDayPosition.LAST_DAY
+  val hasBottomTip = position == MultiDayPosition.FIRST_DAY || position == MultiDayPosition.MIDDLE_DAY
+
+  return Path().apply {
+    if (hasTopInset) {
+      val topVerts = eventIndicatorTopInsetVertices(width, height)
+      moveTo(topVerts[0].first, topVerts[0].second)
+      lineTo(topVerts[1].first, topVerts[1].second)
+      lineTo(topVerts[2].first, topVerts[2].second)
+    } else {
+      moveTo(0f, radius)
+      arcTo(
+        rect = Rect(0f, 0f, width, width),
+        startAngleDegrees = 180f,
+        sweepAngleDegrees = 180f,
+        forceMoveTo = false,
+      )
+    }
+
+    if (hasBottomTip) {
+      val bottomVerts = eventIndicatorBottomTipVertices(width, height)
+      lineTo(bottomVerts[0].first, bottomVerts[0].second)
+      lineTo(bottomVerts[1].first, bottomVerts[1].second)
+      lineTo(bottomVerts[2].first, bottomVerts[2].second)
+    } else {
+      lineTo(width, height - radius)
+      arcTo(
+        rect = Rect(0f, height - width, width, height),
+        startAngleDegrees = 0f,
+        sweepAngleDegrees = 180f,
+        forceMoveTo = false,
+      )
+    }
+    close()
+  }
+}
+
 @Composable
 fun EventAgendaRow(
   event: CalendarEvent,
@@ -74,6 +161,7 @@ fun EventAgendaRow(
   onClick: () -> Unit,
   onSmartAction: (SmartAction) -> Unit,
   modifier: Modifier = Modifier,
+  displayDate: LocalDate? = null,
 ) {
   val accentColor = rememberEventAccentColor(event.colorInt)
 
@@ -87,6 +175,7 @@ fun EventAgendaRow(
   )
 
   val zone = ZoneId.systemDefault()
+  val multiDayPosition = event.multiDayPositionOn(displayDate, zone)
   val formatter = if (use24HourFormat) TIME_24H else TIME_12H
   val startText = if (event.allDay) {
     "All day"
@@ -116,16 +205,24 @@ fun EventAgendaRow(
       .testTag("event_row_${event.id}"),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    // Muted 3dp calendar indicator pill
-    Box(
+    // Muted calendar indicator bar (triangular continuation caps for multi-day events)
+    Canvas(
       modifier = Modifier
-        .width(3.dp)
-        .height(32.dp)
-        .clip(CircleShape)
-        .background(accentColor),
-    )
+        .width(5.dp)
+        .height(34.dp)
+        .testTag("event_indicator_${event.id}_${multiDayPosition.name.lowercase()}"),
+    ) {
+      drawPath(
+        path = buildEventIndicatorPath(
+          width = size.width,
+          height = size.height,
+          position = multiDayPosition,
+        ),
+        color = accentColor,
+      )
+    }
 
-    Spacer(modifier = Modifier.width(10.dp))
+    Spacer(modifier = Modifier.width(9.dp))
 
     Row(
       modifier = Modifier.weight(1f),

@@ -1137,6 +1137,7 @@ private fun DayAgendaSection(
           isSelected = (inspectedItem as? InspectableItem.Event)?.event?.id == event.id,
           onClick = { onEventClick(event) },
           onSmartAction = onExecuteSmartAction,
+          displayDate = date,
         )
         if (idx < events.lastIndex || tasks.isNotEmpty()) {
           HorizontalDivider(

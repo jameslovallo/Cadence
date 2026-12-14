@@ -46,8 +46,14 @@ import com.example.domain.parser.NaturalLanguageParser
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.agenda.AgendaUiState
 import com.example.ui.agenda.AppSection
+import com.example.ui.components.MultiDayPosition
 import com.example.ui.components.QuickAddBottomSheet
 import com.example.ui.components.TaskEditorBottomSheet
+import com.example.ui.components.buildEventIndicatorPath
+import com.example.ui.components.eventIndicatorBottomTipVertices
+import com.example.ui.components.eventIndicatorTipHeight
+import com.example.ui.components.eventIndicatorTopInsetVertices
+import com.example.ui.components.multiDayPositionOn
 import com.example.ui.screens.CadenceRootScreen
 import com.example.ui.screens.TasksScreen
 import com.example.ui.theme.CadenceTheme
@@ -1658,5 +1664,118 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("navigation_agenda").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Lunch Hold").assertIsDisplayed()
+  }
+
+  @Test
+  fun `multi-day events use interlocking triangular bottom and inset top indicators`() {
+    val zone = ZoneId.systemDefault()
+    val day1 = LocalDate.of(2026, 12, 14)
+    val day2 = day1.plusDays(1)
+    val day3 = day1.plusDays(2)
+
+    val multiDayEvent = CalendarEvent(
+      id = 901L,
+      calendarId = 1L,
+      calendarName = "Work",
+      title = "Team Offsite",
+      description = "",
+      location = "Mountain Lodge",
+      startMillis = day1.atTime(9, 0).atZone(zone).toInstant().toEpochMilli(),
+      endMillis = day3.atTime(17, 0).atZone(zone).toInstant().toEpochMilli(),
+      allDay = false,
+      colorInt = 0xFF1B5E7A.toInt(),
+    )
+    val singleDayEvent = CalendarEvent(
+      id = 902L,
+      calendarId = 1L,
+      calendarName = "Work",
+      title = "Morning Standup",
+      description = "",
+      location = "",
+      startMillis = day1.atTime(8, 0).atZone(zone).toInstant().toEpochMilli(),
+      endMillis = day1.atTime(8, 30).atZone(zone).toInstant().toEpochMilli(),
+      allDay = false,
+      colorInt = 0xFF1B5E7A.toInt(),
+    )
+
+    assertEquals(MultiDayPosition.FIRST_DAY, multiDayEvent.multiDayPositionOn(day1, zone))
+    assertEquals(MultiDayPosition.MIDDLE_DAY, multiDayEvent.multiDayPositionOn(day2, zone))
+    assertEquals(MultiDayPosition.LAST_DAY, multiDayEvent.multiDayPositionOn(day3, zone))
+    assertEquals(MultiDayPosition.SINGLE_DAY, singleDayEvent.multiDayPositionOn(day1, zone))
+
+    // Verify geometric complement: squishing FIRST_DAY down onto LAST_DAY makes the bottom
+    // triangle vertices align identically with the top inset vertices
+    val w = 20f
+    val h = 100f
+    val tipHeight = eventIndicatorTipHeight(w, h)
+    val bottomVerts = eventIndicatorBottomTipVertices(w, h)
+    val topVerts = eventIndicatorTopInsetVertices(w, h)
+      .reversed()
+      .map { (x, y) -> x to (y + (h - tipHeight)) }
+    assertEquals(bottomVerts, topVerts)
+
+    MultiDayPosition.entries.forEach { pos ->
+      val bounds = buildEventIndicatorPath(w, h, pos).getBounds()
+      assertEquals(0f, bounds.left, 0.01f)
+      assertEquals(0f, bounds.top, 0.01f)
+      assertEquals(w, bounds.right, 0.01f)
+      assertEquals(h, bounds.bottom, 0.01f)
+    }
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            today = day1,
+            selectedDate = day1,
+            hasCalendarPermission = true,
+            eventsByDate = mapOf(
+              day1 to listOf(singleDayEvent, multiDayEvent),
+              day2 to listOf(multiDayEvent),
+              day3 to listOf(multiDayEvent),
+            ),
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("event_indicator_902_single_day", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("event_indicator_901_first_day", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("event_indicator_901_middle_day", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("event_indicator_901_last_day", useUnmergedTree = true).assertIsDisplayed()
   }
 }
