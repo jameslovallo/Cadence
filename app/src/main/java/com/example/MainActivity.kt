@@ -105,7 +105,6 @@ class MainActivity : ComponentActivity() {
         val snackbarHostState = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         var isSearchVisible by rememberSaveable { mutableStateOf(false) }
-        var hasPromptedInitialCalendar by rememberSaveable { mutableStateOf(false) }
         var googleTasksAccessToken by remember { mutableStateOf<String?>(null) }
         var hasRetriedGoogleTasksAuthorization by remember { mutableStateOf(false) }
 
@@ -231,12 +230,8 @@ class MainActivity : ComponentActivity() {
           }
         }
 
-        // Request only READ_CALENDAR initially if not yet granted, and check silent Google Tasks auth
+        // Check silent Google Tasks authorization on startup; interactive permission/account prompts live on Settings
         LaunchedEffect(Unit) {
-          if (!hasPromptedInitialCalendar && !checkPermission(Manifest.permission.READ_CALENDAR)) {
-            hasPromptedInitialCalendar = true
-            calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
-          }
           requestGoogleTasksAuthorization(interactive = false)
         }
 
@@ -318,8 +313,6 @@ class MainActivity : ComponentActivity() {
             onRequestContactsPermission = {
               contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
             },
-            onDismissContactsPrompt = viewModel::dismissContactsPrompt,
-            onOpenSettings = { handleOutcome(actionLauncher.openAppSettings()) },
             onOpenEventInGoogleCalendar = { event ->
               handleOutcome(actionLauncher.openGoogleCalendarView(event))
             },
@@ -334,6 +327,7 @@ class MainActivity : ComponentActivity() {
                   startTime = draft.startTime,
                   endTime = draft.endTime,
                   location = draft.location,
+                  calendarId = draft.calendarId,
                 )
               } else {
                 actionLauncher.openGoogleCalendarInsert(date = uiState.selectedDate)
@@ -359,6 +353,12 @@ class MainActivity : ComponentActivity() {
             onCloseTaskEditor = viewModel::closeTaskEditor,
             onSaveTask = viewModel::saveTask,
             onDeleteTask = viewModel::deleteTask,
+            onAddSubtask = viewModel::addSubtask,
+            onSaveNewTaskWithSubtasks = viewModel::saveTaskWithSubtasks,
+            onSelectQuickAddCalendar = viewModel::selectQuickAddCalendar,
+            onSelectQuickAddTaskList = viewModel::selectQuickAddTaskList,
+            onSaveTaskWithDetails = viewModel::saveTask,
+            onSaveNewTaskWithDetails = viewModel::saveTaskWithSubtasks,
             onOpenQuickAdd = viewModel::openQuickAdd,
             onCloseQuickAdd = viewModel::closeQuickAdd,
             onQuickAddInputChange = viewModel::updateQuickAddInput,

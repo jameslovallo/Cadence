@@ -13,6 +13,7 @@ import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.NaturalLanguageDraft
 import com.example.domain.model.TaskItem
+import com.example.domain.model.TaskListInfo
 import com.example.domain.parser.NaturalLanguageParser
 import com.example.domain.parser.SmartActionExtractor
 import java.time.Instant
@@ -36,7 +37,7 @@ import kotlinx.coroutines.launch
 enum class AppSection {
   AGENDA,
   TASKS,
-  CALENDARS,
+  SETTINGS,
 }
 
 sealed interface InspectableItem {
@@ -58,6 +59,7 @@ data class AgendaUiState(
   val googleTasksError: String? = null,
   val googleTasksNeedsReauthorization: Boolean = false,
   val calendars: List<CalendarAccountInfo> = emptyList(),
+  val taskLists: List<TaskListInfo> = listOf(TaskListInfo(name = "My Tasks")),
   val eventsByDate: Map<LocalDate, List<CalendarEvent>> = emptyMap(),
   val tasks: List<TaskItem> = emptyList(),
   val preferences: UserPreferences = UserPreferences(),
@@ -66,6 +68,8 @@ data class AgendaUiState(
   val isQuickAddOpen: Boolean = false,
   val quickAddInput: String = "",
   val quickAddForceTask: Boolean? = null,
+  val quickAddSelectedCalendarId: Long? = null,
+  val quickAddSelectedTaskList: TaskListInfo? = null,
   val quickAddDraft: NaturalLanguageDraft = NaturalLanguageDraft(
     title = "",
     isTask = false,
@@ -105,6 +109,8 @@ class AgendaViewModel(
     val isQuickAddOpen: Boolean = false,
     val quickAddInput: String = "",
     val quickAddForceTask: Boolean? = null,
+    val quickAddManualCalendarId: Long? = null,
+    val quickAddManualTaskList: TaskListInfo? = null,
     val editingTask: TaskItem? = null,
   )
 
@@ -114,6 +120,7 @@ class AgendaViewModel(
     val errorMessage: String? = null,
     val needsReauthorization: Boolean = false,
     val tasks: List<TaskItem> = emptyList(),
+    val lists: List<TaskListInfo> = emptyList(),
   )
 
   private val internalState = MutableStateFlow(
@@ -126,6 +133,7 @@ class AgendaViewModel(
   private val googleTasksState = MutableStateFlow(GoogleTasksSyncState())
   private var googleTasksAccessToken: String? = null
   private val refreshTrigger = MutableStateFlow(0)
+  @Volatile private var latestTaskLists: List<TaskListInfo> = listOf(TaskListInfo(name = "My Tasks"))
 
   val uiState: StateFlow<AgendaUiState> = combine(
     internalState,
@@ -167,10 +175,41 @@ class AgendaViewModel(
       }.filterValues { it.isNotEmpty() }
     }
 
-    val draft = naturalLanguageParser.parse(
+    val availableTaskLists = buildAvailableTaskLists(
+      remoteLists = gtState.lists,
+      localTasks = rawLocalTasks,
+      isGoogleTasksConnected = gtState.isConnected,
+    )
+    latestTaskLists = availableTaskLists
+
+    val rawDraft = naturalLanguageParser.parse(
       input = state.quickAddInput,
       referenceDate = state.selectedDate,
       forceIsTask = state.quickAddForceTask,
+      availableCalendars = state.calendars,
+      availableTaskLists = availableTaskLists,
+    )
+
+    val resolvedCalendar = state.calendars.firstOrNull { it.id == state.quickAddManualCalendarId }
+      ?: state.calendars.firstOrNull { it.id == rawDraft.calendarId }
+      ?: state.calendars.firstOrNull { it.isVisible }
+      ?: state.calendars.firstOrNull()
+
+    val resolvedTaskList = state.quickAddManualTaskList
+      ?: rawDraft.taskListName?.let { parsedName ->
+        availableTaskLists.firstOrNull { it.id != null && it.id == rawDraft.taskListId }
+          ?: availableTaskLists.firstOrNull { it.name.equals(parsedName, ignoreCase = true) }
+          ?: TaskListInfo(id = rawDraft.taskListId, name = parsedName, isGoogleList = false)
+      }
+      ?: availableTaskLists.firstOrNull { it.name.equals("My Tasks", ignoreCase = true) }
+      ?: availableTaskLists.firstOrNull()
+      ?: TaskListInfo(name = "My Tasks")
+
+    val draft = rawDraft.copy(
+      calendarId = resolvedCalendar?.id ?: rawDraft.calendarId,
+      calendarName = resolvedCalendar?.displayName ?: rawDraft.calendarName,
+      taskListId = resolvedTaskList.id ?: rawDraft.taskListId,
+      taskListName = resolvedTaskList.name,
     )
 
     AgendaUiState(
@@ -187,6 +226,7 @@ class AgendaViewModel(
       googleTasksError = gtState.errorMessage,
       googleTasksNeedsReauthorization = gtState.needsReauthorization,
       calendars = state.calendars,
+      taskLists = availableTaskLists,
       eventsByDate = filteredEventsByDate,
       tasks = mergedTasks,
       preferences = prefs,
@@ -195,6 +235,8 @@ class AgendaViewModel(
       isQuickAddOpen = state.isQuickAddOpen,
       quickAddInput = state.quickAddInput,
       quickAddForceTask = state.quickAddForceTask,
+      quickAddSelectedCalendarId = resolvedCalendar?.id,
+      quickAddSelectedTaskList = resolvedTaskList,
       quickAddDraft = draft,
       editingTask = state.editingTask,
     )
@@ -354,14 +396,15 @@ class AgendaViewModel(
   }
 
   private suspend fun syncGoogleTasksInternal(accessToken: String) {
-    googleTasksRepository.fetchTasks(accessToken)
+    googleTasksRepository.fetchTasksAndLists(accessToken)
       .onSuccess { fetched ->
         googleTasksState.update {
           it.copy(
             isConnected = true,
             isSyncing = false,
             errorMessage = null,
-            tasks = fetched,
+            tasks = fetched.tasks,
+            lists = fetched.lists,
           )
         }
       }
@@ -376,6 +419,33 @@ class AgendaViewModel(
           )
         }
       }
+  }
+
+  private fun buildAvailableTaskLists(
+    remoteLists: List<TaskListInfo>,
+    localTasks: List<TaskItem>,
+    isGoogleTasksConnected: Boolean,
+  ): List<TaskListInfo> {
+    val combined = mutableListOf<TaskListInfo>()
+    val seenNames = mutableSetOf<String>()
+    for (remote in remoteLists) {
+      val cleanName = remote.name.trim()
+      if (cleanName.isNotEmpty() && seenNames.add(cleanName.lowercase())) {
+        combined.add(remote.copy(name = cleanName))
+      }
+    }
+    if (!isGoogleTasksConnected || combined.isEmpty()) {
+      if (seenNames.add("my tasks")) {
+        combined.add(TaskListInfo(name = "My Tasks", isGoogleList = false))
+      }
+    }
+    for (task in localTasks) {
+      val cleanName = task.listName.trim().ifBlank { "My Tasks" }
+      if (seenNames.add(cleanName.lowercase())) {
+        combined.add(TaskListInfo(name = cleanName, isGoogleList = false))
+      }
+    }
+    return combined
   }
 
   fun onPermissionsUpdated(calendarGranted: Boolean, contactsGranted: Boolean) {
@@ -451,38 +521,91 @@ class AgendaViewModel(
         isQuickAddOpen = true,
         quickAddInput = "",
         quickAddForceTask = defaultForceTask,
+        quickAddManualCalendarId = null,
+        quickAddManualTaskList = null,
       )
     }
   }
 
   fun closeQuickAdd() {
-    internalState.update { it.copy(isQuickAddOpen = false, quickAddInput = "", quickAddForceTask = null) }
+    internalState.update {
+      it.copy(
+        isQuickAddOpen = false,
+        quickAddInput = "",
+        quickAddForceTask = null,
+        quickAddManualCalendarId = null,
+        quickAddManualTaskList = null,
+      )
+    }
   }
 
   fun updateQuickAddInput(input: String) {
-    internalState.update { it.copy(quickAddInput = input) }
+    val state = internalState.value
+    val availableLists = latestTaskLists
+    val prevDraft = naturalLanguageParser.parse(
+      input = state.quickAddInput,
+      referenceDate = state.selectedDate,
+      forceIsTask = state.quickAddForceTask,
+      availableCalendars = state.calendars,
+      availableTaskLists = availableLists,
+    )
+    val nextDraft = naturalLanguageParser.parse(
+      input = input,
+      referenceDate = state.selectedDate,
+      forceIsTask = state.quickAddForceTask,
+      availableCalendars = state.calendars,
+      availableTaskLists = availableLists,
+    )
+    val calendarChangedInNl = (nextDraft.calendarId != null && nextDraft.calendarId != prevDraft.calendarId) ||
+      (nextDraft.calendarName != null && nextDraft.calendarName != prevDraft.calendarName)
+    val listChangedInNl = nextDraft.taskListName != null && nextDraft.taskListName != prevDraft.taskListName
+
+    internalState.update {
+      it.copy(
+        quickAddInput = input,
+        quickAddManualCalendarId = if (calendarChangedInNl) null else it.quickAddManualCalendarId,
+        quickAddManualTaskList = if (listChangedInNl) null else it.quickAddManualTaskList,
+      )
+    }
   }
 
   fun setQuickAddForceTask(forceTask: Boolean?) {
     internalState.update { it.copy(quickAddForceTask = forceTask) }
   }
 
+  fun selectQuickAddCalendar(calendarId: Long) {
+    internalState.update { it.copy(quickAddManualCalendarId = calendarId) }
+  }
+
+  fun selectQuickAddTaskList(taskList: TaskListInfo) {
+    internalState.update { it.copy(quickAddManualTaskList = taskList) }
+  }
+
   fun saveQuickAddTask(onSaved: () -> Unit = {}) {
     val state = uiState.value
     val draft = state.quickAddDraft
     if (draft.title.isBlank()) return
+    val targetList = state.quickAddSelectedTaskList
+      ?: draft.taskListName?.let { TaskListInfo(id = draft.taskListId, name = it) }
+      ?: TaskListInfo(name = "My Tasks")
     viewModelScope.launch {
       val token = googleTasksAccessToken
-      if (token != null) {
+      if (token != null && (targetList.isGoogleList || googleTasksState.value.isConnected)) {
         val remoteResult = googleTasksRepository.createTask(
           accessToken = token,
           title = draft.title,
           notes = "",
           dueDate = draft.date,
+          listId = targetList.id ?: "@default",
+          listName = targetList.name,
         )
         remoteResult.onSuccess { created ->
+          val createdWithMeta = created.copy(
+            dueTime = draft.startTime ?: created.dueTime,
+            recurrenceRule = draft.recurrenceRule ?: created.recurrenceRule,
+          )
           googleTasksState.update { syncState ->
-            syncState.copy(tasks = listOf(created) + syncState.tasks)
+            syncState.copy(tasks = listOf(createdWithMeta) + syncState.tasks)
           }
           closeQuickAdd()
           onSaved()
@@ -498,8 +621,9 @@ class AgendaViewModel(
           dueDate = draft.date,
           dueTime = draft.startTime,
           isCompleted = false,
-          listName = "My Tasks",
+          listName = targetList.name.ifBlank { "My Tasks" },
           createdAtMillis = System.currentTimeMillis(),
+          recurrenceRule = draft.recurrenceRule,
         )
       )
       closeQuickAdd()
@@ -532,6 +656,7 @@ class AgendaViewModel(
     dueDate: LocalDate?,
     dueTime: LocalTime?,
     listName: String,
+    recurrenceRule: String? = null,
   ) {
     if (title.isBlank()) return
     viewModelScope.launch {
@@ -542,12 +667,14 @@ class AgendaViewModel(
           title = title.trim(),
           notes = notes.trim(),
           dueDate = dueDate,
+          listName = listName.ifBlank { "Google Tasks" },
         )
         if (remoteResult.isSuccess) {
           val created = remoteResult.getOrNull()
           if (created != null) {
+            val withMeta = created.copy(dueTime = dueTime, recurrenceRule = recurrenceRule)
             googleTasksState.update { syncState ->
-              syncState.copy(tasks = listOf(created) + syncState.tasks)
+              syncState.copy(tasks = listOf(withMeta) + syncState.tasks)
             }
           }
           closeTaskEditor()
@@ -555,7 +682,7 @@ class AgendaViewModel(
         }
       }
 
-      val existingCompleted = uiState.value.tasks.firstOrNull { it.id == id }?.isCompleted ?: false
+      val existing = uiState.value.tasks.firstOrNull { it.id == id }
       taskRepository.upsertTask(
         TaskItem(
           id = id,
@@ -563,12 +690,129 @@ class AgendaViewModel(
           notes = notes.trim(),
           dueDate = dueDate,
           dueTime = dueTime,
-          isCompleted = existingCompleted,
+          isCompleted = existing?.isCompleted ?: false,
           listName = listName.ifBlank { "My Tasks" },
-          createdAtMillis = System.currentTimeMillis(),
+          createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis(),
+          parentTaskId = existing?.parentTaskId ?: internalState.value.editingTask?.parentTaskId,
+          recurrenceRule = recurrenceRule,
         )
       )
       closeTaskEditor()
+    }
+  }
+
+  fun saveTaskWithSubtasks(
+    title: String,
+    notes: String,
+    dueDate: LocalDate?,
+    dueTime: LocalTime?,
+    listName: String,
+    subtaskTitles: List<String>,
+    recurrenceRule: String? = null,
+  ) {
+    val cleanTitle = title.trim()
+    val cleanSubtasks = subtaskTitles.map { it.trim() }.filter { it.isNotEmpty() }
+    if (cleanTitle.isEmpty()) return
+    viewModelScope.launch {
+      val token = googleTasksAccessToken
+      if (token != null) {
+        val remoteParentResult = googleTasksRepository.createTask(
+          accessToken = token,
+          title = cleanTitle,
+          notes = notes.trim(),
+          dueDate = dueDate,
+          listName = listName.ifBlank { "Google Tasks" },
+        )
+        val remoteParent = remoteParentResult.getOrNull()
+        if (remoteParent != null) {
+          val parentWithMeta = remoteParent.copy(dueTime = dueTime, recurrenceRule = recurrenceRule)
+          val createdSubtasks = cleanSubtasks.mapNotNull { subTitle ->
+            googleTasksRepository.createTask(
+              accessToken = token,
+              title = subTitle,
+              notes = "",
+              dueDate = null,
+              listId = remoteParent.remoteListId ?: "@default",
+              parentTaskId = remoteParent.remoteTaskId,
+              listName = remoteParent.listName,
+            ).getOrNull()
+          }
+          googleTasksState.update { syncState ->
+            syncState.copy(tasks = listOf(parentWithMeta) + createdSubtasks + syncState.tasks)
+          }
+          closeTaskEditor()
+          return@launch
+        }
+      }
+
+      val resolvedList = listName.ifBlank { "My Tasks" }
+      val now = System.currentTimeMillis()
+      val parentId = taskRepository.upsertTask(
+        TaskItem(
+          id = 0,
+          title = cleanTitle,
+          notes = notes.trim(),
+          dueDate = dueDate,
+          dueTime = dueTime,
+          isCompleted = false,
+          listName = resolvedList,
+          createdAtMillis = now,
+          recurrenceRule = recurrenceRule,
+        )
+      )
+      cleanSubtasks.forEachIndexed { index, subTitle ->
+        taskRepository.upsertTask(
+          TaskItem(
+            id = 0,
+            title = subTitle,
+            notes = "",
+            dueDate = null,
+            dueTime = null,
+            isCompleted = false,
+            listName = resolvedList,
+            createdAtMillis = now + index + 1L,
+            parentTaskId = parentId,
+          )
+        )
+      }
+      closeTaskEditor()
+    }
+  }
+
+  fun addSubtask(parentTask: TaskItem, subtaskTitle: String) {
+    val cleanTitle = subtaskTitle.trim()
+    if (cleanTitle.isEmpty() || parentTask.isSubtask) return
+    viewModelScope.launch {
+      val token = googleTasksAccessToken
+      if (parentTask.isGoogleTask && parentTask.remoteTaskId != null && token != null) {
+        val remoteResult = googleTasksRepository.createTask(
+          accessToken = token,
+          title = cleanTitle,
+          notes = "",
+          dueDate = null,
+          listId = parentTask.remoteListId ?: "@default",
+          parentTaskId = parentTask.remoteTaskId,
+        )
+        remoteResult.onSuccess { created ->
+          googleTasksState.update { syncState ->
+            syncState.copy(tasks = syncState.tasks + created)
+          }
+        }
+      } else if (!parentTask.isGoogleTask && parentTask.id != 0L) {
+        taskRepository.upsertTask(
+          TaskItem(
+            id = 0,
+            title = cleanTitle,
+            notes = "",
+            dueDate = null,
+            dueTime = null,
+            isCompleted = false,
+            listName = parentTask.listName.ifBlank { "My Tasks" },
+            createdAtMillis = System.currentTimeMillis(),
+            parentTaskId = parentTask.id,
+          )
+        )
+      }
     }
   }
 

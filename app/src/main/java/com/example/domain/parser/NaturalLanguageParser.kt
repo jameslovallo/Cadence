@@ -1,6 +1,8 @@
 package com.example.domain.parser
 
+import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.NaturalLanguageDraft
+import com.example.domain.model.TaskListInfo
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -10,10 +12,24 @@ class NaturalLanguageParser(
   private val smartActionExtractor: SmartActionExtractor = SmartActionExtractor(),
 ) {
 
+  private enum class TargetKindHint {
+    ANY,
+    CALENDAR,
+    LIST,
+  }
+
+  private data class ExtractedTarget(
+    val rawToken: String,
+    val kindHint: TargetKindHint,
+    val matchRange: IntRange,
+  )
+
   fun parse(
     input: String,
     referenceDate: LocalDate = LocalDate.now(),
     forceIsTask: Boolean? = null,
+    availableCalendars: List<CalendarAccountInfo> = emptyList(),
+    availableTaskLists: List<TaskListInfo> = emptyList(),
   ): NaturalLanguageDraft {
     val trimmed = input.trim()
     if (trimmed.isEmpty()) {
@@ -33,8 +49,24 @@ class NaturalLanguageParser(
     var parsedStartTime: LocalTime? = null
     var parsedEndTime: LocalTime? = null
     var parsedLocation: String? = null
+    var parsedRecurrence: String? = null
+    var extractedTarget: ExtractedTarget? = null
 
-    // 1. Parse relative dates
+    val knownNames = buildKnownTargetNames(availableCalendars, availableTaskLists)
+
+    // 1. Parse explicit target calendar/list markers (/Name, #Name, calendar: Name, list: Name, in/on/to Name calendar|list)
+    extractedTarget = extractExplicitTarget(working, knownNames)
+    if (extractedTarget != null) {
+      working = working.removeRange(extractedTarget.matchRange)
+    }
+
+    // 1b. Parse recurrence ("every day", "every week", trailing "daily"/"weekly"/"monthly"/"yearly")
+    extractRecurrence(working)?.let { (rule, range) ->
+      parsedRecurrence = rule
+      working = working.removeRange(range)
+    }
+
+    // 2. Parse relative dates
     when {
       TOMORROW_REGEX.containsMatchIn(working) -> {
         parsedDate = referenceDate.plusDays(1)
@@ -56,7 +88,7 @@ class NaturalLanguageParser(
       }
     }
 
-    // 2. Parse time (e.g., "at 2:30pm", "14:00", "9am", "at 3")
+    // 3. Parse time (e.g., "at 2:30pm", "14:00", "9am", "at 3")
     TIME_PHRASE_REGEX.find(working)?.let { match ->
       val hourRaw = (match.groupValues[1].ifEmpty {
         match.groupValues[4].ifEmpty { match.groupValues[7] }
@@ -82,7 +114,15 @@ class NaturalLanguageParser(
       }
     }
 
-    // 3. Parse location ("at Blue Bottle", "in Room 4B") after time is stripped
+    // 4. Parse bare prepositional known calendar/list names (e.g. "on Family", "in Personal", "to Work")
+    if (extractedTarget == null && knownNames.isNotEmpty()) {
+      extractedTarget = extractPrepositionalKnownTarget(working, knownNames)
+      if (extractedTarget != null) {
+        working = working.removeRange(extractedTarget.matchRange)
+      }
+    }
+
+    // 5. Parse location ("at Blue Bottle", "in Room 4B") after time and target are stripped
     LOCATION_PHRASE_REGEX.find(working)?.let { match ->
       val loc = match.groupValues[1].trim().trimEnd(',', '.')
       if (loc.isNotBlank()) {
@@ -97,10 +137,39 @@ class NaturalLanguageParser(
       .ifBlank { trimmed }
       .replaceFirstChar { it.uppercase() }
 
-    val inferredIsTask = forceIsTask ?: (
-      TASK_PREFIX_REGEX.containsMatchIn(trimmed) &&
-        !EVENT_HINT_REGEX.containsMatchIn(trimmed)
-      )
+    val matchedCalendar = extractedTarget?.let { target ->
+      if (target.kindHint == TargetKindHint.LIST) null
+      else matchCalendar(target.rawToken, availableCalendars)
+    }
+    val matchedList = extractedTarget?.let { target ->
+      if (target.kindHint == TargetKindHint.CALENDAR) null
+      else matchTaskList(target.rawToken, availableTaskLists)
+    }
+
+    val inferredIsTask = forceIsTask ?: inferIsTask(
+      fullInput = trimmed,
+      extractedTarget = extractedTarget,
+      matchedCalendar = matchedCalendar,
+      matchedList = matchedList,
+    )
+
+    val formattedFallbackName = extractedTarget?.rawToken?.trim()?.takeIf { it.isNotEmpty() }
+      ?.replaceFirstChar { it.uppercase() }
+
+    val resolvedCalendarId = matchedCalendar?.id
+    val resolvedCalendarName = matchedCalendar?.displayName
+      ?: if (extractedTarget?.kindHint == TargetKindHint.CALENDAR) formattedFallbackName else null
+
+    val resolvedTaskListId = matchedList?.id
+    val resolvedTaskListName = matchedList?.name
+      ?: if (extractedTarget != null &&
+        (extractedTarget.kindHint == TargetKindHint.LIST ||
+          (extractedTarget.kindHint == TargetKindHint.ANY && matchedCalendar == null))
+      ) {
+        formattedFallbackName
+      } else {
+        null
+      }
 
     val actions = if (inferredIsTask) {
       smartActionExtractor.extractForTask(cleanTitle, "")
@@ -116,7 +185,188 @@ class NaturalLanguageParser(
       endTime = parsedEndTime,
       location = parsedLocation,
       smartActions = actions,
+      calendarId = resolvedCalendarId,
+      calendarName = resolvedCalendarName,
+      taskListId = resolvedTaskListId,
+      taskListName = resolvedTaskListName,
+      recurrenceRule = parsedRecurrence,
     )
+  }
+
+  private fun extractRecurrence(text: String): Pair<String, IntRange>? {
+    EVERY_RECURRENCE_REGEX.find(text)?.let { match ->
+      val unit = match.groupValues[1].lowercase()
+      val label = when (unit) {
+        "day" -> "Daily"
+        "weekday" -> "Weekdays"
+        "week" -> "Weekly"
+        "month" -> "Monthly"
+        "year" -> "Yearly"
+        else -> "Recurring"
+      }
+      return label to match.range
+    }
+    TRAILING_RECURRENCE_REGEX.find(text)?.let { match ->
+      val adverb = match.groupValues[1].lowercase()
+      val label = when (adverb) {
+        "daily" -> "Daily"
+        "weekdays" -> "Weekdays"
+        "weekly" -> "Weekly"
+        "monthly" -> "Monthly"
+        "yearly" -> "Yearly"
+        else -> "Recurring"
+      }
+      return label to match.range
+    }
+    return null
+  }
+
+  private fun inferIsTask(
+    fullInput: String,
+    extractedTarget: ExtractedTarget?,
+    matchedCalendar: CalendarAccountInfo?,
+    matchedList: TaskListInfo?,
+  ): Boolean {
+    val hasTaskPrefix = TASK_PREFIX_REGEX.containsMatchIn(fullInput)
+    val hasEventHint = EVENT_HINT_REGEX.containsMatchIn(fullInput)
+
+    if (extractedTarget != null) {
+      when (extractedTarget.kindHint) {
+        TargetKindHint.CALENDAR -> return false
+        TargetKindHint.LIST -> return true
+        TargetKindHint.ANY -> {
+          if (matchedCalendar != null && matchedList == null) {
+            return hasTaskPrefix && !hasEventHint
+          }
+          if (matchedList != null && matchedCalendar == null) {
+            return !hasEventHint
+          }
+        }
+      }
+    }
+
+    return hasTaskPrefix && !hasEventHint
+  }
+
+  private fun buildKnownTargetNames(
+    calendars: List<CalendarAccountInfo>,
+    taskLists: List<TaskListInfo>,
+  ): List<String> {
+    return (calendars.map { it.displayName.trim() } + taskLists.map { it.name.trim() })
+      .filter { it.isNotEmpty() }
+      .distinctBy { it.lowercase() }
+      .sortedByDescending { it.length }
+  }
+
+  private fun extractExplicitTarget(
+    text: String,
+    knownNames: List<String>,
+  ): ExtractedTarget? {
+    // 1. Key-value syntax: "calendar: Work" or "list: Groceries"
+    KEY_VALUE_TARGET_REGEX.find(text)?.let { match ->
+      val key = match.groupValues[1].lowercase()
+      val value = match.groupValues[2].trim().trimEnd(',', '.')
+      if (value.isNotEmpty()) {
+        val kind = if (key == "calendar") TargetKindHint.CALENDAR else TargetKindHint.LIST
+        return ExtractedTarget(value, kind, match.range)
+      }
+    }
+
+    // 2. Slash or Hash matching a multi-word known name first (e.g. "/Family Calendar" or "#My Tasks")
+    for (name in knownNames) {
+      val escaped = Regex.escape(name)
+      val knownSymbolRegex = Regex(
+        """(?<=^|\s)([/#])$escaped(?=$|\s|,|\.)""",
+        RegexOption.IGNORE_CASE,
+      )
+      knownSymbolRegex.find(text)?.let { match ->
+        val symbol = match.groupValues[1]
+        val kind = if (symbol == "#") TargetKindHint.LIST else TargetKindHint.ANY
+        // Wait: if the symbol is # or / and a known calendar matches too, keep ANY unless unmatched
+        val hasCalendar = name.isNotEmpty()
+        return ExtractedTarget(
+          rawToken = name,
+          kindHint = if (hasCalendar) TargetKindHint.ANY else kind,
+          matchRange = match.range,
+        )
+      }
+    }
+
+    // 3. Explicit "on/in/to/for <Name> calendar|list"
+    EXPLICIT_SUFFIX_REGEX.find(text)?.let { match ->
+      val rawName = match.groupValues[1].trim()
+      val suffix = match.groupValues[2].lowercase()
+      val fullWithSuffix = "$rawName ${match.groupValues[2]}".trim()
+      val kind = if (suffix == "calendar") TargetKindHint.CALENDAR else TargetKindHint.LIST
+      val matchedExactFull = knownNames.any { it.equals(fullWithSuffix, ignoreCase = true) }
+      val token = if (matchedExactFull) fullWithSuffix else rawName
+      if (token.isNotBlank()) {
+        return ExtractedTarget(token, kind, match.range)
+      }
+    }
+
+    // 4. Generic single-token slash: "/Work", "/Groceries"
+    SLASH_TOKEN_REGEX.find(text)?.let { match ->
+      val token = match.groupValues[1].trim()
+      if (token.isNotEmpty()) {
+        return ExtractedTarget(token, TargetKindHint.ANY, match.range)
+      }
+    }
+
+    // 5. Generic single-token hash: "#Groceries", "#Personal"
+    HASH_TOKEN_REGEX.find(text)?.let { match ->
+      val token = match.groupValues[1].trim()
+      if (token.isNotEmpty()) {
+        return ExtractedTarget(token, TargetKindHint.ANY, match.range)
+      }
+    }
+
+    return null
+  }
+
+  private fun extractPrepositionalKnownTarget(
+    text: String,
+    knownNames: List<String>,
+  ): ExtractedTarget? {
+    for (name in knownNames) {
+      val escaped = Regex.escape(name)
+      val prepRegex = Regex(
+        """(?<=^|\s)(?:in|on|to)\s+$escaped(?=$|\s|,|\.)""",
+        RegexOption.IGNORE_CASE,
+      )
+      prepRegex.find(text)?.let { match ->
+        return ExtractedTarget(name, TargetKindHint.ANY, match.range)
+      }
+    }
+    return null
+  }
+
+  private fun matchCalendar(
+    token: String,
+    calendars: List<CalendarAccountInfo>,
+  ): CalendarAccountInfo? {
+    val clean = token.trim()
+    if (clean.isEmpty()) return null
+    calendars.firstOrNull { it.displayName.equals(clean, ignoreCase = true) }?.let { return it }
+    val prefixMatches = calendars.filter {
+      it.displayName.startsWith(clean, ignoreCase = true) &&
+        (it.displayName.length == clean.length || it.displayName[clean.length] == ' ')
+    }
+    return if (prefixMatches.size == 1) prefixMatches.first() else null
+  }
+
+  private fun matchTaskList(
+    token: String,
+    taskLists: List<TaskListInfo>,
+  ): TaskListInfo? {
+    val clean = token.trim()
+    if (clean.isEmpty()) return null
+    taskLists.firstOrNull { it.name.equals(clean, ignoreCase = true) }?.let { return it }
+    val prefixMatches = taskLists.filter {
+      it.name.startsWith(clean, ignoreCase = true) &&
+        (it.name.length == clean.length || it.name[clean.length] == ' ')
+    }
+    return if (prefixMatches.size == 1) prefixMatches.first() else null
   }
 
   private fun dayOfWeekFromName(name: String): DayOfWeek? = when {
@@ -141,6 +391,20 @@ class NaturalLanguageParser(
       """(?<!\+)\b(?:at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?|(\d{1,2}):(\d{2})\s*(am|pm)?|(\d{1,2})\s*(am|pm))\b(?=\s|$|,)""",
       RegexOption.IGNORE_CASE,
     )
+    private val KEY_VALUE_TARGET_REGEX = Regex(
+      """(?<=^|\s)(calendar|list):\s*([A-Za-z0-9][A-Za-z0-9\s,'\-&]{0,30}?)(?=\s+(?:today|tomorrow|at|on|in|to|next)\b|$|,)""",
+      RegexOption.IGNORE_CASE,
+    )
+    private val EXPLICIT_SUFFIX_REGEX = Regex(
+      """(?<=^|\s)(?:in|on|to|for)\s+([A-Za-z0-9][A-Za-z0-9\s,'\-&]{0,30}?)\s+(calendar|list)\b(?=$|\s|,|\.)""",
+      RegexOption.IGNORE_CASE,
+    )
+    private val SLASH_TOKEN_REGEX = Regex(
+      """(?<=^|\s)/([A-Za-z0-9][A-Za-z0-9_-]{0,30})(?=$|\s|,|\.)""",
+    )
+    private val HASH_TOKEN_REGEX = Regex(
+      """(?<=^|\s)#([A-Za-z][A-Za-z0-9_-]{0,30})(?=$|\s|,|\.)""",
+    )
     private val LOCATION_PHRASE_REGEX = Regex(
       """\b(?:at|in)\s+([A-Za-z0-9][A-Za-z0-9\s,'\-&.#]{1,40})$""",
       RegexOption.IGNORE_CASE,
@@ -151,6 +415,14 @@ class NaturalLanguageParser(
     )
     private val EVENT_HINT_REGEX = Regex(
       """\b(?:meeting|coffee|lunch|dinner|sync|appointment|flight|call with|1:1)\b""",
+      RegexOption.IGNORE_CASE,
+    )
+    private val EVERY_RECURRENCE_REGEX = Regex(
+      """(?<=^|\s)every\s+(day|weekday|week|month|year)\b""",
+      RegexOption.IGNORE_CASE,
+    )
+    private val TRAILING_RECURRENCE_REGEX = Regex(
+      """(?:,\s*|\s+)(daily|weekdays|weekly|monthly|yearly)\s*$""",
       RegexOption.IGNORE_CASE,
     )
   }

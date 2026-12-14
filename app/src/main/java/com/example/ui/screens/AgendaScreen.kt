@@ -45,7 +45,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -89,6 +88,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowWidthSizeClass
@@ -96,6 +96,9 @@ import com.example.domain.model.CalendarEvent
 import com.example.domain.model.NaturalLanguageDraft
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
+import com.example.domain.model.TaskListInfo
+import com.example.domain.model.formatRecurrenceLabel
+import com.example.domain.model.organizeTasksWithSubtasks
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.agenda.AgendaUiState
 import com.example.ui.agenda.AppSection
@@ -137,8 +140,6 @@ fun CadenceRootScreen(
   onSearchQueryChange: (String) -> Unit,
   onRequestCalendarPermission: () -> Unit,
   onRequestContactsPermission: () -> Unit,
-  onDismissContactsPrompt: () -> Unit,
-  onOpenSettings: () -> Unit,
   onOpenEventInGoogleCalendar: (CalendarEvent) -> Unit,
   onEditEventInGoogleCalendar: (CalendarEvent) -> Unit,
   onCreateEventInGoogleCalendar: (NaturalLanguageDraft?) -> Unit,
@@ -163,6 +164,12 @@ fun CadenceRootScreen(
   onSetUse24HourFormat: (Boolean) -> Unit,
   onSetShowWeekNumbers: (Boolean) -> Unit,
   onDeleteCompletedTask: (TaskItem) -> Unit = {},
+  onAddSubtask: (TaskItem, String) -> Unit = { _, _ -> },
+  onSaveNewTaskWithSubtasks: ((String, String, LocalDate?, LocalTime?, String, List<String>) -> Unit)? = null,
+  onSelectQuickAddCalendar: (Long) -> Unit = {},
+  onSelectQuickAddTaskList: (TaskListInfo) -> Unit = {},
+  onSaveTaskWithDetails: ((Long, String, String, LocalDate?, LocalTime?, String, String?) -> Unit)? = null,
+  onSaveNewTaskWithDetails: ((String, String, LocalDate?, LocalTime?, String, List<String>, String?) -> Unit)? = null,
   adaptiveInfo: androidx.compose.material3.adaptive.WindowAdaptiveInfo = currentWindowAdaptiveInfo(),
 ) {
   val widthSizeClass = adaptiveInfo.windowSizeClass.windowWidthSizeClass
@@ -199,10 +206,6 @@ fun CadenceRootScreen(
               onNextMonth = onNextMonth,
               onToggleMonthExpanded = onToggleMonthExpanded,
               onSearchQueryChange = onSearchQueryChange,
-              onRequestCalendarPermission = onRequestCalendarPermission,
-              onRequestContactsPermission = onRequestContactsPermission,
-              onDismissContactsPrompt = onDismissContactsPrompt,
-              onOpenSettings = onOpenSettings,
               onEventClick = { event ->
                 if (isExpanded) {
                   onInspectItem(InspectableItem.Event(event))
@@ -225,9 +228,6 @@ fun CadenceRootScreen(
               onToggleTaskCompleted = onToggleTaskCompleted,
               onOpenTaskEditor = onOpenTaskEditor,
               onOpenGoogleTasks = onOpenGoogleTasks,
-              onConnectGoogleTasks = onConnectGoogleTasks,
-              onRefreshGoogleTasks = onRefreshGoogleTasks,
-              onDismissGoogleTasksError = onDismissGoogleTasksError,
               onExecuteSmartAction = onExecuteSmartAction,
               onDismissInspector = { onInspectItem(null) },
             )
@@ -238,20 +238,19 @@ fun CadenceRootScreen(
               onToggleTaskCompleted = onToggleTaskCompleted,
               onOpenTaskEditor = onOpenTaskEditor,
               onOpenGoogleTasks = onOpenGoogleTasks,
-              onConnectGoogleTasks = onConnectGoogleTasks,
               onRefreshGoogleTasks = onRefreshGoogleTasks,
-              onDismissGoogleTasksError = onDismissGoogleTasksError,
               onExecuteSmartAction = onExecuteSmartAction,
               onDeleteCompletedTask = onDeleteCompletedTask,
             )
           }
-          AppSection.CALENDARS -> {
-            CalendarsAndSettingsScreen(
+          AppSection.SETTINGS -> {
+            SettingsScreen(
               uiState = uiState,
               onRequestCalendarPermission = onRequestCalendarPermission,
               onRequestContactsPermission = onRequestContactsPermission,
               onConnectGoogleTasks = onConnectGoogleTasks,
               onRefreshGoogleTasks = onRefreshGoogleTasks,
+              onDismissGoogleTasksError = onDismissGoogleTasksError,
               onToggleCalendarVisibility = onToggleCalendarVisibility,
               onSetShowCompletedTasks = onSetShowCompletedTasks,
               onSetUse24HourFormat = onSetUse24HourFormat,
@@ -338,10 +337,24 @@ fun CadenceRootScreen(
         onCloseQuickAdd()
         onOpenGoogleTasks(null)
       },
+      calendars = uiState.calendars,
+      taskLists = uiState.taskLists,
+      selectedCalendarId = uiState.quickAddSelectedCalendarId,
+      selectedTaskList = uiState.quickAddSelectedTaskList,
+      onSelectCalendar = onSelectQuickAddCalendar,
+      onSelectTaskList = onSelectQuickAddTaskList,
     )
   }
 
   uiState.editingTask?.let { editing ->
+    val editorSubtasks = remember(uiState.tasks, editing) {
+      uiState.tasks.filter { it.isChildOf(editing) }
+        .sortedWith(
+          compareBy<TaskItem> { it.isCompleted }
+            .thenBy { it.remotePosition ?: "" }
+            .thenBy { it.createdAtMillis }
+        )
+    }
     TaskEditorBottomSheet(
       task = editing,
       smartActionExtractor = smartActionExtractor,
@@ -355,6 +368,20 @@ fun CadenceRootScreen(
         onOpenGoogleTasks(editing)
       },
       onExecuteSmartAction = onExecuteSmartAction,
+      subtasks = editorSubtasks,
+      onAddSubtask = onAddSubtask,
+      onToggleSubtaskCompleted = onToggleTaskCompleted,
+      onDeleteSubtask = { sub -> onDeleteTask(sub.id) },
+      onSaveNewWithSubtasks = if (onSaveNewTaskWithSubtasks != null) {
+        { title, notes, dueDate, listName, pendingSubtasks ->
+          onSaveNewTaskWithSubtasks(title, notes, dueDate, editing.dueTime, listName, pendingSubtasks)
+        }
+      } else {
+        null
+      },
+      use24HourFormat = uiState.preferences.use24HourFormat,
+      onSaveWithDetails = onSaveTaskWithDetails,
+      onSaveNewWithDetails = onSaveNewTaskWithDetails,
     )
   }
 }
@@ -402,15 +429,15 @@ private fun FloatingNavigationCapsule(
         modifier = Modifier.weight(1f),
       )
       FloatingNavigationButton(
-        section = AppSection.CALENDARS,
-        label = "Calendars & Preferences",
-        icon = if (currentSection == AppSection.CALENDARS) {
+        section = AppSection.SETTINGS,
+        label = "Settings",
+        icon = if (currentSection == AppSection.SETTINGS) {
           Icons.Filled.Settings
         } else {
           Icons.Outlined.Settings
         },
-        selected = currentSection == AppSection.CALENDARS,
-        onClick = { onSelectSection(AppSection.CALENDARS) },
+        selected = currentSection == AppSection.SETTINGS,
+        onClick = { onSelectSection(AppSection.SETTINGS) },
         modifier = Modifier.weight(1f),
       )
     }
@@ -472,10 +499,6 @@ private fun AgendaAdaptiveScreen(
   onNextMonth: () -> Unit,
   onToggleMonthExpanded: () -> Unit,
   onSearchQueryChange: (String) -> Unit,
-  onRequestCalendarPermission: () -> Unit,
-  onRequestContactsPermission: () -> Unit,
-  onDismissContactsPrompt: () -> Unit,
-  onOpenSettings: () -> Unit,
   onEventClick: (CalendarEvent) -> Unit,
   onOpenEventInGoogleCalendar: (CalendarEvent) -> Unit,
   onEditEventInGoogleCalendar: (CalendarEvent) -> Unit,
@@ -484,9 +507,6 @@ private fun AgendaAdaptiveScreen(
   onToggleTaskCompleted: (TaskItem) -> Unit,
   onOpenTaskEditor: (TaskItem?) -> Unit,
   onOpenGoogleTasks: (TaskItem?) -> Unit,
-  onConnectGoogleTasks: () -> Unit,
-  onRefreshGoogleTasks: () -> Unit,
-  onDismissGoogleTasksError: () -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
   onDismissInspector: () -> Unit,
 ) {
@@ -551,13 +571,6 @@ private fun AgendaAdaptiveScreen(
           onTaskClick = onTaskClick,
           onToggleTaskCompleted = onToggleTaskCompleted,
           onExecuteSmartAction = onExecuteSmartAction,
-          onRequestCalendarPermission = onRequestCalendarPermission,
-          onRequestContactsPermission = onRequestContactsPermission,
-          onDismissContactsPrompt = onDismissContactsPrompt,
-          onConnectGoogleTasks = onConnectGoogleTasks,
-          onRefreshGoogleTasks = onRefreshGoogleTasks,
-          onDismissGoogleTasksError = onDismissGoogleTasksError,
-          onOpenSettings = onOpenSettings,
           onCreateEventInGoogleCalendar = onCreateEventInGoogleCalendar,
           onOpenTaskEditor = { onOpenTaskEditor(null) },
           modifier = Modifier.weight(1f),
@@ -671,13 +684,6 @@ private fun AgendaAdaptiveScreen(
           onTaskClick = onTaskClick,
           onToggleTaskCompleted = onToggleTaskCompleted,
           onExecuteSmartAction = onExecuteSmartAction,
-          onRequestCalendarPermission = onRequestCalendarPermission,
-          onRequestContactsPermission = onRequestContactsPermission,
-          onDismissContactsPrompt = onDismissContactsPrompt,
-          onConnectGoogleTasks = onConnectGoogleTasks,
-          onRefreshGoogleTasks = onRefreshGoogleTasks,
-          onDismissGoogleTasksError = onDismissGoogleTasksError,
-          onOpenSettings = onOpenSettings,
           onCreateEventInGoogleCalendar = onCreateEventInGoogleCalendar,
           onOpenTaskEditor = { onOpenTaskEditor(null) },
           modifier = Modifier
@@ -688,14 +694,20 @@ private fun AgendaAdaptiveScreen(
 
       // Supporting Inspector Pane on Expanded Desktop/Tablet when an item is selected
       if (isExpanded && uiState.inspectedItem != null) {
+        val inspectedSubtasks = when (val item = uiState.inspectedItem) {
+          is InspectableItem.Task -> uiState.tasks.filter { it.isChildOf(item.task) }
+          else -> emptyList()
+        }
         InspectorSupportingPane(
           item = uiState.inspectedItem,
+          subtasks = inspectedSubtasks,
           use24HourFormat = uiState.preferences.use24HourFormat,
           onDismiss = onDismissInspector,
           onOpenEventInGoogleCalendar = onOpenEventInGoogleCalendar,
           onEditEventInGoogleCalendar = onEditEventInGoogleCalendar,
           onOpenTaskEditor = onOpenTaskEditor,
           onOpenGoogleTasks = onOpenGoogleTasks,
+          onToggleTaskCompleted = onToggleTaskCompleted,
           onExecuteSmartAction = onExecuteSmartAction,
           modifier = Modifier
             .width(320.dp)
@@ -774,13 +786,6 @@ private fun AgendaAdaptiveScreen(
         onTaskClick = onTaskClick,
         onToggleTaskCompleted = onToggleTaskCompleted,
         onExecuteSmartAction = onExecuteSmartAction,
-        onRequestCalendarPermission = onRequestCalendarPermission,
-        onRequestContactsPermission = onRequestContactsPermission,
-        onDismissContactsPrompt = onDismissContactsPrompt,
-        onConnectGoogleTasks = onConnectGoogleTasks,
-        onRefreshGoogleTasks = onRefreshGoogleTasks,
-        onDismissGoogleTasksError = onDismissGoogleTasksError,
-        onOpenSettings = onOpenSettings,
         onCreateEventInGoogleCalendar = onCreateEventInGoogleCalendar,
         onOpenTaskEditor = { onOpenTaskEditor(null) },
         modifier = Modifier
@@ -934,13 +939,6 @@ private fun AgendaStreamList(
   onTaskClick: (TaskItem) -> Unit,
   onToggleTaskCompleted: (TaskItem) -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
-  onRequestCalendarPermission: () -> Unit,
-  onRequestContactsPermission: () -> Unit,
-  onDismissContactsPrompt: () -> Unit,
-  onConnectGoogleTasks: () -> Unit,
-  onRefreshGoogleTasks: () -> Unit,
-  onDismissGoogleTasksError: () -> Unit,
-  onOpenSettings: () -> Unit,
   onCreateEventInGoogleCalendar: () -> Unit,
   onOpenTaskEditor: () -> Unit,
   modifier: Modifier = Modifier,
@@ -952,14 +950,17 @@ private fun AgendaStreamList(
     List(14) { offset -> uiState.selectedDate.plusDays(offset.toLong()) }
   }
 
-  val unscheduledTasks = uiState.tasks.filter { it.dueDate == null }
-  val overdueTasks = uiState.tasks.filter {
+  val organizedTasks = remember(uiState.tasks) {
+    organizeTasksWithSubtasks(uiState.tasks)
+  }
+  val unscheduledTasks = organizedTasks.filter { it.dueDate == null }
+  val overdueTasks = organizedTasks.filter {
     !it.isCompleted && it.dueDate != null && it.dueDate.isBefore(uiState.today)
   }
 
   val dayBlocks = upcomingDates.mapNotNull { date ->
     val events = uiState.eventsByDate[date].orEmpty()
-    val dueOnDate = uiState.tasks.filter { it.dueDate == date }
+    val dueOnDate = organizedTasks.filter { it.dueDate == date }
     val tasks = if (date == uiState.today) overdueTasks + dueOnDate else dueOnDate
     if (date == uiState.selectedDate || events.isNotEmpty() || tasks.isNotEmpty()) {
       Triple(date, events, tasks)
@@ -970,17 +971,10 @@ private fun AgendaStreamList(
 
   val hasAnyEntries = dayBlocks.any { (_, events, tasks) -> events.isNotEmpty() || tasks.isNotEmpty() } ||
     unscheduledTasks.isNotEmpty()
-  val hasContactActionNeedingPermission = !uiState.hasContactsPermission &&
-    !uiState.preferences.hasDismissedContactsPrompt &&
-    uiState.tasks.any { task -> task.smartActions.any { it is SmartAction.OpenContact } }
 
   val selectedDayIndex = dayBlocks.indexOfFirst { (date, _, _) -> date == uiState.selectedDate }
     .coerceAtLeast(0)
-  val leadingItemCount =
-    (if (!uiState.hasCalendarPermission) 1 else 0) +
-      (if (!uiState.isGoogleTasksConnected || uiState.googleTasksError != null) 1 else 0) +
-      (if (hasContactActionNeedingPermission) 1 else 0) +
-      (if (!hasAnyEntries && uiState.hasCalendarPermission) 1 else 0)
+  val leadingItemCount = if (!hasAnyEntries) 1 else 0
   val selectedDayItemIndex = leadingItemCount + selectedDayIndex
 
   LaunchedEffect(uiState.selectedDate, scrollRequestId, selectedDayItemIndex) {
@@ -999,38 +993,7 @@ private fun AgendaStreamList(
     contentPadding = PaddingValues(top = 20.dp, bottom = 96.dp),
     verticalArrangement = Arrangement.spacedBy(20.dp),
   ) {
-    if (!uiState.hasCalendarPermission) {
-      item(key = "calendar_permission_card") {
-        CalendarPermissionCard(
-          onGrant = onRequestCalendarPermission,
-          onOpenSettings = onOpenSettings,
-        )
-      }
-    }
-
-    if (!uiState.isGoogleTasksConnected || uiState.googleTasksError != null) {
-      item(key = "google_tasks_sync_card") {
-        GoogleTasksSyncBannerCard(
-          isConnected = uiState.isGoogleTasksConnected,
-          isSyncing = uiState.isSyncingGoogleTasks,
-          errorMessage = uiState.googleTasksError,
-          onConnect = onConnectGoogleTasks,
-          onRefresh = onRefreshGoogleTasks,
-          onDismissError = onDismissGoogleTasksError,
-        )
-      }
-    }
-
-    if (hasContactActionNeedingPermission) {
-      item(key = "contacts_permission_card") {
-        ContactsResolutionHintCard(
-          onGrantContacts = onRequestContactsPermission,
-          onDismiss = onDismissContactsPrompt,
-        )
-      }
-    }
-
-    if (!hasAnyEntries && uiState.hasCalendarPermission) {
+    if (!hasAnyEntries) {
       item(key = "empty_schedule") {
         EmptyAgendaState(
           selectedDate = uiState.selectedDate,
@@ -1079,7 +1042,20 @@ private fun AgendaStreamList(
               onToggleComplete = { onToggleTaskCompleted(task) },
               onClick = { onTaskClick(task) },
               onSmartAction = onExecuteSmartAction,
+              isSubtask = false,
             )
+            task.subtasks.forEach { subtask ->
+              TaskAgendaRow(
+                task = subtask,
+                today = uiState.today,
+                use24HourFormat = uiState.preferences.use24HourFormat,
+                isSelected = (uiState.inspectedItem as? InspectableItem.Task)?.task?.id == subtask.id,
+                onToggleComplete = { onToggleTaskCompleted(subtask) },
+                onClick = { onTaskClick(subtask) },
+                onSmartAction = onExecuteSmartAction,
+                isSubtask = true,
+              )
+            }
             if (idx < unscheduledTasks.lastIndex) {
               HorizontalDivider(
                 thickness = 0.5.dp,
@@ -1130,7 +1106,7 @@ private fun DayAgendaSection(
         ),
         color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
       )
-      val count = events.size + tasks.size
+      val count = events.size + tasks.sumOf { 1 + it.subtasks.size }
       if (count > 0) {
         Text(
           text = "$count",
@@ -1173,7 +1149,20 @@ private fun DayAgendaSection(
           onToggleComplete = { onToggleTaskCompleted(task) },
           onClick = { onTaskClick(task) },
           onSmartAction = onExecuteSmartAction,
+          isSubtask = false,
         )
+        task.subtasks.forEach { subtask ->
+          TaskAgendaRow(
+            task = subtask,
+            today = today,
+            use24HourFormat = use24HourFormat,
+            isSelected = (inspectedItem as? InspectableItem.Task)?.task?.id == subtask.id,
+            onToggleComplete = { onToggleTaskCompleted(subtask) },
+            onClick = { onTaskClick(subtask) },
+            onSmartAction = onExecuteSmartAction,
+            isSubtask = true,
+          )
+        }
         if (idx < tasks.lastIndex) {
           HorizontalDivider(
             thickness = 0.5.dp,
@@ -1181,98 +1170,6 @@ private fun DayAgendaSection(
             modifier = Modifier.padding(horizontal = 12.dp),
           )
         }
-      }
-    }
-  }
-}
-
-@Composable
-private fun CalendarPermissionCard(
-  onGrant: () -> Unit,
-  onOpenSettings: () -> Unit,
-) {
-  Surface(
-    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-    shape = RoundedCornerShape(20.dp),
-    modifier = Modifier
-      .fillMaxWidth()
-      .testTag("calendar_permission_card"),
-  ) {
-    Column(
-      modifier = Modifier.padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        Icon(
-          imageVector = Icons.Outlined.CalendarMonth,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
-        )
-        Text(
-          text = "Connect your device calendars",
-          style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-      }
-      Text(
-        text = "Cadence requests read-only Calendar access to display your schedule, and opens Google Calendar's own view when you create or edit events.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(
-          onClick = onGrant,
-          modifier = Modifier.testTag("grant_calendar_permission_button"),
-        ) {
-          Text("Allow Calendar")
-        }
-        TextButton(onClick = onOpenSettings) {
-          Text("Settings")
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun ContactsResolutionHintCard(
-  onGrantContacts: () -> Unit,
-  onDismiss: () -> Unit,
-) {
-  Surface(
-    color = MaterialTheme.colorScheme.surfaceContainer,
-    shape = RoundedCornerShape(18.dp),
-    modifier = Modifier.fillMaxWidth(),
-  ) {
-    Row(
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      Icon(
-        imageVector = Icons.Outlined.Contacts,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-      )
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = "Resolve task contact names",
-          style = MaterialTheme.typography.titleSmall,
-        )
-        Text(
-          text = "Allow Contacts access to link names directly to phone numbers and emails.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      TextButton(onClick = onGrantContacts) {
-        Text("Allow")
-      }
-      IconButton(onClick = onDismiss) {
-        Icon(Icons.Outlined.Close, contentDescription = "Dismiss")
       }
     }
   }
@@ -1303,11 +1200,13 @@ private fun EmptyAgendaState(
       text = "Clear horizon from ${formatSelectedDayTitle(selectedDate, today)}",
       style = MaterialTheme.typography.titleMedium,
       color = MaterialTheme.colorScheme.onSurface,
+      textAlign = TextAlign.Center,
     )
     Text(
       text = "Add an event in Google Calendar or capture a task with emails, phone numbers, or contact names.",
       style = MaterialTheme.typography.bodyMedium,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
+      textAlign = TextAlign.Center,
     )
     Spacer(modifier = Modifier.height(4.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1324,12 +1223,14 @@ private fun EmptyAgendaState(
 @Composable
 private fun InspectorSupportingPane(
   item: InspectableItem,
+  subtasks: List<TaskItem>,
   use24HourFormat: Boolean,
   onDismiss: () -> Unit,
   onOpenEventInGoogleCalendar: (CalendarEvent) -> Unit,
   onEditEventInGoogleCalendar: (CalendarEvent) -> Unit,
   onOpenTaskEditor: (TaskItem) -> Unit,
   onOpenGoogleTasks: (TaskItem?) -> Unit,
+  onToggleTaskCompleted: (TaskItem) -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -1441,12 +1342,43 @@ private fun InspectorSupportingPane(
             text = task.title,
             style = MaterialTheme.typography.headlineSmall,
           )
+          val scheduleParts = buildList {
+            task.dueDate?.let { add(it.format(DAY_SECTION_FORMATTER)) }
+            task.dueTime?.let { add(formatLocalTime(it, use24HourFormat)) }
+            formatRecurrenceLabel(task.recurrenceRule)?.let { add("Repeats $it") }
+          }
+          if (scheduleParts.isNotEmpty()) {
+            Text(
+              text = scheduleParts.joinToString(" • "),
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
           if (task.notes.isNotBlank()) {
             Text(
               text = task.notes,
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+          }
+          if (subtasks.isNotEmpty()) {
+            Text(
+              text = "Subtasks",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            subtasks.forEach { sub ->
+              TaskAgendaRow(
+                task = sub,
+                today = LocalDate.now(),
+                use24HourFormat = use24HourFormat,
+                isSelected = false,
+                onToggleComplete = { onToggleTaskCompleted(sub) },
+                onClick = { onToggleTaskCompleted(sub) },
+                onSmartAction = onExecuteSmartAction,
+                isSubtask = true,
+              )
+            }
           }
           if (task.smartActions.isNotEmpty()) {
             Text(

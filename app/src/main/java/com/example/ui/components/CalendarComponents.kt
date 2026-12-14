@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,7 +61,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
@@ -200,12 +205,9 @@ fun FantasticalWeekStrip(
   onSelectDate: (LocalDate) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val anchorDate = remember(today) { today.minusDays(WEEK_STRIP_PAST_DAYS) }
-  val initialWeekStart = remember(today) {
-    selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
-  }
-  val initialIndex = remember(anchorDate, initialWeekStart) {
-    ChronoUnit.DAYS.between(anchorDate, initialWeekStart)
+  val anchorDate = remember { today.minusDays(WEEK_STRIP_PAST_DAYS) }
+  val initialIndex = remember(anchorDate) {
+    ChronoUnit.DAYS.between(anchorDate, selectedDate)
       .toInt()
       .coerceIn(0, WEEK_STRIP_TOTAL_DAYS - 7)
   }
@@ -260,10 +262,7 @@ fun FantasticalWeekStrip(
         item.index == targetIndex && item.offset >= -2 && (item.offset + item.size) <= viewportEnd + 4
       }
       if (!isTargetVisible && viewportEnd > 0) {
-        val targetWeekStart = selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
-        val scrollIndex = ChronoUnit.DAYS.between(anchorDate, targetWeekStart)
-          .toInt()
-          .coerceIn(0, WEEK_STRIP_TOTAL_DAYS - 7)
+        val scrollIndex = targetIndex.coerceIn(0, WEEK_STRIP_TOTAL_DAYS - 7)
         listState.animateScrollToItem(scrollIndex)
       }
     }
@@ -299,7 +298,14 @@ fun FantasticalWeekStrip(
             val date = anchorDate.plusDays(index.toLong())
             val isToday = date == today
             val dayEvents = eventsByDate[date].orEmpty()
-            val dayTaskCount = openTasksByDate[date].orEmpty().size + if (isToday) overdueCount else 0
+            val dueOnDateCount = openTasksByDate[date].orEmpty().size
+            val dayOverdueCount = when {
+              isToday -> overdueCount
+              date.isBefore(today) -> dueOnDateCount
+              else -> 0
+            }
+            val dayRegularTaskCount = if (date.isBefore(today)) 0 else dueOnDateCount
+            val dayTaskCount = dayOverdueCount + dayRegularTaskCount
             val dayShort = date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault())
 
             val containerColor by animateColorAsState(
@@ -322,7 +328,8 @@ fun FantasticalWeekStrip(
                 .semantics {
                   val eventLabel = "${dayEvents.size} ${if (dayEvents.size == 1) "event" else "events"}"
                   val taskLabel = "$dayTaskCount ${if (dayTaskCount == 1) "task" else "tasks"}"
-                  contentDescription = "${date.format(DAY_LABEL_FORMATTER)}, $eventLabel, $taskLabel"
+                  val overdueLabel = if (dayOverdueCount > 0) ", $dayOverdueCount overdue" else ""
+                  contentDescription = "${date.format(DAY_LABEL_FORMATTER)}, $eventLabel, $taskLabel$overdueLabel"
                 }
                 .testTag("week_day_${date}"),
               horizontalAlignment = Alignment.CenterHorizontally,
@@ -354,8 +361,10 @@ fun FantasticalWeekStrip(
               }
               Spacer(modifier = Modifier.height(4.dp))
               DayIndicatorDots(
+                date = date,
                 events = dayEvents,
-                taskCount = dayTaskCount,
+                regularTaskCount = dayRegularTaskCount,
+                overdueTaskCount = dayOverdueCount,
                 isSelectedDay = isToday,
                 maxVisibleDots = 4,
                 showOverflowCount = true,
@@ -389,8 +398,11 @@ fun FantasticalMonthGrid(
   val totalCells = 42
   val cells = List(totalCells) { offset -> gridStart.plusDays(offset.toLong()) }
   val weeks = cells.chunked(7)
-  val openTasks = tasks.filter { !it.isCompleted }
-  val overdueCount = openTasks.count { it.dueDate != null && it.dueDate.isBefore(today) }
+  val openTasks = remember(tasks) { tasks.filter { !it.isCompleted } }
+  val openTasksByDate = remember(openTasks) { openTasks.groupBy { it.dueDate } }
+  val overdueCount = remember(openTasks, today) {
+    openTasks.count { it.dueDate != null && it.dueDate.isBefore(today) }
+  }
   val weekFields = WeekFields.of(Locale.getDefault())
   val monthSwipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
 
@@ -540,7 +552,14 @@ fun FantasticalMonthGrid(
             val isSelected = date == selectedDate
             val isToday = date == today
             val dayEvents = eventsByDate[date].orEmpty()
-            val dayTaskCount = openTasks.count { it.dueDate == date } + if (isToday) overdueCount else 0
+            val dueOnDateCount = openTasksByDate[date].orEmpty().size
+            val dayOverdueCount = when {
+              isToday -> overdueCount
+              date.isBefore(today) -> dueOnDateCount
+              else -> 0
+            }
+            val dayRegularTaskCount = if (date.isBefore(today)) 0 else dueOnDateCount
+            val dayTaskCount = dayOverdueCount + dayRegularTaskCount
 
             val bgColor by animateColorAsState(
               targetValue = when {
@@ -568,7 +587,8 @@ fun FantasticalMonthGrid(
                 .semantics {
                   val eventLabel = "${dayEvents.size} ${if (dayEvents.size == 1) "event" else "events"}"
                   val taskLabel = "$dayTaskCount ${if (dayTaskCount == 1) "task" else "tasks"}"
-                  contentDescription = "${date.format(DAY_LABEL_FORMATTER)}, $eventLabel, $taskLabel"
+                  val overdueLabel = if (dayOverdueCount > 0) ", $dayOverdueCount overdue" else ""
+                  contentDescription = "${date.format(DAY_LABEL_FORMATTER)}, $eventLabel, $taskLabel$overdueLabel"
                 }
                 .testTag("month_day_${date}"),
               horizontalAlignment = Alignment.CenterHorizontally,
@@ -590,11 +610,14 @@ fun FantasticalMonthGrid(
               }
               Spacer(modifier = Modifier.height(2.dp))
               DayIndicatorDots(
+                date = date,
                 events = dayEvents,
-                taskCount = dayTaskCount,
+                regularTaskCount = dayRegularTaskCount,
+                overdueTaskCount = dayOverdueCount,
                 isSelectedDay = isSelected,
                 maxVisibleDots = 3,
                 showOverflowCount = false,
+                modifier = Modifier.testTag("month_day_indicators_${date}"),
               )
             }
           }
@@ -604,10 +627,17 @@ fun FantasticalMonthGrid(
   }
 }
 
+private sealed interface DayIndicator {
+  data class EventDot(val color: Color) : DayIndicator
+  data class TaskCheck(val isOverdue: Boolean) : DayIndicator
+}
+
 @Composable
 private fun DayIndicatorDots(
+  date: LocalDate,
   events: List<CalendarEvent>,
-  taskCount: Int,
+  regularTaskCount: Int,
+  overdueTaskCount: Int,
   isSelectedDay: Boolean,
   maxVisibleDots: Int,
   showOverflowCount: Boolean,
@@ -618,13 +648,15 @@ private fun DayIndicatorDots(
   val eventColors = events.map { event ->
     eventAccentColor(event.colorInt, darkTheme, fallbackColor)
   }
-  val taskColor = MaterialTheme.colorScheme.tertiary
-  val totalCount = eventColors.size + taskCount
+  val neutralTaskColor = MaterialTheme.colorScheme.onSurfaceVariant
+  val overdueTaskColor = MaterialTheme.colorScheme.error
+  val totalCount = eventColors.size + overdueTaskCount + regularTaskCount
 
-  // Represent each event as a circle dot and each task as a rounded-square dot
-  val allIndicators: List<Pair<Color, Boolean>> = buildList {
-    eventColors.forEach { add(it to false) }
-    repeat(taskCount) { add(taskColor to true) }
+  // Represent each event as a circle dot and each task as a rounded-cap check mark
+  val allIndicators: List<DayIndicator> = buildList {
+    eventColors.forEach { add(DayIndicator.EventDot(it)) }
+    repeat(overdueTaskCount) { add(DayIndicator.TaskCheck(isOverdue = true)) }
+    repeat(regularTaskCount) { add(DayIndicator.TaskCheck(isOverdue = false)) }
   }
 
   val overflow = (totalCount - maxVisibleDots).coerceAtLeast(0)
@@ -636,13 +668,27 @@ private fun DayIndicatorDots(
     horizontalArrangement = Arrangement.spacedBy(2.5.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    visibleIndicators.forEach { (dotColor, isTask) ->
-      Box(
-        modifier = Modifier
-          .size(4.dp)
-          .clip(if (isTask) RoundedCornerShape(1.dp) else CircleShape)
-          .background(if (isSelectedDay) dotColor.copy(alpha = 0.92f) else dotColor),
-      )
+    var taskRenderIndex = 0
+    visibleIndicators.forEach { indicator ->
+      when (indicator) {
+        is DayIndicator.EventDot -> {
+          Box(
+            modifier = Modifier
+              .size(4.dp)
+              .clip(CircleShape)
+              .background(if (isSelectedDay) indicator.color.copy(alpha = 0.92f) else indicator.color),
+          )
+        }
+        is DayIndicator.TaskCheck -> {
+          val checkColor = if (indicator.isOverdue) overdueTaskColor else neutralTaskColor
+          val statusTag = if (indicator.isOverdue) "overdue" else "neutral"
+          val checkIndex = taskRenderIndex++
+          TaskCheckmarkIndicator(
+            color = if (isSelectedDay) checkColor.copy(alpha = 0.92f) else checkColor,
+            modifier = Modifier.testTag("task_checkmark_${statusTag}_${date}_$checkIndex"),
+          )
+        }
+      }
     }
     if (overflow > 0 && showOverflowCount) {
       val remaining = totalCount - visibleIndicators.size
@@ -655,5 +701,29 @@ private fun DayIndicatorDots(
         color = if (isSelectedDay) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
+  }
+}
+
+@Composable
+private fun TaskCheckmarkIndicator(
+  color: Color,
+  modifier: Modifier = Modifier,
+) {
+  Canvas(modifier = modifier.size(6.dp)) {
+    val strokeWidth = 1.35.dp.toPx()
+    val path = Path().apply {
+      moveTo(size.width * 0.14f, size.height * 0.54f)
+      lineTo(size.width * 0.40f, size.height * 0.80f)
+      lineTo(size.width * 0.86f, size.height * 0.22f)
+    }
+    drawPath(
+      path = path,
+      color = color,
+      style = Stroke(
+        width = strokeWidth,
+        cap = StrokeCap.Round,
+        join = StrokeJoin.Round,
+      ),
+    )
   }
 }

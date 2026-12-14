@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [TaskEntity::class, CalendarEventEntity::class], version = 2, exportSchema = false)
+@Database(entities = [TaskEntity::class, CalendarEventEntity::class], version = 4, exportSchema = false)
 abstract class CadenceDatabase : RoomDatabase() {
   abstract fun taskDao(): TaskDao
   abstract fun calendarEventDao(): CalendarEventDao
@@ -21,7 +21,7 @@ abstract class CadenceDatabase : RoomDatabase() {
           context.applicationContext,
           CadenceDatabase::class.java,
           "cadence.db",
-        ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
       }
     }
 
@@ -43,6 +43,19 @@ abstract class CadenceDatabase : RoomDatabase() {
             PRIMARY KEY(`id`, `startMillis`)
           )""".trimIndent()
         )
+      }
+    }
+
+    private val MIGRATION_2_3 = object : Migration(2, 3) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `tasks` ADD COLUMN `parentTaskId` INTEGER DEFAULT NULL")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_tasks_parentTaskId` ON `tasks` (`parentTaskId`)")
+      }
+    }
+
+    private val MIGRATION_3_4 = object : Migration(3, 4) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `tasks` ADD COLUMN `recurrenceRule` TEXT DEFAULT NULL")
       }
     }
   }

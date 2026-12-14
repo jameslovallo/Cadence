@@ -1,10 +1,13 @@
 package com.example.data.tasks
 
 import com.example.domain.model.TaskItem
+import com.example.domain.model.TaskListInfo
 import com.example.domain.parser.SmartActionExtractor
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,8 +18,21 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
+data class GoogleTasksSyncResult(
+  val tasks: List<TaskItem>,
+  val lists: List<TaskListInfo>,
+)
+
 interface GoogleTasksRepository {
   suspend fun fetchTasks(accessToken: String): Result<List<TaskItem>>
+  suspend fun fetchTasksAndLists(accessToken: String): Result<GoogleTasksSyncResult> =
+    fetchTasks(accessToken).map { tasks ->
+      val lists = tasks
+        .filter { !it.remoteListId.isNullOrBlank() || it.listName.isNotBlank() }
+        .distinctBy { it.remoteListId ?: it.listName }
+        .map { TaskListInfo(id = it.remoteListId, name = it.listName.ifBlank { "Google Tasks" }, isGoogleList = true) }
+      GoogleTasksSyncResult(tasks = tasks, lists = lists)
+    }
   suspend fun setTaskCompleted(
     accessToken: String,
     listId: String,
@@ -33,6 +49,9 @@ interface GoogleTasksRepository {
     title: String,
     notes: String,
     dueDate: LocalDate?,
+    listId: String = "@default",
+    parentTaskId: String? = null,
+    listName: String? = null,
   ): Result<TaskItem>
 }
 
@@ -44,9 +63,13 @@ class RestGoogleTasksRepository(
 ) : GoogleTasksRepository {
 
   override suspend fun fetchTasks(accessToken: String): Result<List<TaskItem>> =
+    fetchTasksAndLists(accessToken).map { it.tasks }
+
+  override suspend fun fetchTasksAndLists(accessToken: String): Result<GoogleTasksSyncResult> =
     withContext(Dispatchers.IO) {
       runCatching {
         val allTasks = mutableListOf<TaskItem>()
+        val allLists = mutableListOf<TaskListInfo>()
         var listPageToken: String? = null
 
         do {
@@ -60,6 +83,7 @@ class RestGoogleTasksRepository(
               val listObj = listsArray.optJSONObject(i) ?: continue
               val listId = listObj.optString("id").takeIf { it.isNotBlank() } ?: continue
               val listTitle = listObj.optString("title", "Google Tasks").ifBlank { "Google Tasks" }
+              allLists.add(TaskListInfo(id = listId, name = listTitle, isGoogleList = true))
               var taskPageToken: String? = null
 
               do {
@@ -82,10 +106,14 @@ class RestGoogleTasksRepository(
                     val isCompleted = status == "completed"
                     val dueRaw = taskObj.optString("due", "")
                     val dueDate = parseGoogleTasksDueDate(dueRaw)
+                    val dueTime = parseGoogleTasksDueTime(dueRaw)
                     val updatedRaw = taskObj.optString("updated", "")
                     val updatedMillis = runCatching { Instant.parse(updatedRaw).toEpochMilli() }
                       .getOrDefault(System.currentTimeMillis())
                     val webLink = taskObj.optString("webViewLink", "").ifBlank { null }
+                    val parentTaskId = taskObj.optString("parent", "").ifBlank { null }
+                    val position = taskObj.optString("position", "").ifBlank { null }
+                    val recurrenceRule = parseGoogleTasksRecurrence(taskObj)
 
                     allTasks.add(
                       TaskItem(
@@ -93,7 +121,7 @@ class RestGoogleTasksRepository(
                         title = title,
                         notes = notes,
                         dueDate = dueDate,
-                        dueTime = null,
+                        dueTime = dueTime,
                         isCompleted = isCompleted,
                         listName = listTitle,
                         createdAtMillis = updatedMillis,
@@ -101,6 +129,9 @@ class RestGoogleTasksRepository(
                         remoteTaskId = taskId,
                         remoteListId = listId,
                         remoteWebLink = webLink,
+                        remoteParentTaskId = parentTaskId,
+                        remotePosition = position,
+                        recurrenceRule = recurrenceRule,
                       )
                     )
                   }
@@ -112,10 +143,14 @@ class RestGoogleTasksRepository(
           listPageToken = listsJson.optString("nextPageToken").takeIf { it.isNotBlank() }
         } while (listPageToken != null)
 
-        allTasks.sortedWith(
+        val sortedTasks = allTasks.sortedWith(
           compareBy<TaskItem> { it.isCompleted }
             .thenBy { it.dueDate ?: LocalDate.MAX }
             .thenByDescending { it.createdAtMillis }
+        )
+        GoogleTasksSyncResult(
+          tasks = sortedTasks,
+          lists = allLists.distinctBy { it.id ?: it.name },
         )
       }
     }
@@ -170,6 +205,9 @@ class RestGoogleTasksRepository(
     title: String,
     notes: String,
     dueDate: LocalDate?,
+    listId: String,
+    parentTaskId: String?,
+    listName: String?,
   ): Result<TaskItem> = withContext(Dispatchers.IO) {
     runCatching {
       val payload = JSONObject().apply {
@@ -177,8 +215,11 @@ class RestGoogleTasksRepository(
         if (notes.isNotBlank()) put("notes", notes)
         if (dueDate != null) put("due", "${dueDate}T00:00:00.000Z")
       }
+      val url = "$BASE_URL/lists/$listId/tasks".toHttpUrl().newBuilder().apply {
+        if (!parentTaskId.isNullOrBlank()) addQueryParameter("parent", parentTaskId)
+      }.build()
       val request = Request.Builder()
-        .url("$BASE_URL/lists/@default/tasks")
+        .url(url)
         .header("Authorization", "Bearer $accessToken")
         .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
         .build()
@@ -196,12 +237,14 @@ class RestGoogleTasksRepository(
           dueDate = dueDate,
           dueTime = null,
           isCompleted = false,
-          listName = "Google Tasks",
+          listName = listName?.takeIf { it.isNotBlank() } ?: "Google Tasks",
           createdAtMillis = System.currentTimeMillis(),
           smartActions = smartActionExtractor.extractForTask(title, notes),
           remoteTaskId = taskId,
-          remoteListId = "@default",
+          remoteListId = listId,
           remoteWebLink = obj.optString("webViewLink", "").ifBlank { null },
+          remoteParentTaskId = parentTaskId,
+          remotePosition = obj.optString("position", "").ifBlank { null },
         )
       }
     }
@@ -239,6 +282,29 @@ class RestGoogleTasksRepository(
   private fun parseGoogleTasksDueDate(dueRaw: String): LocalDate? {
     if (dueRaw.length < 10) return null
     return runCatching { LocalDate.parse(dueRaw.substring(0, 10)) }.getOrNull()
+  }
+
+  private fun parseGoogleTasksDueTime(dueRaw: String): LocalTime? {
+    if (dueRaw.isBlank()) return null
+    val parsed = runCatching { OffsetDateTime.parse(dueRaw).toLocalTime() }.getOrNull() ?: return null
+    return if (parsed == LocalTime.MIDNIGHT) null else parsed
+  }
+
+  private fun parseGoogleTasksRecurrence(taskObj: JSONObject): String? {
+    val array = taskObj.optJSONArray("recurrence")
+    if (array != null && array.length() > 0) {
+      val first = array.optString(0).trim()
+      if (first.isNotEmpty()) return first
+    }
+    val stringValue = taskObj.optString("recurrence", "")
+      .ifBlank { taskObj.optString("recurrenceRule", "") }
+      .ifBlank { taskObj.optString("rrule", "") }
+      .trim()
+    if (stringValue.isNotEmpty() && stringValue != "null") return stringValue
+    if (taskObj.optBoolean("isRecurring", false) || taskObj.optBoolean("recurring", false)) {
+      return "Recurring"
+    }
+    return null
   }
 
   companion object {

@@ -92,9 +92,81 @@ data class TaskItem(
   val remoteTaskId: String? = null,
   val remoteListId: String? = null,
   val remoteWebLink: String? = null,
+  val parentTaskId: Long? = null,
+  val remoteParentTaskId: String? = null,
+  val remotePosition: String? = null,
+  val subtasks: List<TaskItem> = emptyList(),
+  val recurrenceRule: String? = null,
 ) {
   val isGoogleTask: Boolean get() = remoteTaskId != null
+  val isSubtask: Boolean get() = parentTaskId != null || remoteParentTaskId != null
+  val isRecurring: Boolean get() = !recurrenceRule.isNullOrBlank()
+
+  fun isChildOf(parent: TaskItem): Boolean {
+    if (remoteParentTaskId != null && parent.remoteTaskId != null) {
+      return remoteParentTaskId == parent.remoteTaskId && remoteListId == parent.remoteListId
+    }
+    return parentTaskId != null && parentTaskId == parent.id
+  }
 }
+
+fun formatRecurrenceLabel(rule: String?): String? {
+  val raw = rule?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+  val upper = raw.uppercase()
+  if (upper.contains("FREQ=")) {
+    return when {
+      upper.contains("FREQ=DAILY") -> "Daily"
+      upper.contains("FREQ=WEEKLY") && upper.contains("BYDAY=MO,TU,WE,TH,FR") -> "Weekdays"
+      upper.contains("FREQ=WEEKLY") -> "Weekly"
+      upper.contains("FREQ=MONTHLY") -> "Monthly"
+      upper.contains("FREQ=YEARLY") -> "Yearly"
+      else -> "Recurring"
+    }
+  }
+  return when (raw.lowercase()) {
+    "true", "recurring" -> "Recurring"
+    else -> raw.replaceFirstChar { it.uppercase() }
+  }
+}
+
+fun organizeTasksWithSubtasks(tasks: List<TaskItem>): List<TaskItem> {
+  if (tasks.isEmpty()) return emptyList()
+  val topLevelCandidates = tasks.filterNot { it.isSubtask }
+  val childCandidates = tasks.filter { it.isSubtask }
+  val claimedIndices = mutableSetOf<Int>()
+
+  val organizedParents = topLevelCandidates.map { parent ->
+    val matchedChildren = childCandidates.withIndex()
+      .filter { (index, child) ->
+        if (child.isChildOf(parent)) {
+          claimedIndices.add(index)
+          true
+        } else {
+          false
+        }
+      }
+      .map { it.value }
+      .sortedWith(
+        compareBy<TaskItem> { it.isCompleted }
+          .thenBy { it.remotePosition ?: "" }
+          .thenBy { it.createdAtMillis }
+      )
+    val attachedSubtasks = if (matchedChildren.isNotEmpty()) matchedChildren else parent.subtasks
+    parent.copy(subtasks = attachedSubtasks)
+  }
+
+  val orphanChildren = childCandidates.withIndex()
+    .filterNot { (index, _) -> index in claimedIndices }
+    .map { it.value }
+
+  return organizedParents + orphanChildren
+}
+
+data class TaskListInfo(
+  val id: String? = null,
+  val name: String,
+  val isGoogleList: Boolean = id != null,
+)
 
 data class NaturalLanguageDraft(
   val title: String,
@@ -104,6 +176,11 @@ data class NaturalLanguageDraft(
   val endTime: LocalTime?,
   val location: String?,
   val smartActions: List<SmartAction>,
+  val calendarId: Long? = null,
+  val calendarName: String? = null,
+  val taskListId: String? = null,
+  val taskListName: String? = null,
+  val recurrenceRule: String? = null,
 )
 
 sealed interface AgendaEntry {

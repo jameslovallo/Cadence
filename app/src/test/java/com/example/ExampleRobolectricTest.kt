@@ -21,29 +21,41 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.window.core.layout.WindowSizeClass
+import com.example.data.local.CadenceDatabase
+import com.example.data.local.RoomTaskRepository
 import com.example.data.prefs.UserPreferences
+import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.MeetingProvider
 import com.example.domain.model.NaturalLanguageDraft
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
+import com.example.domain.model.TaskListInfo
+import com.example.domain.parser.NaturalLanguageParser
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.agenda.AgendaUiState
 import com.example.ui.agenda.AppSection
 import com.example.ui.components.QuickAddBottomSheet
+import com.example.ui.components.TaskEditorBottomSheet
 import com.example.ui.screens.CadenceRootScreen
 import com.example.ui.screens.TasksScreen
 import com.example.ui.theme.CadenceTheme
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -165,8 +177,6 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onDismissContactsPrompt = {},
-          onOpenSettings = {},
           onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
           onCreateEventInGoogleCalendar = {},
@@ -279,8 +289,6 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onDismissContactsPrompt = {},
-          onOpenSettings = {},
           onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
           onCreateEventInGoogleCalendar = {},
@@ -317,16 +325,17 @@ class ExampleRobolectricTest {
     val tasksTitle = composeTestRule.onNodeWithTag("screen_title_box").getUnclippedBoundsInRoot()
     composeTestRule.onNodeWithTag("navigation_capsule").assertIsDisplayed()
     composeTestRule.onNodeWithTag("quick_add_fab").assertIsDisplayed()
-    composeTestRule.runOnIdle { currentSection.value = AppSection.CALENDARS }
-    val calendarsTitle = composeTestRule.onNodeWithTag("screen_title_box").getUnclippedBoundsInRoot()
+    composeTestRule.runOnIdle { currentSection.value = AppSection.SETTINGS }
+    val settingsTitle = composeTestRule.onNodeWithTag("screen_title_box").getUnclippedBoundsInRoot()
     composeTestRule.onNodeWithTag("navigation_capsule").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("navigation_settings").assertIsDisplayed()
     composeTestRule.onNodeWithTag("quick_add_fab").assertIsDisplayed()
 
     assertEquals(dayHeader.left.value, agendaTitle.left.value, 0.5f)
     assertEquals(agendaTitle.left.value, tasksTitle.left.value, 0.5f)
     assertEquals(agendaTitle.top.value, tasksTitle.top.value, 0.5f)
-    assertEquals(agendaTitle.left.value, calendarsTitle.left.value, 0.5f)
-    assertEquals(agendaTitle.top.value, calendarsTitle.top.value, 0.5f)
+    assertEquals(agendaTitle.left.value, settingsTitle.left.value, 0.5f)
+    assertEquals(agendaTitle.top.value, settingsTitle.top.value, 0.5f)
   }
 
   @Test
@@ -377,9 +386,7 @@ class ExampleRobolectricTest {
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
           onOpenGoogleTasks = {},
-          onConnectGoogleTasks = {},
           onRefreshGoogleTasks = {},
-          onDismissGoogleTasksError = {},
           onExecuteSmartAction = {},
           onDeleteCompletedTask = { deletedTaskId = it.id },
         )
@@ -455,8 +462,6 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onDismissContactsPrompt = {},
-          onOpenSettings = {},
           onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
           onCreateEventInGoogleCalendar = {},
@@ -544,8 +549,6 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onDismissContactsPrompt = {},
-          onOpenSettings = {},
           onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
           onCreateEventInGoogleCalendar = {},
@@ -626,8 +629,6 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onDismissContactsPrompt = {},
-          onOpenSettings = {},
           onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
           onCreateEventInGoogleCalendar = {},
@@ -699,8 +700,6 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onDismissContactsPrompt = {},
-          onOpenSettings = {},
           onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
           onCreateEventInGoogleCalendar = {},
@@ -733,14 +732,14 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `calendars tab removes bottom google calendar and google tasks buttons`() {
+  fun `settings tab removes bottom google calendar and google tasks buttons`() {
     val today = LocalDate.of(2026, 12, 13)
 
     composeTestRule.setContent {
       CadenceTheme(dynamicColor = false) {
         CadenceRootScreen(
           uiState = AgendaUiState(
-            currentSection = AppSection.CALENDARS,
+            currentSection = AppSection.SETTINGS,
             today = today,
             selectedDate = today,
           ),
@@ -757,8 +756,6 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onDismissContactsPrompt = {},
-          onOpenSettings = {},
           onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
           onCreateEventInGoogleCalendar = {},
@@ -814,8 +811,6 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onDismissContactsPrompt = {},
-          onOpenSettings = {},
           onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
           onCreateEventInGoogleCalendar = {},
@@ -890,8 +885,6 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onDismissContactsPrompt = {},
-          onOpenSettings = {},
           onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
           onCreateEventInGoogleCalendar = {},
@@ -925,5 +918,607 @@ class ExampleRobolectricTest {
     // Line 1 (start time & title) and Line 2 (end time & calendar name) align vertically with matching line heights
     assertEquals(startBounds.top.value, titleBounds.top.value, 1.5f)
     assertEquals(endBounds.top.value, calendarBounds.top.value, 1.5f)
+  }
+
+  @Test
+  fun `current day starts at first position of week ticker even mid-week`() {
+    // Dec 16, 2026 is a Wednesday
+    val wednesday = LocalDate.of(2026, 12, 16)
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            today = wednesday,
+            selectedDate = wednesday,
+            hasCalendarPermission = true,
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    val stripBounds = composeTestRule.onNodeWithTag("week_strip").getUnclippedBoundsInRoot()
+    val todayBounds = composeTestRule.onNodeWithTag("week_day_$wednesday").getUnclippedBoundsInRoot()
+
+    // Today (Wednesday Dec 16) sits at the leftmost position (6dp content padding from strip left),
+    // with 7 days starting at today through Dec 22 and yesterday scrolled off to the left.
+    assertEquals(stripBounds.left.value + 6f, todayBounds.left.value, 1.5f)
+    val yesterdayBounds = composeTestRule
+      .onNodeWithTag("week_day_${wednesday.minusDays(1)}")
+      .getUnclippedBoundsInRoot()
+    assertTrue(yesterdayBounds.right.value <= todayBounds.left.value + 0.5f)
+    composeTestRule.onNodeWithTag("week_day_${wednesday.plusDays(6)}").assertIsDisplayed()
+  }
+
+  @Test
+  fun `week and month overviews show overdue and neutral checkmark task indicators`() {
+    val today = LocalDate.of(2026, 12, 14)
+    val overdueDate = today.minusDays(2) // Dec 12
+    val futureDate = today.plusDays(1)   // Dec 15
+
+    val tasks = listOf(
+      TaskItem(1L, "Overdue task", "", overdueDate, null, false, "My Tasks", 1L),
+      TaskItem(2L, "Today task", "", today, null, false, "My Tasks", 2L),
+      TaskItem(3L, "Tomorrow task", "", futureDate, null, false, "My Tasks", 3L),
+    )
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        var expanded by remember { mutableStateOf(false) }
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            today = today,
+            selectedDate = today,
+            isMonthExpanded = expanded,
+            hasCalendarPermission = true,
+            tasks = tasks,
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = { expanded = !expanded },
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    // Week overview: today has 1 overdue checkmark + 1 neutral checkmark; futureDate has 1 neutral checkmark
+    composeTestRule.onNodeWithTag("week_day_$today")
+      .assertContentDescriptionContains("2 tasks, 1 overdue", substring = true)
+    composeTestRule.onNodeWithTag("week_day_indicators_$today", useUnmergedTree = true)
+      .assert(hasAnyDescendant(hasTestTag("task_checkmark_overdue_${today}_0")))
+    composeTestRule.onNodeWithTag("week_day_indicators_$today", useUnmergedTree = true)
+      .assert(hasAnyDescendant(hasTestTag("task_checkmark_neutral_${today}_1")))
+    composeTestRule.onNodeWithTag("week_day_indicators_$futureDate", useUnmergedTree = true)
+      .assert(hasAnyDescendant(hasTestTag("task_checkmark_neutral_${futureDate}_0")))
+
+    // Expand to month overview and verify overdue & neutral checkmarks there too
+    composeTestRule.onNodeWithTag("month_toggle_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("month_day_$today")
+      .assertContentDescriptionContains("2 tasks, 1 overdue", substring = true)
+    composeTestRule.onNodeWithTag("month_day_$overdueDate")
+      .assertContentDescriptionContains("1 task, 1 overdue", substring = true)
+    composeTestRule.onNodeWithTag("month_day_indicators_$overdueDate", useUnmergedTree = true)
+      .assert(hasAnyDescendant(hasTestTag("task_checkmark_overdue_${overdueDate}_0")))
+    composeTestRule.onNodeWithTag("month_day_indicators_$today", useUnmergedTree = true)
+      .assert(hasAnyDescendant(hasTestTag("task_checkmark_overdue_${today}_0")))
+    composeTestRule.onNodeWithTag("month_day_indicators_$today", useUnmergedTree = true)
+      .assert(hasAnyDescendant(hasTestTag("task_checkmark_neutral_${today}_1")))
+  }
+
+  @Test
+  fun `permission and sync prompts appear only on settings page`() {
+    val today = LocalDate.of(2026, 12, 14)
+    val taskWithContact = TaskItem(
+      id = 5L,
+      title = "Call Alex",
+      notes = "",
+      dueDate = today,
+      dueTime = null,
+      isCompleted = false,
+      listName = "My Tasks",
+      createdAtMillis = 5L,
+      smartActions = listOf(SmartAction.OpenContact("contact_alex", "Alex", "Alex")),
+    )
+    var currentSection by mutableStateOf(AppSection.AGENDA)
+    var calendarRequests = 0
+    var contactsRequests = 0
+    var googleTasksConnects = 0
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            currentSection = currentSection,
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = false,
+            hasContactsPermission = false,
+            isGoogleTasksConnected = false,
+            tasks = listOf(taskWithContact),
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = { currentSection = it },
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = { calendarRequests++ },
+          onRequestContactsPermission = { contactsRequests++ },
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onConnectGoogleTasks = { googleTasksConnects++ },
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    // Agenda view shows no permission or Google Tasks connection prompts
+    composeTestRule.onNodeWithTag("calendar_permission_card").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("google_tasks_sync_card").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Connect your device calendars").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Resolve task contact names").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Sync Google Tasks").assertDoesNotExist()
+
+    // Tasks view shows no Google Tasks or permission prompts
+    composeTestRule.onNodeWithTag("navigation_tasks").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("google_tasks_sync_card").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Sync Google Tasks").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Calendar (Read-only)").assertDoesNotExist()
+
+    // Settings view displays Calendar, Google Tasks, and Contacts prompts
+    composeTestRule.onNodeWithTag("navigation_settings").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_calendar_permission_row").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_google_tasks_row").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_contacts_permission_row").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("settings_allow_calendar_button").performClick()
+    composeTestRule.onNodeWithTag("settings_allow_contacts_button").performClick()
+    composeTestRule.onNodeWithTag("connect_google_tasks_button").performClick()
+    assertEquals(1, calendarRequests)
+    assertEquals(1, contactsRequests)
+    assertEquals(1, googleTasksConnects)
+  }
+
+  @Test
+  fun `subtasks render inset below parent task with checkbox circle aligned to parent title`() {
+    val today = LocalDate.of(2026, 12, 14)
+    val parentTask = TaskItem(
+      id = 200L,
+      title = "Plan weekend trip",
+      notes = "",
+      dueDate = today,
+      dueTime = null,
+      isCompleted = false,
+      listName = "Personal",
+      createdAtMillis = 10L,
+    )
+    val childTask = TaskItem(
+      id = 201L,
+      title = "Book cabin",
+      notes = "",
+      dueDate = null,
+      dueTime = null,
+      isCompleted = false,
+      listName = "Personal",
+      createdAtMillis = 20L,
+      parentTaskId = 200L,
+    )
+    var currentSection by mutableStateOf(AppSection.AGENDA)
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            currentSection = currentSection,
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+            tasks = listOf(parentTask, childTask),
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = { currentSection = it },
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    // In Agenda view, subtask appears inset under parent in Today (and NOT in Anytime Tasks)
+    composeTestRule.onNodeWithText("Anytime Tasks").assertDoesNotExist()
+    val agendaParentTitle = composeTestRule
+      .onNodeWithTag("task_title_200", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    val agendaSubtaskCheckboxIcon = composeTestRule
+      .onNodeWithTag("task_checkbox_icon_201", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    val agendaSubtaskTitle = composeTestRule
+      .onNodeWithTag("task_title_201", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+
+    assertTrue(agendaSubtaskTitle.top.value > agendaParentTitle.bottom.value)
+    assertEquals(agendaParentTitle.left.value, agendaSubtaskCheckboxIcon.left.value, 1.0f)
+
+    // In Tasks view, subtask also renders inset under parent with checkbox circle aligned to parent title
+    composeTestRule.onNodeWithTag("navigation_tasks").performClick()
+    composeTestRule.waitForIdle()
+    val tasksParentTitle = composeTestRule
+      .onNodeWithTag("task_title_200", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    val tasksSubtaskCheckboxIcon = composeTestRule
+      .onNodeWithTag("task_checkbox_icon_201", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    val tasksSubtaskTitle = composeTestRule
+      .onNodeWithTag("task_title_201", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+
+    assertTrue(tasksSubtaskTitle.top.value > tasksParentTitle.bottom.value)
+    assertEquals(tasksParentTitle.left.value, tasksSubtaskCheckboxIcon.left.value, 1.0f)
+  }
+
+  @Test
+  fun `task editor adds subtasks and Room cascades parent deletion to subtasks`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val database = Room.inMemoryDatabaseBuilder(context, CadenceDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+    try {
+      val repo = RoomTaskRepository(database.taskDao(), SmartActionExtractor())
+      val parentId = repo.upsertTask(
+        TaskItem(
+          id = 0L,
+          title = "File taxes",
+          notes = "",
+          dueDate = LocalDate.of(2026, 12, 14),
+          dueTime = null,
+          isCompleted = false,
+          listName = "My Tasks",
+          createdAtMillis = 100L,
+        )
+      )
+      repo.upsertTask(
+        TaskItem(
+          id = 0L,
+          title = "Gather W2",
+          notes = "",
+          dueDate = null,
+          dueTime = null,
+          isCompleted = false,
+          listName = "My Tasks",
+          createdAtMillis = 101L,
+          parentTaskId = parentId,
+        )
+      )
+
+      val stored = repo.observeTasks().first()
+      assertEquals(2, stored.size)
+      assertEquals(parentId, stored.first { it.title == "Gather W2" }.parentTaskId)
+
+      repo.deleteTask(parentId)
+      assertTrue(repo.observeTasks().first().isEmpty())
+    } finally {
+      database.close()
+    }
+
+    var addedSubtaskTitle: String? = null
+    val parent = TaskItem(
+      id = 55L,
+      title = "File taxes",
+      notes = "",
+      dueDate = LocalDate.of(2026, 12, 14),
+      dueTime = null,
+      isCompleted = false,
+      listName = "My Tasks",
+      createdAtMillis = 100L,
+    )
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        TaskEditorBottomSheet(
+          task = parent,
+          smartActionExtractor = SmartActionExtractor(),
+          onDismiss = {},
+          onSave = { _, _, _, _, _ -> },
+          onDelete = {},
+          onOpenGoogleTasks = {},
+          onExecuteSmartAction = {},
+          subtasks = emptyList(),
+          onAddSubtask = { _, title -> addedSubtaskTitle = title },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("subtask_input").performTextInput("Download 1099")
+    composeTestRule.onNodeWithTag("add_subtask_button").performClick()
+    assertEquals("Download 1099", addedSubtaskTitle)
+  }
+
+  @Test
+  fun `quick add shows icon group aligned next to calendar or list selector driven by natural language`() {
+    val calendars = listOf(
+      CalendarAccountInfo(id = 1L, displayName = "Personal", accountName = "user@gmail.com", colorInt = 0xFF1B5E7A.toInt()),
+      CalendarAccountInfo(id = 2L, displayName = "Work", accountName = "user@work.com", colorInt = 0xFF6A1B9A.toInt()),
+    )
+    val taskLists = listOf(
+      TaskListInfo(id = "gt_default", name = "My Tasks"),
+      TaskListInfo(id = "gt_shop", name = "Shopping"),
+    )
+    val parser = NaturalLanguageParser()
+    val refDate = LocalDate.of(2026, 12, 14)
+
+    var input by mutableStateOf("")
+    var forceTask by mutableStateOf<Boolean?>(null)
+    var manualCalendarId by mutableStateOf<Long?>(null)
+    var manualTaskList by mutableStateOf<TaskListInfo?>(null)
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        val draft = parser.parse(
+          input = input,
+          referenceDate = refDate,
+          forceIsTask = forceTask,
+          availableCalendars = calendars,
+          availableTaskLists = taskLists,
+        )
+        val activeCalId = manualCalendarId ?: draft.calendarId ?: calendars.first().id
+        val activeList = manualTaskList ?: draft.taskListName?.let { name ->
+          taskLists.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        } ?: taskLists.first()
+
+        QuickAddBottomSheet(
+          input = input,
+          forceTask = forceTask,
+          draft = draft,
+          use24HourFormat = false,
+          onInputChange = { next ->
+            input = next
+            val parsed = parser.parse(next, refDate, forceTask, calendars, taskLists)
+            if (parsed.calendarId != null) manualCalendarId = null
+            if (parsed.taskListName != null) manualTaskList = null
+          },
+          onForceTaskChange = { forceTask = it },
+          onDismiss = {},
+          onCreateInGoogleCalendar = {},
+          onSaveTask = {},
+          onOpenGoogleTasks = {},
+          calendars = calendars,
+          taskLists = taskLists,
+          selectedCalendarId = activeCalId,
+          selectedTaskList = activeList,
+          onSelectCalendar = { manualCalendarId = it },
+          onSelectTaskList = { manualTaskList = it },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    val modeGroupBounds = composeTestRule.onNodeWithTag("quick_add_mode_group").getUnclippedBoundsInRoot()
+    val calendarSelectorBounds = composeTestRule.onNodeWithTag("quick_add_calendar_selector").getUnclippedBoundsInRoot()
+
+    // Selector is aligned horizontally to the right of the Auto/Calendar/Task icon group
+    assertTrue(calendarSelectorBounds.left.value > modeGroupBounds.right.value)
+    assertEquals(modeGroupBounds.top.value, calendarSelectorBounds.top.value, 6f)
+
+    // Natural language "/Work" switches the calendar selector to Work
+    composeTestRule.onNodeWithTag("quick_add_input").performTextInput("Team sync tomorrow /Work")
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("quick_add_calendar_selector")
+      .assert(androidx.compose.ui.test.hasText("Work"))
+
+    // Switching input to "#Shopping" switches to the Task List selector showing Shopping
+    composeTestRule.runOnIdle { input = "Buy milk #Shopping" }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("quick_add_list_selector")
+      .assertIsDisplayed()
+      .assert(androidx.compose.ui.test.hasText("Shopping"))
+
+    // Manual list picker dropdown works
+    composeTestRule.onNodeWithTag("quick_add_list_selector").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("quick_add_list_option_My Tasks").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("quick_add_list_selector")
+      .assert(androidx.compose.ui.test.hasText("My Tasks"))
+  }
+
+  @Test
+  fun `tasks show recurrence and due day and time in both agenda and task views`() {
+    val today = LocalDate.of(2026, 12, 14)
+    val recurringTask = TaskItem(
+      id = 301L,
+      title = "Water plants",
+      notes = "",
+      dueDate = today.plusDays(1),
+      dueTime = LocalTime.of(8, 30),
+      isCompleted = false,
+      listName = "Home",
+      createdAtMillis = 100L,
+      recurrenceRule = "RRULE:FREQ=WEEKLY",
+    )
+    var currentSection by mutableStateOf(AppSection.AGENDA)
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            currentSection = currentSection,
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+            tasks = listOf(recurringTask),
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = { currentSection = it },
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    // Agenda view shows due day/time + recurring indicator
+    composeTestRule.onNodeWithTag("task_due_301", useUnmergedTree = true)
+      .assert(androidx.compose.ui.test.hasText("Tomorrow • 8:30 AM"))
+    composeTestRule.onNodeWithTag("task_recurring_301", useUnmergedTree = true)
+      .assertIsDisplayed()
+      .assert(hasAnyDescendant(androidx.compose.ui.test.hasText("Weekly")))
+
+    // Tasks view also shows due day/time + recurring indicator
+    composeTestRule.onNodeWithTag("navigation_tasks").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("task_due_301", useUnmergedTree = true)
+      .assert(androidx.compose.ui.test.hasText("Tomorrow • 8:30 AM"))
+    composeTestRule.onNodeWithTag("task_recurring_301", useUnmergedTree = true)
+      .assertIsDisplayed()
+      .assert(hasAnyDescendant(androidx.compose.ui.test.hasText("Weekly")))
   }
 }

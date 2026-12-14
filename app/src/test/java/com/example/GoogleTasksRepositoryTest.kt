@@ -5,6 +5,7 @@ import com.example.data.tasks.RestGoogleTasksRepository
 import com.example.domain.model.SmartAction
 import com.example.domain.parser.SmartActionExtractor
 import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -202,5 +203,128 @@ class GoogleTasksRepositoryTest {
     assertEquals("DELETE", method)
     assertEquals("/tasks/v1/lists/list_work/tasks/task_done", path)
     assertEquals("Bearer fake-token", authorization)
+  }
+
+  @Test
+  fun `fetchTasks parses subtask parent and position and createTask sends parent query param`() = runBlocking {
+    var createdUrl = ""
+    val fakeClient = OkHttpClient.Builder()
+      .addInterceptor(Interceptor { chain ->
+        val request = chain.request()
+        val url = request.url.toString()
+        val bodyJson = when {
+          request.method == "POST" -> {
+            createdUrl = url
+            """
+              {
+                "id": "sub_created",
+                "title": "New subtask",
+                "parent": "task_parent",
+                "position": "00000000000000000002"
+              }
+            """.trimIndent()
+          }
+          url.contains("/users/@me/lists") -> """
+            { "items": [ { "id": "list_work", "title": "Work" } ] }
+          """.trimIndent()
+          url.contains("/lists/list_work/tasks") -> """
+            {
+              "items": [
+                {
+                  "id": "task_parent",
+                  "title": "Parent task",
+                  "status": "needsAction",
+                  "position": "00000000000000000001"
+                },
+                {
+                  "id": "task_child",
+                  "title": "Child subtask",
+                  "status": "needsAction",
+                  "parent": "task_parent",
+                  "position": "00000000000000000000"
+                }
+              ]
+            }
+          """.trimIndent()
+          else -> "{}"
+        }
+        Response.Builder()
+          .request(request)
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body(bodyJson.toResponseBody("application/json".toMediaType()))
+          .build()
+      })
+      .build()
+    val repo = RestGoogleTasksRepository(SmartActionExtractor(), fakeClient)
+
+    val fetched = repo.fetchTasks("fake-token").getOrThrow()
+    val child = fetched.first { it.remoteTaskId == "task_child" }
+    assertEquals("task_parent", child.remoteParentTaskId)
+    assertEquals("00000000000000000000", child.remotePosition)
+    assertTrue(child.isSubtask)
+
+    val created = repo.createTask(
+      accessToken = "fake-token",
+      title = "New subtask",
+      notes = "",
+      dueDate = null,
+      listId = "list_work",
+      parentTaskId = "task_parent",
+    ).getOrThrow()
+    assertTrue(createdUrl.endsWith("/tasks/v1/lists/list_work/tasks?parent=task_parent"))
+    assertEquals("task_parent", created.remoteParentTaskId)
+    assertEquals("list_work", created.remoteListId)
+  }
+
+  @Test
+  fun `fetchTasksAndLists preserves empty lists and parses due time and recurrence`() = runBlocking {
+    val fakeClient = OkHttpClient.Builder()
+      .addInterceptor(Interceptor { chain ->
+        val url = chain.request().url.toString()
+        val bodyJson = when {
+          url.contains("/users/@me/lists") -> """
+            {
+              "items": [
+                { "id": "list_work", "title": "Work" },
+                { "id": "list_empty", "title": "Shopping" }
+              ]
+            }
+          """.trimIndent()
+          url.contains("/lists/list_work/tasks") -> """
+            {
+              "items": [
+                {
+                  "id": "task_recur",
+                  "title": "Weekly review",
+                  "due": "2026-12-18T14:30:00.000Z",
+                  "recurrence": ["RRULE:FREQ=WEEKLY"],
+                  "status": "needsAction"
+                }
+              ]
+            }
+          """.trimIndent()
+          url.contains("/lists/list_empty/tasks") -> "{}"
+          else -> "{}"
+        }
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body(bodyJson.toResponseBody("application/json".toMediaType()))
+          .build()
+      })
+      .build()
+    val repo = RestGoogleTasksRepository(SmartActionExtractor(), fakeClient)
+
+    val sync = repo.fetchTasksAndLists("fake-token").getOrThrow()
+    assertEquals(listOf("Work", "Shopping"), sync.lists.map { it.name })
+    val task = sync.tasks.single()
+    assertEquals(LocalDate.of(2026, 12, 18), task.dueDate)
+    assertEquals(LocalTime.of(14, 30), task.dueTime)
+    assertEquals("RRULE:FREQ=WEEKLY", task.recurrenceRule)
+    assertTrue(task.isRecurring)
   }
 }

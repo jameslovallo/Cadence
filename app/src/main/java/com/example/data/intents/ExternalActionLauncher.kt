@@ -49,6 +49,7 @@ class ExternalActionLauncher(private val context: Context) {
     endTime: LocalTime? = null,
     location: String? = null,
     description: String? = null,
+    calendarId: Long? = null,
   ): LaunchOutcome {
     val zone = ZoneId.systemDefault()
     val effectiveStart = startTime ?: LocalTime.of(9, 0)
@@ -60,6 +61,7 @@ class ExternalActionLauncher(private val context: Context) {
       data = CalendarContract.Events.CONTENT_URI
       putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startMillis)
       putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMillis)
+      if (calendarId != null) putExtra(CalendarContract.Events.CALENDAR_ID, calendarId)
       if (title.isNotBlank()) putExtra(CalendarContract.Events.TITLE, title)
       if (!location.isNullOrBlank()) putExtra(CalendarContract.Events.EVENT_LOCATION, location)
       if (!description.isNullOrBlank()) putExtra(CalendarContract.Events.DESCRIPTION, description)

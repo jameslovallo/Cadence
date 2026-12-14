@@ -1,6 +1,9 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,31 +13,60 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,17 +75,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.NaturalLanguageDraft
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
+import com.example.domain.model.TaskListInfo
+import com.example.domain.model.formatRecurrenceLabel
 import com.example.domain.parser.SmartActionExtractor
+import com.example.ui.theme.rememberEventAccentColor
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 private val DATE_CHIP_FORMATTER = DateTimeFormatter.ofPattern("EEE, MMM d")
@@ -71,10 +112,41 @@ fun QuickAddBottomSheet(
   onCreateInGoogleCalendar: (NaturalLanguageDraft) -> Unit,
   onSaveTask: () -> Unit,
   onOpenGoogleTasks: () -> Unit,
+  calendars: List<CalendarAccountInfo> = emptyList(),
+  taskLists: List<TaskListInfo> = listOf(TaskListInfo(name = "My Tasks")),
+  selectedCalendarId: Long? = null,
+  selectedTaskList: TaskListInfo? = null,
+  onSelectCalendar: (Long) -> Unit = {},
+  onSelectTaskList: (TaskListInfo) -> Unit = {},
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val inputFocusRequester = remember { FocusRequester() }
   val keyboardController = LocalSoftwareKeyboardController.current
+  var isTargetMenuExpanded by remember { mutableStateOf(false) }
+
+  val effectiveCalendar = remember(calendars, selectedCalendarId, draft.calendarId) {
+    calendars.firstOrNull { it.id == (selectedCalendarId ?: draft.calendarId) }
+      ?: calendars.firstOrNull { it.isVisible }
+      ?: calendars.firstOrNull()
+  }
+  val effectiveCalendarLabel = effectiveCalendar?.displayName
+    ?: draft.calendarName
+    ?: "Default calendar"
+
+  val effectiveListOptions = remember(taskLists, draft.taskListName) {
+    val parsedExtra = draft.taskListName?.trim()?.takeIf { name ->
+      name.isNotEmpty() && taskLists.none { it.name.equals(name, ignoreCase = true) }
+    }?.let { TaskListInfo(id = draft.taskListId, name = it, isGoogleList = false) }
+    val base = if (taskLists.isEmpty()) listOf(TaskListInfo(name = "My Tasks")) else taskLists
+    if (parsedExtra != null) base + parsedExtra else base
+  }
+  val effectiveTaskList = remember(effectiveListOptions, selectedTaskList, draft.taskListName) {
+    selectedTaskList
+      ?: draft.taskListName?.let { parsed ->
+        effectiveListOptions.firstOrNull { it.name.equals(parsed, ignoreCase = true) }
+      }
+      ?: effectiveListOptions.first()
+  }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -98,21 +170,227 @@ fun QuickAddBottomSheet(
         color = MaterialTheme.colorScheme.onSurface,
       )
 
-      // Mode switch: Auto / Event / Task
-      SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        val options = listOf(
-          Triple(null, "Auto", "quick_add_mode_auto"),
-          Triple(false, "Event", "quick_add_mode_event"),
-          Triple(true, "Task", "quick_add_mode_task"),
-        )
-        options.forEachIndexed { index, (modeValue, label, tag) ->
-          SegmentedButton(
-            selected = forceTask == modeValue,
-            onClick = { onForceTaskChange(modeValue) },
-            shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-            modifier = Modifier.testTag(tag),
+      // Compact icon group (Auto / Calendar / Task) aligned next to Calendar or List selector
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("quick_add_controls_row"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        SingleChoiceSegmentedButtonRow(
+          modifier = Modifier
+            .width(156.dp)
+            .testTag("quick_add_mode_group"),
+        ) {
+          val options = listOf(
+            Triple(null, "Auto" to Icons.Outlined.AutoAwesome, "quick_add_mode_auto"),
+            Triple(false, "Calendar" to Icons.Outlined.Event, "quick_add_mode_event"),
+            Triple(true, "Task" to Icons.Outlined.TaskAlt, "quick_add_mode_task"),
+          )
+          options.forEachIndexed { index, (modeValue, labelAndIcon, tag) ->
+            val (label, icon) = labelAndIcon
+            SegmentedButton(
+              selected = forceTask == modeValue,
+              onClick = {
+                isTargetMenuExpanded = false
+                onForceTaskChange(modeValue)
+              },
+              shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+              icon = {},
+              modifier = Modifier.testTag(tag),
+            ) {
+              TooltipBox(
+                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                tooltip = { PlainTooltip { Text(label) } },
+                state = rememberTooltipState(),
+              ) {
+                Icon(
+                  imageVector = icon,
+                  contentDescription = label,
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+            }
+          }
+        }
+
+        Box(modifier = Modifier.weight(1f)) {
+          val selectorTag = if (draft.isTask) {
+            "quick_add_list_selector"
+          } else {
+            "quick_add_calendar_selector"
+          }
+          Surface(
+            onClick = { isTargetMenuExpanded = true },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+              .fillMaxWidth()
+              .minimumInteractiveComponentSize()
+              .height(40.dp)
+              .testTag(selectorTag),
           ) {
-            Text(label)
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              if (draft.isTask) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Outlined.FormatListBulleted,
+                  contentDescription = "Task list",
+                  tint = MaterialTheme.colorScheme.tertiary,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text = effectiveTaskList.name,
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f),
+                )
+              } else {
+                if (effectiveCalendar != null) {
+                  Box(
+                    modifier = Modifier
+                      .size(10.dp)
+                      .clip(CircleShape)
+                      .background(rememberEventAccentColor(effectiveCalendar.colorInt)),
+                  )
+                } else {
+                  Icon(
+                    imageVector = Icons.Outlined.CalendarMonth,
+                    contentDescription = "Calendar",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+                Text(
+                  text = effectiveCalendarLabel,
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f),
+                )
+              }
+              Icon(
+                imageVector = Icons.Outlined.KeyboardArrowDown,
+                contentDescription = if (draft.isTask) "Choose task list" else "Choose calendar",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
+
+          DropdownMenu(
+            expanded = isTargetMenuExpanded,
+            onDismissRequest = { isTargetMenuExpanded = false },
+            modifier = Modifier.testTag("quick_add_target_menu"),
+          ) {
+            if (draft.isTask) {
+              effectiveListOptions.forEach { listOption ->
+                val isSelected = listOption.name.equals(effectiveTaskList.name, ignoreCase = true) &&
+                  (listOption.id == null || effectiveTaskList.id == null || listOption.id == effectiveTaskList.id)
+                DropdownMenuItem(
+                  text = {
+                    Text(
+                      text = listOption.name,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = Icons.AutoMirrored.Outlined.FormatListBulleted,
+                      contentDescription = null,
+                      modifier = Modifier.size(18.dp),
+                    )
+                  },
+                  trailingIcon = if (isSelected) {
+                    {
+                      Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "Selected",
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
+                  } else {
+                    null
+                  },
+                  onClick = {
+                    onSelectTaskList(listOption)
+                    isTargetMenuExpanded = false
+                  },
+                  modifier = Modifier.testTag("quick_add_list_option_${listOption.name}"),
+                )
+              }
+            } else if (calendars.isEmpty()) {
+              DropdownMenuItem(
+                text = { Text("Default calendar") },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Outlined.CalendarMonth,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                },
+                onClick = { isTargetMenuExpanded = false },
+              )
+            } else {
+              calendars.forEach { cal ->
+                val isSelected = cal.id == effectiveCalendar?.id
+                DropdownMenuItem(
+                  text = {
+                    Column {
+                      Text(
+                        text = cal.displayName,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      if (cal.accountName.isNotBlank()) {
+                        Text(
+                          text = cal.accountName,
+                          style = MaterialTheme.typography.bodySmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                    }
+                  },
+                  leadingIcon = {
+                    Box(
+                      modifier = Modifier
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(rememberEventAccentColor(cal.colorInt)),
+                    )
+                  },
+                  trailingIcon = if (isSelected) {
+                    {
+                      Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "Selected",
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
+                  } else {
+                    null
+                  },
+                  onClick = {
+                    onSelectCalendar(cal.id)
+                    isTargetMenuExpanded = false
+                  },
+                  modifier = Modifier.testTag("quick_add_calendar_option_${cal.id}"),
+                )
+              }
+            }
           }
         }
       }
@@ -121,7 +399,7 @@ fun QuickAddBottomSheet(
         value = input,
         onValueChange = onInputChange,
         label = { Text("Type naturally") },
-        placeholder = { Text("e.g. Coffee with Alex tomorrow at 10am at Blue Bottle") },
+        placeholder = { Text("e.g. Coffee tomorrow at 10am /Work or Buy milk #Personal") },
         singleLine = false,
         maxLines = 3,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -153,9 +431,15 @@ fun QuickAddBottomSheet(
                 modifier = Modifier.size(18.dp),
               )
               Text(
-                text = if (draft.isTask) "Parsed Task" else "Parsed Event",
+                text = if (draft.isTask) {
+                  "Parsed Task • ${effectiveTaskList.name}"
+                } else {
+                  "Parsed Event • $effectiveCalendarLabel"
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
             }
 
@@ -190,6 +474,16 @@ fun QuickAddBottomSheet(
                   label = { Text(loc) },
                 )
               }
+              formatRecurrenceLabel(draft.recurrenceRule)?.let { recurLabel ->
+                AssistChip(
+                  onClick = {},
+                  enabled = false,
+                  leadingIcon = {
+                    Icon(Icons.Outlined.Repeat, contentDescription = null, modifier = Modifier.size(16.dp))
+                  },
+                  label = { Text(recurLabel) },
+                )
+              }
             }
           }
         }
@@ -220,7 +514,14 @@ fun QuickAddBottomSheet(
           }
         } else {
           FilledTonalButton(
-            onClick = { onCreateInGoogleCalendar(draft) },
+            onClick = {
+              onCreateInGoogleCalendar(
+                draft.copy(
+                  calendarId = effectiveCalendar?.id ?: draft.calendarId,
+                  calendarName = effectiveCalendar?.displayName ?: draft.calendarName,
+                )
+              )
+            },
             modifier = Modifier
               .fillMaxWidth()
               .testTag("quick_add_calendar_button"),
@@ -245,14 +546,80 @@ fun TaskEditorBottomSheet(
   onDelete: (Long) -> Unit,
   onOpenGoogleTasks: () -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
+  subtasks: List<TaskItem> = emptyList(),
+  onAddSubtask: (TaskItem, String) -> Unit = { _, _ -> },
+  onToggleSubtaskCompleted: (TaskItem) -> Unit = {},
+  onDeleteSubtask: (TaskItem) -> Unit = {},
+  onSaveNewWithSubtasks: ((title: String, notes: String, dueDate: LocalDate?, listName: String, pendingSubtasks: List<String>) -> Unit)? = null,
+  use24HourFormat: Boolean = false,
+  onSaveWithDetails: ((id: Long, title: String, notes: String, dueDate: LocalDate?, dueTime: LocalTime?, listName: String, recurrenceRule: String?) -> Unit)? = null,
+  onSaveNewWithDetails: ((title: String, notes: String, dueDate: LocalDate?, dueTime: LocalTime?, listName: String, pendingSubtasks: List<String>, recurrenceRule: String?) -> Unit)? = null,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var title by remember(task.id) { mutableStateOf(task.title) }
   var notes by remember(task.id) { mutableStateOf(task.notes) }
   var dueDate by remember(task.id) { mutableStateOf(task.dueDate) }
+  var dueTime by remember(task.id) { mutableStateOf(task.dueTime) }
+  var recurrenceRule by remember(task.id) { mutableStateOf(task.recurrenceRule) }
+  var showTimePicker by remember { mutableStateOf(false) }
+  var newSubtaskTitle by remember(task.id) { mutableStateOf("") }
+  var pendingSubtasks by remember(task.id) { mutableStateOf(emptyList<String>()) }
 
   val liveActions = remember(title, notes) {
     smartActionExtractor.extractForTask(title, notes)
+  }
+
+  fun submitNewSubtask() {
+    val trimmed = newSubtaskTitle.trim()
+    if (trimmed.isEmpty()) return
+    if (task.id == 0L) {
+      pendingSubtasks = pendingSubtasks + trimmed
+    } else {
+      onAddSubtask(task, trimmed)
+    }
+    newSubtaskTitle = ""
+  }
+
+  if (showTimePicker) {
+    val initialTime = dueTime ?: LocalTime.of(9, 0)
+    val timePickerState = rememberTimePickerState(
+      initialHour = initialTime.hour,
+      initialMinute = initialTime.minute,
+      is24Hour = use24HourFormat,
+    )
+    AlertDialog(
+      onDismissRequest = { showTimePicker = false },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            dueTime = LocalTime.of(timePickerState.hour, timePickerState.minute)
+            showTimePicker = false
+          },
+        ) {
+          Text("Set")
+        }
+      },
+      dismissButton = {
+        Row {
+          if (dueTime != null) {
+            TextButton(
+              onClick = {
+                dueTime = null
+                showTimePicker = false
+              },
+            ) {
+              Text("Clear")
+            }
+          }
+          TextButton(onClick = { showTimePicker = false }) {
+            Text("Cancel")
+          }
+        }
+      },
+      text = {
+        TimePicker(state = timePickerState)
+      },
+    )
   }
 
   ModalBottomSheet(
@@ -263,6 +630,7 @@ fun TaskEditorBottomSheet(
     Column(
       modifier = Modifier
         .fillMaxWidth()
+        .verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp)
         .padding(bottom = 28.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -273,7 +641,11 @@ fun TaskEditorBottomSheet(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = if (task.id == 0L) "New Task" else "Edit Task",
+          text = when {
+            task.id == 0L -> "New Task"
+            task.isSubtask -> "Edit Subtask"
+            else -> "Edit Task"
+          },
           style = MaterialTheme.typography.titleLarge,
         )
         TextButton(onClick = onOpenGoogleTasks) {
@@ -286,7 +658,7 @@ fun TaskEditorBottomSheet(
       OutlinedTextField(
         value = title,
         onValueChange = { title = it },
-        label = { Text("Task title") },
+        label = { Text(if (task.isSubtask) "Subtask title" else "Task title") },
         placeholder = { Text("e.g. Email jordan@acme.com or Call Sam") },
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier
@@ -306,23 +678,209 @@ fun TaskEditorBottomSheet(
           .testTag("task_editor_notes_input"),
       )
 
-      // Due Date quick selector
+      // Due Date & Time quick selector
       val today = LocalDate.now()
       FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        AssistChip(
+        FilterChip(
+          selected = dueDate == today,
           onClick = { dueDate = today },
           label = { Text("Today") },
         )
-        AssistChip(
+        FilterChip(
+          selected = dueDate == today.plusDays(1),
           onClick = { dueDate = today.plusDays(1) },
           label = { Text("Tomorrow") },
         )
         AssistChip(
-          onClick = { dueDate = null },
+          onClick = {
+            dueDate = null
+            dueTime = null
+          },
           label = { Text(if (dueDate == null) "No due date ✓" else "Clear date") },
         )
+        FilterChip(
+          selected = dueTime != null,
+          onClick = { showTimePicker = true },
+          leadingIcon = {
+            Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+          },
+          label = {
+            Text(dueTime?.let { formatLocalTime(it, use24HourFormat) } ?: "Set time")
+          },
+          modifier = Modifier.testTag("task_editor_time_chip"),
+        )
+      }
+
+      // Recurrence cadence selector
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+          text = "Repeat",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          val repeatOptions = listOf(
+            null to "None",
+            "Daily" to "Daily",
+            "Weekly" to "Weekly",
+            "Monthly" to "Monthly",
+            "Yearly" to "Yearly",
+          )
+          repeatOptions.forEach { (ruleValue, label) ->
+            val currentLabel = formatRecurrenceLabel(recurrenceRule)
+            val isSelected = (ruleValue == null && currentLabel == null) ||
+              (ruleValue != null && ruleValue.equals(currentLabel, ignoreCase = true))
+            FilterChip(
+              selected = isSelected,
+              onClick = { recurrenceRule = ruleValue },
+              leadingIcon = if (isSelected && ruleValue != null) {
+                {
+                  Icon(Icons.Outlined.Repeat, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+              } else {
+                null
+              },
+              label = { Text(label) },
+              modifier = Modifier.testTag("task_repeat_${label.lowercase()}"),
+            )
+          }
+        }
+      }
+
+      if (!task.isSubtask) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = "Subtasks",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          if (task.id == 0L) {
+            pendingSubtasks.forEachIndexed { index, subTitle ->
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.RadioButtonUnchecked,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .size(18.dp),
+                )
+                Text(
+                  text = subTitle,
+                  style = MaterialTheme.typography.bodyMedium,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                  onClick = {
+                    pendingSubtasks = pendingSubtasks.filterIndexed { i, _ -> i != index }
+                  },
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "Remove subtask",
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              }
+            }
+          } else {
+            subtasks.forEach { sub ->
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("editor_subtask_row_${sub.id}"),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                IconButton(
+                  onClick = { onToggleSubtaskCompleted(sub) },
+                  modifier = Modifier.size(48.dp),
+                ) {
+                  Icon(
+                    imageVector = if (sub.isCompleted) {
+                      Icons.Filled.CheckCircle
+                    } else {
+                      Icons.Outlined.RadioButtonUnchecked
+                    },
+                    contentDescription = if (sub.isCompleted) "Mark subtask incomplete" else "Complete subtask",
+                    tint = if (sub.isCompleted) {
+                      MaterialTheme.colorScheme.tertiary
+                    } else {
+                      MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+                Text(
+                  text = sub.title,
+                  style = MaterialTheme.typography.bodyMedium.copy(
+                    textDecoration = if (sub.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                  ),
+                  color = if (sub.isCompleted) {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                  } else {
+                    MaterialTheme.colorScheme.onSurface
+                  },
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                  onClick = { onDeleteSubtask(sub) },
+                  modifier = Modifier.testTag("delete_subtask_button_${sub.id}"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "Delete subtask",
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              }
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            OutlinedTextField(
+              value = newSubtaskTitle,
+              onValueChange = { newSubtaskTitle = it },
+              label = { Text("Add subtask") },
+              singleLine = true,
+              keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                imeAction = ImeAction.Done,
+              ),
+              keyboardActions = KeyboardActions(onDone = { submitNewSubtask() }),
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier
+                .weight(1f)
+                .testTag("subtask_input"),
+            )
+            IconButton(
+              onClick = { submitNewSubtask() },
+              enabled = newSubtaskTitle.isNotBlank(),
+              modifier = Modifier
+                .size(48.dp)
+                .testTag("add_subtask_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = "Add subtask",
+              )
+            }
+          }
+        }
       }
 
       if (liveActions.isNotEmpty()) {
@@ -365,7 +923,22 @@ fun TaskEditorBottomSheet(
         }
 
         Button(
-          onClick = { onSave(task.id, title, notes, dueDate, task.listName) },
+          onClick = {
+            when {
+              task.id == 0L && pendingSubtasks.isNotEmpty() && onSaveNewWithDetails != null -> {
+                onSaveNewWithDetails(title, notes, dueDate, dueTime, task.listName, pendingSubtasks, recurrenceRule)
+              }
+              task.id == 0L && pendingSubtasks.isNotEmpty() && onSaveNewWithSubtasks != null -> {
+                onSaveNewWithSubtasks(title, notes, dueDate, task.listName, pendingSubtasks)
+              }
+              onSaveWithDetails != null -> {
+                onSaveWithDetails(task.id, title, notes, dueDate, dueTime, task.listName, recurrenceRule)
+              }
+              else -> {
+                onSave(task.id, title, notes, dueDate, task.listName)
+              }
+            }
+          },
           enabled = title.isNotBlank(),
           modifier = Modifier.testTag("task_save_button"),
         ) {

@@ -1,12 +1,16 @@
 package com.example.data.local
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.domain.model.TaskItem
 import java.time.LocalDate
 import java.time.LocalTime
 
-@Entity(tableName = "tasks")
+@Entity(
+  tableName = "tasks",
+  indices = [Index(value = ["parentTaskId"])],
+)
 data class TaskEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0,
   val title: String,
@@ -16,6 +20,8 @@ data class TaskEntity(
   val isCompleted: Boolean = false,
   val listName: String = "My Tasks",
   val createdAtMillis: Long = System.currentTimeMillis(),
+  val parentTaskId: Long? = null,
+  val recurrenceRule: String? = null,
 ) {
   fun toDomain(): TaskItem =
     TaskItem(
@@ -27,6 +33,8 @@ data class TaskEntity(
       isCompleted = isCompleted,
       listName = listName,
       createdAtMillis = createdAtMillis,
+      parentTaskId = parentTaskId,
+      recurrenceRule = recurrenceRule,
     )
 
   companion object {
@@ -40,6 +48,8 @@ data class TaskEntity(
         isCompleted = item.isCompleted,
         listName = item.listName,
         createdAtMillis = item.createdAtMillis,
+        parentTaskId = item.parentTaskId,
+        recurrenceRule = item.recurrenceRule,
       )
   }
 }

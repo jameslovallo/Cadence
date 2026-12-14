@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Directions
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
+import com.example.domain.model.formatRecurrenceLabel
 import com.example.ui.theme.TabularTimeTextStyle
 import com.example.ui.theme.rememberEventAccentColor
 import java.time.Instant
@@ -62,6 +64,7 @@ import java.time.format.DateTimeFormatter
 private val TIME_12H = DateTimeFormatter.ofPattern("h:mm a")
 private val TIME_24H = DateTimeFormatter.ofPattern("HH:mm")
 private val OVERDUE_DATE_FORMATTER = DateTimeFormatter.ofPattern("MMM d")
+private val TASK_DUE_DATE_FORMATTER = DateTimeFormatter.ofPattern("EEE, MMM d")
 
 @Composable
 fun EventAgendaRow(
@@ -204,6 +207,7 @@ fun TaskAgendaRow(
   onClick: () -> Unit,
   onSmartAction: (SmartAction) -> Unit,
   modifier: Modifier = Modifier,
+  isSubtask: Boolean = false,
 ) {
   val isOverdue = !task.isCompleted && task.dueDate != null && task.dueDate.isBefore(today)
   val rowBg by animateColorAsState(
@@ -217,6 +221,12 @@ fun TaskAgendaRow(
 
   val primaryActions = task.smartActions.take(2)
   val formatter = if (use24HourFormat) TIME_24H else TIME_12H
+  // Primary task title starts at 2.dp + 48.dp = 50.dp.
+  // For subtasks, an 18.dp checkbox icon centered in a 48.dp touch target starts 15.dp inside
+  // the IconButton, so start padding of 35.dp places its circle left edge cleanly at 50.dp.
+  val startPadding = if (isSubtask) 35.dp else 2.dp
+  val verticalPadding = if (isSubtask) 0.dp else 6.dp
+  val checkboxIconSize = if (isSubtask) 18.dp else 22.dp
 
   Row(
     modifier = modifier
@@ -224,7 +234,7 @@ fun TaskAgendaRow(
       .clip(RoundedCornerShape(14.dp))
       .background(rowBg)
       .clickable(onClick = onClick)
-      .padding(start = 2.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
+      .padding(start = startPadding, end = 12.dp, top = verticalPadding, bottom = verticalPadding)
       .testTag("task_row_${task.id}"),
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -246,15 +256,21 @@ fun TaskAgendaRow(
         } else {
           MaterialTheme.colorScheme.onSurfaceVariant
         },
-        modifier = Modifier.size(22.dp),
+        modifier = Modifier
+          .size(checkboxIconSize)
+          .testTag("task_checkbox_icon_${task.id}"),
       )
     }
 
     Column(modifier = Modifier.weight(1f)) {
+      val baseTitleStyle = if (isSubtask) {
+        MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Normal)
+      } else {
+        MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+      }
       Text(
         text = task.title,
-        style = MaterialTheme.typography.bodyLarge.copy(
-          fontWeight = FontWeight.Medium,
+        style = baseTitleStyle.copy(
           textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
         ),
         color = if (task.isCompleted) {
@@ -264,19 +280,71 @@ fun TaskAgendaRow(
         },
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag("task_title_${task.id}"),
       )
-      val metaParts = buildList {
-        if (isOverdue && task.dueDate != null) {
-          add("Overdue • ${task.dueDate.format(OVERDUE_DATE_FORMATTER)}")
+      val timeText = task.dueTime?.format(formatter)
+      val dueLabel = when {
+        isOverdue && task.dueDate != null -> {
+          val base = "Overdue • ${task.dueDate.format(OVERDUE_DATE_FORMATTER)}"
+          if (timeText != null) "$base • $timeText" else base
         }
-        task.dueTime?.let { add(it.format(formatter)) }
-        if (task.notes.isNotBlank()) add(task.notes)
+        task.dueDate != null -> {
+          val dayLabel = when (task.dueDate) {
+            today -> "Today"
+            today.plusDays(1) -> "Tomorrow"
+            today.minusDays(1) -> "Yesterday"
+            else -> task.dueDate.format(TASK_DUE_DATE_FORMATTER)
+          }
+          if (timeText != null) "$dayLabel • $timeText" else dayLabel
+        }
+        timeText != null -> timeText
+        else -> null
       }
-      if (metaParts.isNotEmpty()) {
+      val recurrenceLabel = formatRecurrenceLabel(task.recurrenceRule)
+
+      if (dueLabel != null || recurrenceLabel != null) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          if (dueLabel != null) {
+            Text(
+              text = dueLabel,
+              style = MaterialTheme.typography.bodySmall,
+              color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.testTag("task_due_${task.id}"),
+            )
+          }
+          if (recurrenceLabel != null) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(3.dp),
+              modifier = Modifier.testTag("task_recurring_${task.id}"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.Repeat,
+                contentDescription = "Recurring: $recurrenceLabel",
+                tint = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(13.dp),
+              )
+              Text(
+                text = recurrenceLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+        }
+      }
+      if (task.notes.isNotBlank()) {
         Text(
-          text = metaParts.joinToString(" • "),
+          text = task.notes,
           style = MaterialTheme.typography.bodySmall,
-          color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
