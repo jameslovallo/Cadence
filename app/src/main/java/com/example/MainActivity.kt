@@ -368,6 +368,9 @@ class MainActivity : ComponentActivity() {
             onSetShowCompletedTasks = viewModel::setShowCompletedTasks,
             onSetUse24HourFormat = viewModel::setUse24HourFormat,
             onSetShowWeekNumbers = viewModel::setShowWeekNumbers,
+            onAddCalendarEventFilter = viewModel::addCalendarEventFilter,
+            onUpdateCalendarEventFilter = viewModel::updateCalendarEventFilter,
+            onRemoveCalendarEventFilter = viewModel::removeCalendarEventFilter,
           )
         }
       }

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,15 +19,21 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -34,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
@@ -47,13 +55,26 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.domain.model.CalendarAccountInfo
+import com.example.domain.model.CalendarEventFilter
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
 import com.example.domain.model.organizeTasksWithSubtasks
@@ -337,6 +358,9 @@ fun SettingsScreen(
   onSetShowCompletedTasks: (Boolean) -> Unit,
   onSetUse24HourFormat: (Boolean) -> Unit,
   onSetShowWeekNumbers: (Boolean) -> Unit,
+  onAddCalendarEventFilter: (Long, String) -> Unit = { _, _ -> },
+  onUpdateCalendarEventFilter: (String, Long, String) -> Unit = { _, _, _ -> },
+  onRemoveCalendarEventFilter: (String) -> Unit = {},
 ) {
   LazyColumn(
     modifier = Modifier
@@ -465,6 +489,16 @@ fun SettingsScreen(
           }
         }
 
+        // Event Filters
+        EventFiltersCard(
+          hasCalendarPermission = uiState.hasCalendarPermission,
+          calendars = uiState.calendars,
+          filters = uiState.preferences.eventFilters,
+          onAddFilter = onAddCalendarEventFilter,
+          onUpdateFilter = onUpdateCalendarEventFilter,
+          onRemoveFilter = onRemoveCalendarEventFilter,
+        )
+
         // Display Preferences
         Surface(
           color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -498,6 +532,245 @@ fun SettingsScreen(
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun EventFiltersCard(
+  hasCalendarPermission: Boolean,
+  calendars: List<CalendarAccountInfo>,
+  filters: List<CalendarEventFilter>,
+  onAddFilter: (Long, String) -> Unit,
+  onUpdateFilter: (String, Long, String) -> Unit,
+  onRemoveFilter: (String) -> Unit,
+) {
+  var shouldFocusNewestFilter by remember { mutableStateOf(false) }
+
+  Surface(
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    shape = RoundedCornerShape(20.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("settings_event_filters_card"),
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          text = "Event Filters",
+          style = MaterialTheme.typography.titleSmall,
+          color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+          text = "Ignore events with matching text in a selected calendar.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+
+      if (filters.isEmpty()) {
+        val emptyHint = if (!hasCalendarPermission && calendars.isEmpty()) {
+          "Allow Calendar access above to filter events by calendar."
+        } else if (calendars.isEmpty()) {
+          "No device calendars available to filter yet."
+        } else {
+          "No event filters added yet."
+        }
+        Text(
+          text = emptyHint,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      } else {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          filters.forEachIndexed { index, filter ->
+            key(filter.id) {
+              val requestInitialFocus = shouldFocusNewestFilter && index == filters.lastIndex
+              EventFilterRow(
+                filter = filter,
+                calendars = calendars,
+                requestInitialFocus = requestInitialFocus,
+                onInitialFocusConsumed = { shouldFocusNewestFilter = false },
+                onUpdateFilter = onUpdateFilter,
+                onRemoveFilter = onRemoveFilter,
+              )
+            }
+          }
+        }
+      }
+
+      if (calendars.isNotEmpty()) {
+        val defaultCalendarId = (calendars.firstOrNull { it.isVisible } ?: calendars.first()).id
+        FilledTonalButton(
+          onClick = {
+            shouldFocusNewestFilter = true
+            onAddFilter(defaultCalendarId, "")
+          },
+          modifier = Modifier.testTag("add_event_filter_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Add,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Add filter")
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun EventFilterRow(
+  filter: CalendarEventFilter,
+  calendars: List<CalendarAccountInfo>,
+  requestInitialFocus: Boolean,
+  onInitialFocusConsumed: () -> Unit,
+  onUpdateFilter: (String, Long, String) -> Unit,
+  onRemoveFilter: (String) -> Unit,
+) {
+  var textValue by remember(filter.id) { mutableStateOf(filter.text) }
+  var isFocused by remember(filter.id) { mutableStateOf(false) }
+  var isCalendarMenuExpanded by remember(filter.id) { mutableStateOf(false) }
+  val focusRequester = remember(filter.id) { FocusRequester() }
+  val focusManager = LocalFocusManager.current
+
+  LaunchedEffect(filter.text, isFocused) {
+    if (!isFocused && textValue != filter.text) {
+      textValue = filter.text
+    }
+  }
+
+  LaunchedEffect(requestInitialFocus) {
+    if (requestInitialFocus) {
+      focusRequester.requestFocus()
+      onInitialFocusConsumed()
+    }
+  }
+
+  val selectedCalendar = calendars.firstOrNull { it.id == filter.calendarId }
+  val calendarLabel = selectedCalendar?.displayName ?: "Calendar #${filter.calendarId}"
+
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("event_filter_row_${filter.id}"),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    OutlinedTextField(
+      value = textValue,
+      onValueChange = { next ->
+        textValue = next
+        onUpdateFilter(filter.id, filter.calendarId, next)
+      },
+      placeholder = {
+        Text(
+          text = "Filter text",
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      },
+      singleLine = true,
+      shape = RoundedCornerShape(14.dp),
+      keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+      keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+      modifier = Modifier
+        .weight(1f)
+        .focusRequester(focusRequester)
+        .onFocusChanged { isFocused = it.isFocused }
+        .testTag("event_filter_input_${filter.id}"),
+    )
+
+    Box {
+      Surface(
+        onClick = { if (calendars.isNotEmpty()) isCalendarMenuExpanded = true },
+        enabled = calendars.isNotEmpty(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+          .widthIn(min = 104.dp, max = 144.dp)
+          .height(56.dp)
+          .testTag("event_filter_calendar_dropdown_${filter.id}"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          if (selectedCalendar != null) {
+            Box(
+              modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(rememberEventAccentColor(selectedCalendar.colorInt)),
+            )
+          }
+          Text(
+            text = calendarLabel,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+          )
+          Icon(
+            imageVector = Icons.Outlined.KeyboardArrowDown,
+            contentDescription = "Choose calendar for filter",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      }
+
+      DropdownMenu(
+        expanded = isCalendarMenuExpanded,
+        onDismissRequest = { isCalendarMenuExpanded = false },
+      ) {
+        calendars.forEach { cal ->
+          DropdownMenuItem(
+            text = {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Box(
+                  modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(rememberEventAccentColor(cal.colorInt)),
+                )
+                Text(
+                  text = cal.displayName,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            },
+            onClick = {
+              isCalendarMenuExpanded = false
+              onUpdateFilter(filter.id, cal.id, textValue)
+            },
+            modifier = Modifier.testTag("event_filter_calendar_option_${filter.id}_${cal.id}"),
+          )
+        }
+      }
+    }
+
+    IconButton(
+      onClick = { onRemoveFilter(filter.id) },
+      modifier = Modifier.testTag("remove_event_filter_${filter.id}"),
+    ) {
+      Icon(
+        imageVector = Icons.Outlined.Close,
+        contentDescription = "Remove filter",
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
     }
   }
 }

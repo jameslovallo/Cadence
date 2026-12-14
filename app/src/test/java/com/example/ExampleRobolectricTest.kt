@@ -35,11 +35,13 @@ import com.example.data.local.RoomTaskRepository
 import com.example.data.prefs.UserPreferences
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
+import com.example.domain.model.CalendarEventFilter
 import com.example.domain.model.MeetingProvider
 import com.example.domain.model.NaturalLanguageDraft
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
 import com.example.domain.model.TaskListInfo
+import com.example.domain.model.shouldIgnoreCalendarEvent
 import com.example.domain.parser.NaturalLanguageParser
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.agenda.AgendaUiState
@@ -1520,5 +1522,141 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("task_recurring_301", useUnmergedTree = true)
       .assertIsDisplayed()
       .assert(hasAnyDescendant(androidx.compose.ui.test.hasText("Weekly")))
+  }
+
+  @Test
+  fun `settings event filters have one-line text field and calendar dropdown and filter events by calendar`() {
+    val today = LocalDate.of(2026, 12, 14)
+    val startMillis = today.atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val endMillis = today.atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    val calendars = listOf(
+      CalendarAccountInfo(1L, "Personal", "p@gmail.com", 0xFF2E7D32.toInt()),
+      CalendarAccountInfo(2L, "Work", "w@corp.com", 0xFF1B5E7A.toInt()),
+    )
+    val workHoldEvent = CalendarEvent(
+      id = 501L,
+      calendarId = 2L,
+      calendarName = "Work",
+      title = "Lunch Hold",
+      description = "",
+      location = "",
+      startMillis = startMillis,
+      endMillis = endMillis,
+      allDay = false,
+      colorInt = 0xFF1B5E7A.toInt(),
+    )
+    val personalHoldEvent = workHoldEvent.copy(
+      id = 502L,
+      calendarId = 1L,
+      calendarName = "Personal",
+      title = "Personal Hold",
+    )
+    val allEvents = listOf(workHoldEvent, personalHoldEvent)
+
+    var currentSection by mutableStateOf(AppSection.SETTINGS)
+    var filters by mutableStateOf<List<CalendarEventFilter>>(emptyList())
+    var nextFilterNumber = 1
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        val visibleEvents = allEvents.filterNot { shouldIgnoreCalendarEvent(it, filters) }
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            currentSection = currentSection,
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+            calendars = calendars,
+            eventsByDate = if (visibleEvents.isEmpty()) emptyMap() else mapOf(today to visibleEvents),
+            preferences = UserPreferences(eventFilters = filters),
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = { currentSection = it },
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+          onAddCalendarEventFilter = { calendarId, text ->
+            val id = "filter_${nextFilterNumber++}"
+            filters = filters + CalendarEventFilter(id = id, calendarId = calendarId, text = text)
+          },
+          onUpdateCalendarEventFilter = { id, calendarId, text ->
+            filters = filters.map {
+              if (it.id == id) it.copy(calendarId = calendarId, text = text) else it
+            }
+          },
+          onRemoveCalendarEventFilter = { id ->
+            filters = filters.filterNot { it.id == id }
+          },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("add_event_filter_button").performClick()
+    composeTestRule.waitForIdle()
+
+    val inputNode = composeTestRule.onNodeWithTag("event_filter_input_filter_1")
+    val dropdownNode = composeTestRule.onNodeWithTag("event_filter_calendar_dropdown_filter_1")
+    inputNode.assertIsDisplayed()
+    dropdownNode.assertIsDisplayed()
+
+    // Text field and calendar dropdown sit on the same horizontal line
+    val inputBounds = inputNode.getUnclippedBoundsInRoot()
+    val dropdownBounds = dropdownNode.getUnclippedBoundsInRoot()
+    assertTrue(dropdownBounds.left.value > inputBounds.right.value)
+    assertEquals(inputBounds.top.value, dropdownBounds.top.value, 6f)
+
+    // Type filter text and choose "Work" calendar in the dropdown
+    inputNode.performTextInput("Hold")
+    dropdownNode.performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("event_filter_calendar_option_filter_1_2").performClick()
+    composeTestRule.waitForIdle()
+
+    // Switch to Agenda: Work "Lunch Hold" is ignored, Personal "Personal Hold" remains visible
+    composeTestRule.onNodeWithTag("navigation_agenda").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Lunch Hold").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Personal Hold").assertIsDisplayed()
+
+    // Return to Settings and remove the filter; Work "Lunch Hold" is visible again
+    composeTestRule.onNodeWithTag("navigation_settings").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("remove_event_filter_filter_1").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("event_filter_row_filter_1").assertDoesNotExist()
+
+    composeTestRule.onNodeWithTag("navigation_agenda").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Lunch Hold").assertIsDisplayed()
   }
 }

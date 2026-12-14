@@ -170,6 +170,9 @@ fun CadenceRootScreen(
   onSelectQuickAddTaskList: (TaskListInfo) -> Unit = {},
   onSaveTaskWithDetails: ((Long, String, String, LocalDate?, LocalTime?, String, String?) -> Unit)? = null,
   onSaveNewTaskWithDetails: ((String, String, LocalDate?, LocalTime?, String, List<String>, String?) -> Unit)? = null,
+  onAddCalendarEventFilter: (Long, String) -> Unit = { _, _ -> },
+  onUpdateCalendarEventFilter: (String, Long, String) -> Unit = { _, _, _ -> },
+  onRemoveCalendarEventFilter: (String) -> Unit = {},
   adaptiveInfo: androidx.compose.material3.adaptive.WindowAdaptiveInfo = currentWindowAdaptiveInfo(),
 ) {
   val widthSizeClass = adaptiveInfo.windowSizeClass.windowWidthSizeClass
@@ -255,6 +258,9 @@ fun CadenceRootScreen(
               onSetShowCompletedTasks = onSetShowCompletedTasks,
               onSetUse24HourFormat = onSetUse24HourFormat,
               onSetShowWeekNumbers = onSetShowWeekNumbers,
+              onAddCalendarEventFilter = onAddCalendarEventFilter,
+              onUpdateCalendarEventFilter = onUpdateCalendarEventFilter,
+              onRemoveCalendarEventFilter = onRemoveCalendarEventFilter,
             )
           }
         }

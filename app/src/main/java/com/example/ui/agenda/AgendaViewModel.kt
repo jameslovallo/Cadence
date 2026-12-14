@@ -14,6 +14,7 @@ import com.example.domain.model.CalendarEvent
 import com.example.domain.model.NaturalLanguageDraft
 import com.example.domain.model.TaskItem
 import com.example.domain.model.TaskListInfo
+import com.example.domain.model.shouldIgnoreCalendarEvent
 import com.example.domain.parser.NaturalLanguageParser
 import com.example.domain.parser.SmartActionExtractor
 import java.time.Instant
@@ -163,16 +164,23 @@ class AgendaViewModel(
           .thenByDescending { it.createdAtMillis }
       )
 
-    val filteredEventsByDate = if (query.isEmpty()) {
-      state.eventsByDate
-    } else {
-      state.eventsByDate.mapValues { (_, list) ->
+    val filteredEventsByDate = state.eventsByDate
+      .mapValues { (_, list) ->
         list.filter { event ->
-          event.title.lowercase().contains(query) ||
-            event.location.lowercase().contains(query) ||
-            event.description.lowercase().contains(query)
+          !shouldIgnoreCalendarEvent(event, prefs.eventFilters) &&
+            (query.isEmpty() ||
+              event.title.lowercase().contains(query) ||
+              event.location.lowercase().contains(query) ||
+              event.description.lowercase().contains(query))
         }
-      }.filterValues { it.isNotEmpty() }
+      }
+      .filterValues { it.isNotEmpty() }
+
+    val visibleInspectedItem = when (val inspected = state.inspectedItem) {
+      is InspectableItem.Event -> {
+        if (shouldIgnoreCalendarEvent(inspected.event, prefs.eventFilters)) null else inspected
+      }
+      else -> inspected
     }
 
     val availableTaskLists = buildAvailableTaskLists(
@@ -231,7 +239,7 @@ class AgendaViewModel(
       tasks = mergedTasks,
       preferences = prefs,
       isLoadingEvents = state.isLoadingEvents,
-      inspectedItem = state.inspectedItem,
+      inspectedItem = visibleInspectedItem,
       isQuickAddOpen = state.isQuickAddOpen,
       quickAddInput = state.quickAddInput,
       quickAddForceTask = state.quickAddForceTask,
@@ -933,6 +941,24 @@ class AgendaViewModel(
   fun dismissContactsPrompt() {
     viewModelScope.launch {
       preferencesRepository.dismissContactsPrompt()
+    }
+  }
+
+  fun addCalendarEventFilter(calendarId: Long, text: String = "") {
+    viewModelScope.launch {
+      preferencesRepository.addCalendarEventFilter(calendarId, text)
+    }
+  }
+
+  fun updateCalendarEventFilter(filterId: String, calendarId: Long, text: String) {
+    viewModelScope.launch {
+      preferencesRepository.updateCalendarEventFilter(filterId, calendarId, text)
+    }
+  }
+
+  fun removeCalendarEventFilter(filterId: String) {
+    viewModelScope.launch {
+      preferencesRepository.removeCalendarEventFilter(filterId)
     }
   }
 

@@ -79,6 +79,28 @@ data class CalendarEvent(
   val smartActions: List<SmartAction> = emptyList(),
 )
 
+data class CalendarEventFilter(
+  val id: String,
+  val calendarId: Long,
+  val text: String,
+)
+
+fun shouldIgnoreCalendarEvent(
+  event: CalendarEvent,
+  filters: List<CalendarEventFilter>,
+): Boolean {
+  if (filters.isEmpty()) return false
+  return filters.any { filter ->
+    if (filter.calendarId != event.calendarId) return@any false
+    val needle = filter.text.trim()
+    needle.isNotEmpty() && (
+      event.title.contains(needle, ignoreCase = true) ||
+        event.location.contains(needle, ignoreCase = true) ||
+        event.description.contains(needle, ignoreCase = true)
+      )
+  }
+}
+
 data class TaskItem(
   val id: Long,
   val title: String,
