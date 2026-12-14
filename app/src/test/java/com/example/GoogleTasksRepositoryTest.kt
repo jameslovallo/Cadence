@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.tasks.GoogleTasksAuthorizationException
 import com.example.data.tasks.RestGoogleTasksRepository
 import com.example.domain.model.SmartAction
 import com.example.domain.parser.SmartActionExtractor
@@ -140,6 +141,37 @@ class GoogleTasksRepositoryTest {
     )
     assertEquals("Work", tasks.first { it.title == "First work task" }.listName)
     assertEquals("Personal", tasks.first { it.title == "Personal task" }.listName)
+  }
+
+  @Test
+  fun `fetchTasks reports expired credentials without exposing raw error response`() = runBlocking {
+    val apiError = """
+      {
+        "error": {
+          "code": 401,
+          "message": "Request had invalid authentication credentials.",
+          "status": "UNAUTHENTICATED"
+        }
+      }
+    """.trimIndent()
+    val fakeClient = OkHttpClient.Builder()
+      .addInterceptor(Interceptor { chain ->
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(401)
+          .message("Unauthorized")
+          .body(apiError.toResponseBody("application/json".toMediaType()))
+          .build()
+      })
+      .build()
+    val repo = RestGoogleTasksRepository(SmartActionExtractor(), fakeClient)
+
+    val error = repo.fetchTasks("expired-token").exceptionOrNull()
+
+    assertTrue(error is GoogleTasksAuthorizationException)
+    assertTrue(error?.message.orEmpty().contains("expired", ignoreCase = true))
+    assertTrue(!error?.message.orEmpty().contains("\"error\""))
   }
 
   @Test

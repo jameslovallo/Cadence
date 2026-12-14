@@ -36,6 +36,8 @@ interface GoogleTasksRepository {
   ): Result<TaskItem>
 }
 
+class GoogleTasksAuthorizationException(message: String) : IOException(message)
+
 class RestGoogleTasksRepository(
   private val smartActionExtractor: SmartActionExtractor,
   private val client: OkHttpClient = OkHttpClient(),
@@ -138,7 +140,7 @@ class RestGoogleTasksRepository(
         .build()
       client.newCall(request).execute().use { response ->
         if (!response.isSuccessful) {
-          throw IOException("Google Tasks update failed (${response.code})")
+          throw requestError("update", response.code)
         }
       }
     }
@@ -157,7 +159,7 @@ class RestGoogleTasksRepository(
         .build()
       client.newCall(request).execute().use { response ->
         if (!response.isSuccessful) {
-          throw IOException("Google Tasks delete failed (${response.code})")
+          throw requestError("delete", response.code)
         }
       }
     }
@@ -183,7 +185,7 @@ class RestGoogleTasksRepository(
       client.newCall(request).execute().use { response ->
         val bodyStr = response.body?.string().orEmpty()
         if (!response.isSuccessful) {
-          throw IOException("Google Tasks create failed (${response.code})")
+          throw requestError("create", response.code)
         }
         val obj = JSONObject(bodyStr)
         val taskId = obj.getString("id")
@@ -214,11 +216,20 @@ class RestGoogleTasksRepository(
     client.newCall(request).execute().use { response ->
       val body = response.body?.string().orEmpty()
       if (!response.isSuccessful) {
-        throw IOException("Google Tasks API error ${response.code}: $body")
+        throw requestError("API request", response.code)
       }
       return JSONObject(body)
     }
   }
+
+  private fun requestError(operation: String, statusCode: Int): IOException =
+    if (statusCode == 401) {
+      GoogleTasksAuthorizationException(
+        "Google Tasks access expired or was revoked. Reconnecting to Google…",
+      )
+    } else {
+      IOException("Google Tasks $operation failed ($statusCode).")
+    }
 
   private fun withPageToken(url: String, pageToken: String?): String =
     url.toHttpUrl().newBuilder().apply {

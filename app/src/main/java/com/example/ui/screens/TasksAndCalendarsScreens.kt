@@ -274,7 +274,9 @@ private fun TaskListItemRow(
     )
     SwipeToDismissBox(
       state = dismissState,
-      modifier = Modifier.fillMaxWidth(),
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("task_swipe_container_${task.id}"),
       enableDismissFromStartToEnd = false,
       backgroundContent = {
         Box(
@@ -293,15 +295,17 @@ private fun TaskListItemRow(
         }
       },
     ) {
-      TaskAgendaRow(
-        task = task,
-        today = today,
-        use24HourFormat = use24HourFormat,
-        isSelected = false,
-        onToggleComplete = onToggleComplete,
-        onClick = onClick,
-        onSmartAction = onSmartAction,
-      )
+      Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        TaskAgendaRow(
+          task = task,
+          today = today,
+          use24HourFormat = use24HourFormat,
+          isSelected = false,
+          onToggleComplete = onToggleComplete,
+          onClick = onClick,
+          onSmartAction = onSmartAction,
+        )
+      }
     }
   }
 }

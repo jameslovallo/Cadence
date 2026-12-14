@@ -54,6 +54,7 @@ import com.example.ui.agenda.AgendaViewModel
 import com.example.ui.screens.CadenceRootScreen
 import com.example.ui.theme.CadenceTheme
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
@@ -105,6 +106,13 @@ class MainActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         var isSearchVisible by rememberSaveable { mutableStateOf(false) }
         var hasPromptedInitialCalendar by rememberSaveable { mutableStateOf(false) }
+        var googleTasksAccessToken by remember { mutableStateOf<String?>(null) }
+        var hasRetriedGoogleTasksAuthorization by remember { mutableStateOf(false) }
+
+        fun onGoogleTasksAccessToken(token: String) {
+          googleTasksAccessToken = token
+          viewModel.onGoogleTasksTokenReceived(token)
+        }
 
         fun checkPermission(permission: String): Boolean {
           return ContextCompat.checkSelfPermission(this, permission) ==
@@ -138,7 +146,7 @@ class MainActivity : ComponentActivity() {
             }.onSuccess { authResult ->
               val token = authResult.accessToken
               if (!token.isNullOrBlank()) {
-                viewModel.onGoogleTasksTokenReceived(token)
+                onGoogleTasksAccessToken(token)
               } else {
                 viewModel.onGoogleTasksAuthFailed("Google did not return a Tasks access token.")
               }
@@ -171,7 +179,7 @@ class MainActivity : ComponentActivity() {
               } else {
                 val token = authResult.accessToken
                 if (!token.isNullOrBlank()) {
-                  viewModel.onGoogleTasksTokenReceived(token)
+                  onGoogleTasksAccessToken(token)
                 }
               }
             }
@@ -188,6 +196,39 @@ class MainActivity : ComponentActivity() {
                 viewModel.onGoogleTasksAuthFailed(message)
               }
             }
+        }
+
+        LaunchedEffect(uiState.googleTasksNeedsReauthorization, googleTasksAccessToken) {
+          val rejectedToken = googleTasksAccessToken ?: return@LaunchedEffect
+          if (!uiState.googleTasksNeedsReauthorization || hasRetriedGoogleTasksAuthorization) {
+            return@LaunchedEffect
+          }
+
+          hasRetriedGoogleTasksAuthorization = true
+          authorizationClient.clearToken(
+            ClearTokenRequest.builder().setToken(rejectedToken).build(),
+          ).addOnSuccessListener {
+            googleTasksAccessToken = null
+            requestGoogleTasksAuthorization(interactive = true)
+          }.addOnFailureListener {
+            viewModel.onGoogleTasksAuthFailed(
+              "Google Tasks authorization expired. Select Connect to sign in again.",
+            )
+          }
+        }
+
+        LaunchedEffect(
+          uiState.isGoogleTasksConnected,
+          uiState.isSyncingGoogleTasks,
+          uiState.googleTasksError,
+        ) {
+          if (
+            uiState.isGoogleTasksConnected &&
+            !uiState.isSyncingGoogleTasks &&
+            uiState.googleTasksError == null
+          ) {
+            hasRetriedGoogleTasksAuthorization = false
+          }
         }
 
         // Request only READ_CALENDAR initially if not yet granted, and check silent Google Tasks auth
@@ -303,6 +344,7 @@ class MainActivity : ComponentActivity() {
               handleOutcome(actionLauncher.openGoogleTask(task))
             },
             onConnectGoogleTasks = {
+              hasRetriedGoogleTasksAuthorization = false
               requestGoogleTasksAuthorization(interactive = true)
             },
             onRefreshGoogleTasks = viewModel::refreshGoogleTasks,

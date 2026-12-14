@@ -7,6 +7,7 @@ import com.example.data.calendar.CalendarRepository
 import com.example.data.local.TaskRepository
 import com.example.data.prefs.UserPreferences
 import com.example.data.prefs.UserPreferencesRepository
+import com.example.data.tasks.GoogleTasksAuthorizationException
 import com.example.data.tasks.GoogleTasksRepository
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
@@ -55,6 +56,7 @@ data class AgendaUiState(
   val isGoogleTasksConnected: Boolean = false,
   val isSyncingGoogleTasks: Boolean = false,
   val googleTasksError: String? = null,
+  val googleTasksNeedsReauthorization: Boolean = false,
   val calendars: List<CalendarAccountInfo> = emptyList(),
   val eventsByDate: Map<LocalDate, List<CalendarEvent>> = emptyMap(),
   val tasks: List<TaskItem> = emptyList(),
@@ -110,6 +112,7 @@ class AgendaViewModel(
     val isConnected: Boolean = false,
     val isSyncing: Boolean = false,
     val errorMessage: String? = null,
+    val needsReauthorization: Boolean = false,
     val tasks: List<TaskItem> = emptyList(),
   )
 
@@ -182,6 +185,7 @@ class AgendaViewModel(
       isGoogleTasksConnected = gtState.isConnected,
       isSyncingGoogleTasks = gtState.isSyncing,
       googleTasksError = gtState.errorMessage,
+      googleTasksNeedsReauthorization = gtState.needsReauthorization,
       calendars = state.calendars,
       eventsByDate = filteredEventsByDate,
       tasks = mergedTasks,
@@ -319,7 +323,12 @@ class AgendaViewModel(
   fun onGoogleTasksTokenReceived(accessToken: String) {
     googleTasksAccessToken = accessToken
     googleTasksState.update {
-      it.copy(isConnected = true, isSyncing = true, errorMessage = null)
+      it.copy(
+        isConnected = true,
+        isSyncing = true,
+        errorMessage = null,
+        needsReauthorization = false,
+      )
     }
     viewModelScope.launch {
       syncGoogleTasksInternal(accessToken)
@@ -357,10 +366,13 @@ class AgendaViewModel(
         }
       }
       .onFailure { error ->
+        val needsReauthorization = error is GoogleTasksAuthorizationException
         googleTasksState.update {
           it.copy(
+            isConnected = it.isConnected && !needsReauthorization,
             isSyncing = false,
             errorMessage = error.message ?: "Unable to sync Google Tasks.",
+            needsReauthorization = needsReauthorization,
           )
         }
       }
