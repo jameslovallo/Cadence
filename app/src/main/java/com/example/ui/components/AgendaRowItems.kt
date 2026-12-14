@@ -52,6 +52,7 @@ import com.example.domain.model.CalendarEvent
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
 import com.example.ui.theme.TabularTimeTextStyle
+import com.example.ui.theme.rememberEventAccentColor
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -71,11 +72,7 @@ fun EventAgendaRow(
   onSmartAction: (SmartAction) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val accentColor = if (event.colorInt != 0) {
-    Color(event.colorInt)
-  } else {
-    MaterialTheme.colorScheme.primary
-  }
+  val accentColor = rememberEventAccentColor(event.colorInt)
 
   val rowBg by animateColorAsState(
     targetValue = if (isSelected) {
@@ -122,7 +119,7 @@ fun EventAgendaRow(
         .width(3.dp)
         .height(32.dp)
         .clip(CircleShape)
-        .background(accentColor.copy(alpha = 0.85f)),
+        .background(accentColor),
     )
 
     Spacer(modifier = Modifier.width(10.dp))

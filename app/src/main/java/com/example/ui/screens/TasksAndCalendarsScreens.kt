@@ -52,7 +52,6 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.SmartAction
@@ -61,6 +60,7 @@ import com.example.ui.agenda.AgendaUiState
 import com.example.ui.components.ScreenHeader
 import com.example.ui.components.ScreenHeaderTitle
 import com.example.ui.components.TaskAgendaRow
+import com.example.ui.theme.rememberEventAccentColor
 import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -484,8 +484,7 @@ fun CalendarsAndSettingsScreen(
                         .size(12.dp)
                         .clip(CircleShape)
                         .background(
-                          if (cal.colorInt != 0) Color(cal.colorInt)
-                          else MaterialTheme.colorScheme.primary
+                          rememberEventAccentColor(cal.colorInt)
                         ),
                     )
                     Spacer(modifier = Modifier.width(12.dp))

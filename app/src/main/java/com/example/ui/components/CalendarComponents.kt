@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -74,6 +75,7 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.TaskItem
+import com.example.ui.theme.eventAccentColor
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -611,9 +613,10 @@ private fun DayIndicatorDots(
   showOverflowCount: Boolean,
   modifier: Modifier = Modifier,
 ) {
+  val fallbackColor = MaterialTheme.colorScheme.primary
+  val darkTheme = isSystemInDarkTheme()
   val eventColors = events.map { event ->
-    if (event.colorInt != 0) Color(event.colorInt).copy(alpha = 0.85f)
-    else MaterialTheme.colorScheme.primary
+    eventAccentColor(event.colorInt, darkTheme, fallbackColor)
   }
   val taskColor = MaterialTheme.colorScheme.tertiary
   val totalCount = eventColors.size + taskCount
