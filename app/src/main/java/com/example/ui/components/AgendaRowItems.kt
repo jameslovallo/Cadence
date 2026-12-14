@@ -398,11 +398,13 @@ fun TaskAgendaRow(
         else -> null
       }
       val recurrenceLabel = formatRecurrenceLabel(task.recurrenceRule)
+      val cleanNotes = task.notes.trim().replace(Regex("\\s+"), " ")
 
-      if (dueLabel != null || recurrenceLabel != null) {
+      if (dueLabel != null || recurrenceLabel != null || cleanNotes.isNotEmpty()) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
+          modifier = Modifier.testTag("task_details_${task.id}"),
         ) {
           if (dueLabel != null) {
             Text(
@@ -411,7 +413,15 @@ fun TaskAgendaRow(
               color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.testTag("task_due_${task.id}"),
+              modifier = Modifier
+                .then(
+                  if (recurrenceLabel == null && cleanNotes.isEmpty()) {
+                    Modifier.weight(1f, fill = false)
+                  } else {
+                    Modifier
+                  },
+                )
+                .testTag("task_due_${task.id}"),
             )
           }
           if (recurrenceLabel != null) {
@@ -435,16 +445,27 @@ fun TaskAgendaRow(
               )
             }
           }
+          if (cleanNotes.isNotEmpty()) {
+            if (dueLabel != null || recurrenceLabel != null) {
+              Text(
+                text = "•",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+              )
+            }
+            Text(
+              text = cleanNotes,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier
+                .weight(1f, fill = false)
+                .testTag("task_notes_${task.id}"),
+            )
+          }
         }
-      }
-      if (task.notes.isNotBlank()) {
-        Text(
-          text = task.notes,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
       }
     }
 

@@ -1778,4 +1778,74 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("event_indicator_901_middle_day", useUnmergedTree = true).assertIsDisplayed()
     composeTestRule.onNodeWithTag("event_indicator_901_last_day", useUnmergedTree = true).assertIsDisplayed()
   }
+
+  @Test
+  fun `task details always render due date and notes on a single horizontal line`() {
+    val today = LocalDate.of(2026, 12, 14)
+    val taskWithNotes = TaskItem(
+      id = 701L,
+      title = "Call Liberty Mutual",
+      notes = "1-800-290-8206\nAsk about policy",
+      dueDate = today,
+      dueTime = null,
+      isCompleted = false,
+      listName = "My Tasks",
+      createdAtMillis = 10L,
+    )
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+            tasks = listOf(taskWithNotes),
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    val dueBounds = composeTestRule.onNodeWithTag("task_due_701", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    val notesBounds = composeTestRule.onNodeWithTag("task_notes_701", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+
+    assertTrue(notesBounds.left.value > dueBounds.right.value)
+    assertEquals(dueBounds.top.value, notesBounds.top.value, 1.5f)
+  }
 }
