@@ -994,6 +994,8 @@ private fun AgendaStreamList(
   LazyColumn(
     state = listState,
     modifier = modifier
+      .navigationBarsPadding()
+      .padding(bottom = 10.dp)
       .fillMaxWidth()
       .testTag("agenda_stream"),
     contentPadding = PaddingValues(top = 20.dp, bottom = 96.dp),

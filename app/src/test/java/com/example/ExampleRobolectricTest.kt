@@ -339,9 +339,15 @@ class ExampleRobolectricTest {
     val dayHeader = composeTestRule
       .onNodeWithTag("day_header_$today")
       .getUnclippedBoundsInRoot()
+    val agendaStream = composeTestRule.onNodeWithTag("agenda_stream").getUnclippedBoundsInRoot()
+    val navigationCapsule = composeTestRule.onNodeWithTag("navigation_capsule").getUnclippedBoundsInRoot()
     composeTestRule.onNodeWithTag("navigation_capsule").assertIsDisplayed()
     composeTestRule.onNodeWithTag("floating_controls_scrim").assertIsDisplayed()
     composeTestRule.onNodeWithTag("quick_add_fab").assertIsDisplayed()
+    assertTrue(
+      "Agenda scroll viewport should end at the navigation capsule's bottom edge",
+      agendaStream.bottom.value <= navigationCapsule.bottom.value + 0.5f,
+    )
     composeTestRule.onNodeWithText("Quick Add").assertDoesNotExist()
     composeTestRule.runOnIdle { currentSection.value = AppSection.TASKS }
     val tasksTitle = composeTestRule.onNodeWithTag("screen_title_box").getUnclippedBoundsInRoot()
