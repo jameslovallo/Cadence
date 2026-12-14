@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -111,7 +112,8 @@ fun EventAgendaRow(
       .clip(RoundedCornerShape(14.dp))
       .background(rowBg)
       .clickable(onClick = onClick)
-      .padding(horizontal = 12.dp, vertical = 10.dp)
+      // No end padding so inline action buttons sit flush against the right edge.
+      .padding(start = 12.dp, top = 10.dp, bottom = 10.dp)
       .testTag("event_row_${event.id}"),
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -325,23 +327,30 @@ fun SubtleLineActionButton(
         .height(34.dp)
         .testTag("smart_action_${action.id}"),
     ) {
-      Row(
-        modifier = Modifier.padding(horizontal = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+      Box(
+        // Fill the Material minimum touch target width so the pill sits flush with the row edge
+        // while keeping a full-size tap area.
+        modifier = Modifier.widthIn(min = 48.dp),
+        contentAlignment = Alignment.Center,
       ) {
-        Icon(
-          imageVector = icon,
-          contentDescription = tooltipText,
-          modifier = Modifier.size(16.dp),
-        )
-        if (compactLabel != null) {
-          Text(
-            text = compactLabel,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
+          modifier = Modifier.padding(horizontal = 9.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+          Icon(
+            imageVector = icon,
+            contentDescription = tooltipText,
+            modifier = Modifier.size(16.dp),
           )
+          if (compactLabel != null) {
+            Text(
+              text = compactLabel,
+              style = MaterialTheme.typography.labelSmall,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
         }
       }
     }
