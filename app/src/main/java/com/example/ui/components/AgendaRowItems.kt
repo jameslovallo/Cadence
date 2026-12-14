@@ -145,14 +145,15 @@ fun EventAgendaRow(
       .testTag("event_row_${event.id}"),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    // Solid calendar color circle matching task checkbox size (22.dp inside 48.dp slot)
+    // Solid calendar color circle matching the rendered check circle in task rows
+    // (RadioButtonUnchecked draws a 20/24-scale circle inside its 22.dp icon box ≈ 18.dp)
     Box(
       modifier = Modifier.size(48.dp),
       contentAlignment = Alignment.Center,
     ) {
       Box(
         modifier = Modifier
-          .size(22.dp)
+          .size(18.dp)
           .clip(CircleShape)
           .background(accentColor)
           .testTag("event_indicator_${event.id}_${multiDayPosition.name.lowercase()}"),

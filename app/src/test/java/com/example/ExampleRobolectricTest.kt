@@ -939,13 +939,20 @@ class ExampleRobolectricTest {
       .onNodeWithTag("task_title_78", useUnmergedTree = true)
       .getUnclippedBoundsInRoot()
 
-    // Event indicator circle matches task checkbox icon dimensions & horizontal alignment
+    // Event indicator circle matches rendered task check circle diameter (20/24 of 22.dp ≈ 18.3.dp)
+    // and shares the same horizontal center and title left edge
+    val expectedVisibleTaskCircleDiameter =
+      (taskCircleBounds.right.value - taskCircleBounds.left.value) * (20f / 24f)
     assertEquals(
-      taskCircleBounds.right.value - taskCircleBounds.left.value,
+      expectedVisibleTaskCircleDiameter,
       eventCircleBounds.right.value - eventCircleBounds.left.value,
       0.5f,
     )
-    assertEquals(taskCircleBounds.left.value, eventCircleBounds.left.value, 0.5f)
+    assertEquals(
+      (taskCircleBounds.left.value + taskCircleBounds.right.value) / 2f,
+      (eventCircleBounds.left.value + eventCircleBounds.right.value) / 2f,
+      0.5f,
+    )
     assertEquals(taskTitleBounds.left.value, eventTitleBounds.left.value, 0.5f)
 
     // Event time range and calendar name share the single details line below the title
