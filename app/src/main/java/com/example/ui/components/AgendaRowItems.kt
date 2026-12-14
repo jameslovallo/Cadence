@@ -112,8 +112,7 @@ fun EventAgendaRow(
       .clip(RoundedCornerShape(14.dp))
       .background(rowBg)
       .clickable(onClick = onClick)
-      // No end padding so inline action buttons sit flush against the right edge.
-      .padding(start = 12.dp, top = 10.dp, bottom = 10.dp)
+      .padding(horizontal = 12.dp, vertical = 10.dp)
       .testTag("event_row_${event.id}"),
     verticalAlignment = Alignment.CenterVertically,
   ) {

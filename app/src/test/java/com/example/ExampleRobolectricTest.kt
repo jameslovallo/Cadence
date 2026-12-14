@@ -178,10 +178,11 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("smart_action_nav_1").performClick()
     assertEquals("nav_1", lastAction?.id)
 
-    // Event action buttons should sit flush with the right edge of the event row.
+    // Event action buttons should align with the row's 12dp content inset (the divider edge),
+    // not overhang it.
     val eventRowBounds = composeTestRule.onNodeWithTag("event_row_42").getUnclippedBoundsInRoot()
     val actionButtonBounds = composeTestRule.onNodeWithTag("smart_action_nav_1").getUnclippedBoundsInRoot()
-    assertEquals(eventRowBounds.right.value, actionButtonBounds.right.value, 0.5f)
+    assertEquals(eventRowBounds.right.value - 12f, actionButtonBounds.right.value, 0.5f)
 
     composeTestRule.onNodeWithTag("smart_action_email_1").performClick()
     assertEquals("email_1", lastAction?.id)
