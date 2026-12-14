@@ -365,8 +365,8 @@ fun CadenceRootScreen(
       task = editing,
       smartActionExtractor = smartActionExtractor,
       onDismiss = onCloseTaskEditor,
-      onSave = { id, title, notes, dueDate, dueTime, listName ->
-        onSaveTask(id, title, notes, dueDate, dueTime, listName)
+      onSave = { id, title, notes, dueDate, listName ->
+        onSaveTask(id, title, notes, dueDate, editing.dueTime, listName)
       },
       onDelete = onDeleteTask,
       onOpenGoogleTasks = {
@@ -578,7 +578,6 @@ private fun AgendaAdaptiveScreen(
           onToggleTaskCompleted = onToggleTaskCompleted,
           onExecuteSmartAction = onExecuteSmartAction,
           onCreateEventInGoogleCalendar = onCreateEventInGoogleCalendar,
-          onEditGoogleTaskSchedule = { task -> onOpenTaskEditor(task) },
           onOpenTaskEditor = { onOpenTaskEditor(null) },
           modifier = Modifier.weight(1f),
         )
@@ -692,7 +691,6 @@ private fun AgendaAdaptiveScreen(
           onToggleTaskCompleted = onToggleTaskCompleted,
           onExecuteSmartAction = onExecuteSmartAction,
           onCreateEventInGoogleCalendar = onCreateEventInGoogleCalendar,
-          onEditGoogleTaskSchedule = { task -> onOpenTaskEditor(task) },
           onOpenTaskEditor = { onOpenTaskEditor(null) },
           modifier = Modifier
             .weight(1f)
@@ -795,7 +793,6 @@ private fun AgendaAdaptiveScreen(
         onToggleTaskCompleted = onToggleTaskCompleted,
         onExecuteSmartAction = onExecuteSmartAction,
         onCreateEventInGoogleCalendar = onCreateEventInGoogleCalendar,
-        onEditGoogleTaskSchedule = { task -> onOpenTaskEditor(task) },
         onOpenTaskEditor = { onOpenTaskEditor(null) },
         modifier = Modifier
           .weight(1f)
@@ -949,7 +946,6 @@ private fun AgendaStreamList(
   onToggleTaskCompleted: (TaskItem) -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
   onCreateEventInGoogleCalendar: () -> Unit,
-  onEditGoogleTaskSchedule: (TaskItem) -> Unit,
   onOpenTaskEditor: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -1024,7 +1020,6 @@ private fun AgendaStreamList(
         inspectedItem = uiState.inspectedItem,
         onEventClick = onEventClick,
         onTaskClick = onTaskClick,
-        onEditGoogleTaskSchedule = onEditGoogleTaskSchedule,
         onToggleTaskCompleted = onToggleTaskCompleted,
         onExecuteSmartAction = onExecuteSmartAction,
       )
@@ -1054,7 +1049,6 @@ private fun AgendaStreamList(
               onClick = { onTaskClick(task) },
               onSmartAction = onExecuteSmartAction,
               isSubtask = false,
-              onEditSchedule = if (task.isGoogleTask) { { onEditGoogleTaskSchedule(task) } } else null,
             )
             task.subtasks.forEach { subtask ->
               TaskAgendaRow(
@@ -1066,7 +1060,6 @@ private fun AgendaStreamList(
                 onClick = { onTaskClick(subtask) },
                 onSmartAction = onExecuteSmartAction,
                 isSubtask = true,
-                onEditSchedule = if (subtask.isGoogleTask) { { onEditGoogleTaskSchedule(subtask) } } else null,
               )
             }
             if (idx < unscheduledTasks.lastIndex) {
@@ -1098,7 +1091,6 @@ private fun DayAgendaSection(
   inspectedItem: InspectableItem?,
   onEventClick: (CalendarEvent) -> Unit,
   onTaskClick: (TaskItem) -> Unit,
-  onEditGoogleTaskSchedule: (TaskItem) -> Unit,
   onToggleTaskCompleted: (TaskItem) -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
 ) {
@@ -1180,7 +1172,6 @@ private fun DayAgendaSection(
               onClick = { onTaskClick(task) },
               onSmartAction = onExecuteSmartAction,
               isSubtask = false,
-              onEditSchedule = if (task.isGoogleTask) { { onEditGoogleTaskSchedule(task) } } else null,
             )
             task.subtasks.forEach { subtask ->
               TaskAgendaRow(
@@ -1192,7 +1183,6 @@ private fun DayAgendaSection(
                 onClick = { onTaskClick(subtask) },
                 onSmartAction = onExecuteSmartAction,
                 isSubtask = true,
-                onEditSchedule = if (subtask.isGoogleTask) { { onEditGoogleTaskSchedule(subtask) } } else null,
               )
             }
           }
