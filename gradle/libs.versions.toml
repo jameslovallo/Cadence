@@ -44,7 +44,7 @@ material3 = "1.4.0"
 material3Adaptive = "1.1.0"
 window = "1.3.0"
 desugarJdkLibs = "2.1.5"
-playServicesAuth = "21.3.0"
+playServicesAuth = "21.4.0"
 
 
 [libraries]
