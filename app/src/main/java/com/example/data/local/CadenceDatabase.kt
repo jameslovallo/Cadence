@@ -7,10 +7,15 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [TaskEntity::class, CalendarEventEntity::class], version = 4, exportSchema = false)
+@Database(
+  entities = [TaskEntity::class, CalendarEventEntity::class, GoogleTaskScheduleEntity::class],
+  version = 5,
+  exportSchema = false,
+)
 abstract class CadenceDatabase : RoomDatabase() {
   abstract fun taskDao(): TaskDao
   abstract fun calendarEventDao(): CalendarEventDao
+  abstract fun googleTaskScheduleDao(): GoogleTaskScheduleDao
 
   companion object {
     @Volatile private var instance: CadenceDatabase? = null
@@ -21,7 +26,7 @@ abstract class CadenceDatabase : RoomDatabase() {
           context.applicationContext,
           CadenceDatabase::class.java,
           "cadence.db",
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
       }
     }
 
@@ -56,6 +61,19 @@ abstract class CadenceDatabase : RoomDatabase() {
     private val MIGRATION_3_4 = object : Migration(3, 4) {
       override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `tasks` ADD COLUMN `recurrenceRule` TEXT DEFAULT NULL")
+      }
+    }
+
+    private val MIGRATION_4_5 = object : Migration(4, 5) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """CREATE TABLE IF NOT EXISTS `google_task_schedules` (
+            `remoteListId` TEXT NOT NULL,
+            `remoteTaskId` TEXT NOT NULL,
+            `dueTimeSecondOfDay` INTEGER NOT NULL,
+            PRIMARY KEY(`remoteListId`, `remoteTaskId`)
+          )""".trimIndent()
+        )
       }
     }
   }

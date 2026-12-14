@@ -81,7 +81,11 @@ class MainActivity : ComponentActivity() {
       smartActionExtractor,
       database.calendarEventDao(),
     )
-    val taskRepository = RoomTaskRepository(database.taskDao(), smartActionExtractor)
+    val taskRepository = RoomTaskRepository(
+      database.taskDao(),
+      smartActionExtractor,
+      database.googleTaskScheduleDao(),
+    )
     val googleTasksRepository = RestGoogleTasksRepository(smartActionExtractor)
     val preferencesRepository = UserPreferencesRepository(appContext)
     val actionLauncher = ExternalActionLauncher(this)

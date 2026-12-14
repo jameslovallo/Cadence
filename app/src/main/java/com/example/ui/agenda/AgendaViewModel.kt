@@ -141,14 +141,27 @@ class AgendaViewModel(
     taskRepository.observeTasks(),
     googleTasksState,
     preferencesRepository.preferences,
-  ) { state, rawLocalTasks, gtState, prefs ->
+    taskRepository.observeGoogleTaskDueTimes(),
+  ) { state, rawLocalTasks, gtState, prefs, googleTaskDueTimes ->
     val query = state.searchQuery.trim().lowercase()
     val mergedTasks = (gtState.tasks + rawLocalTasks)
       .map { task ->
-        if (state.hasContactsPermission) {
-          task.copy(smartActions = smartActionExtractor.extractForTask(task.title, task.notes))
+        val persistedDueTime = if (task.dueTime == null) {
+          val remoteListId = task.remoteListId
+          val remoteTaskId = task.remoteTaskId
+          if (remoteListId != null && remoteTaskId != null) {
+            googleTaskDueTimes[remoteListId to remoteTaskId]
+          } else {
+            null
+          }
         } else {
-          task
+          null
+        }
+        val scheduledTask = if (persistedDueTime != null) task.copy(dueTime = persistedDueTime) else task
+        if (state.hasContactsPermission) {
+          scheduledTask.copy(smartActions = smartActionExtractor.extractForTask(scheduledTask.title, scheduledTask.notes))
+        } else {
+          scheduledTask
         }
       }
       .filter { task ->
@@ -612,6 +625,7 @@ class AgendaViewModel(
             dueTime = draft.startTime ?: created.dueTime,
             recurrenceRule = draft.recurrenceRule ?: created.recurrenceRule,
           )
+          persistGoogleTaskDueTime(createdWithMeta)
           googleTasksState.update { syncState ->
             syncState.copy(tasks = listOf(createdWithMeta) + syncState.tasks)
           }
@@ -681,6 +695,7 @@ class AgendaViewModel(
           val created = remoteResult.getOrNull()
           if (created != null) {
             val withMeta = created.copy(dueTime = dueTime, recurrenceRule = recurrenceRule)
+            persistGoogleTaskDueTime(withMeta)
             googleTasksState.update { syncState ->
               syncState.copy(tasks = listOf(withMeta) + syncState.tasks)
             }
@@ -734,6 +749,7 @@ class AgendaViewModel(
         val remoteParent = remoteParentResult.getOrNull()
         if (remoteParent != null) {
           val parentWithMeta = remoteParent.copy(dueTime = dueTime, recurrenceRule = recurrenceRule)
+          persistGoogleTaskDueTime(parentWithMeta)
           val createdSubtasks = cleanSubtasks.mapNotNull { subTitle ->
             googleTasksRepository.createTask(
               accessToken = token,
@@ -861,6 +877,12 @@ class AgendaViewModel(
         taskRepository.setCompleted(task.id, !task.isCompleted)
       }
     }
+  }
+
+  private suspend fun persistGoogleTaskDueTime(task: TaskItem) {
+    val remoteListId = task.remoteListId ?: return
+    val remoteTaskId = task.remoteTaskId ?: return
+    taskRepository.saveGoogleTaskDueTime(remoteListId, remoteTaskId, task.dueTime)
   }
 
   fun deleteTask(taskId: Long) {

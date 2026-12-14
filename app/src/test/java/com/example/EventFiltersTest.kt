@@ -15,6 +15,7 @@ import com.example.domain.parser.NaturalLanguageParser
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.agenda.AgendaViewModel
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -223,6 +224,93 @@ class EventFiltersTest {
           } finally {
             collectJob.cancel()
           }
+        }
+      }
+    } finally {
+      Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun `agenda view model restores a saved time when Google Tasks sync returns date only`() {
+    Dispatchers.setMain(UnconfinedTestDispatcher())
+    try {
+      runBlocking {
+        withTimeout(10_000) {
+          val context = ApplicationProvider.getApplicationContext<Context>()
+          val prefsRepo = UserPreferencesRepository(context)
+          val dueTime = LocalTime.of(9, 15)
+          val scheduledTimes = MutableStateFlow(mapOf(("list_work" to "task_123") to dueTime))
+          val syncedTask = TaskItem(
+            id = -123L,
+            title = "Scheduled Google task",
+            notes = "",
+            dueDate = LocalDate.of(2026, 12, 14),
+            dueTime = null,
+            isCompleted = false,
+            listName = "Work",
+            createdAtMillis = 100L,
+            remoteTaskId = "task_123",
+            remoteListId = "list_work",
+          )
+
+          val fakeCalendarRepo = object : CalendarRepository {
+            override fun hasCalendarPermission(): Boolean = false
+            override suspend fun loadCalendars(hiddenCalendarIds: Set<Long>): List<CalendarAccountInfo> = emptyList()
+            override suspend fun loadEvents(
+              startDate: LocalDate,
+              endDate: LocalDate,
+              hiddenCalendarIds: Set<Long>,
+            ): List<CalendarEvent> = emptyList()
+            override fun observeCalendarChanges(): Flow<Unit> = emptyFlow()
+          }
+          val fakeTaskRepo = object : TaskRepository {
+            override fun observeTasks(): Flow<List<TaskItem>> = MutableStateFlow(emptyList())
+            override fun observeGoogleTaskDueTimes() = scheduledTimes
+            override suspend fun upsertTask(task: TaskItem): Long = 1L
+            override suspend fun setCompleted(taskId: Long, completed: Boolean) = Unit
+            override suspend fun deleteTask(taskId: Long) = Unit
+          }
+          val fakeGoogleTasksRepo = object : GoogleTasksRepository {
+            override suspend fun fetchTasks(accessToken: String): Result<List<TaskItem>> =
+              Result.success(listOf(syncedTask))
+            override suspend fun setTaskCompleted(
+              accessToken: String,
+              listId: String,
+              taskId: String,
+              completed: Boolean,
+            ): Result<Unit> = Result.success(Unit)
+            override suspend fun deleteTask(
+              accessToken: String,
+              listId: String,
+              taskId: String,
+            ): Result<Unit> = Result.success(Unit)
+            override suspend fun createTask(
+              accessToken: String,
+              title: String,
+              notes: String,
+              dueDate: LocalDate?,
+              listId: String,
+              parentTaskId: String?,
+              listName: String?,
+            ): Result<TaskItem> = Result.failure(UnsupportedOperationException())
+          }
+          val smartExtractor = SmartActionExtractor()
+          val vm = AgendaViewModel(
+            calendarRepository = fakeCalendarRepo,
+            taskRepository = fakeTaskRepo,
+            googleTasksRepository = fakeGoogleTasksRepo,
+            preferencesRepository = prefsRepo,
+            naturalLanguageParser = NaturalLanguageParser(smartExtractor),
+            smartActionExtractor = smartExtractor,
+            initialContactsPermission = false,
+          )
+
+          vm.onGoogleTasksTokenReceived("fake-token")
+          val state = vm.uiState.first { current ->
+            current.tasks.any { it.remoteTaskId == "task_123" && it.dueTime == dueTime }
+          }
+          assertEquals(dueTime, state.tasks.first { it.remoteTaskId == "task_123" }.dueTime)
         }
       }
     } finally {

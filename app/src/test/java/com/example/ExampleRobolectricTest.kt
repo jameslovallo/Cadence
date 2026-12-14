@@ -151,6 +151,13 @@ class ExampleRobolectricTest {
       remoteTaskId = "gt_1",
       remoteListId = "list_1",
     )
+    val laterGoogleTask = syncedGoogleTask.copy(
+      id = -100L,
+      title = "Prepare agenda",
+      dueTime = LocalTime.of(10, 0),
+      smartActions = emptyList(),
+      remoteTaskId = "gt_2",
+    )
 
     var lastAction: SmartAction? = null
     var previousMonthRequests = 0
@@ -167,7 +174,7 @@ class ExampleRobolectricTest {
           hasCalendarPermission = true,
           isGoogleTasksConnected = true,
           eventsByDate = mapOf(today to listOf(sampleEvent)),
-          tasks = listOf(syncedGoogleTask),
+          tasks = listOf(syncedGoogleTask, laterGoogleTask),
         )
         CadenceRootScreen(
           uiState = state,
@@ -220,9 +227,14 @@ class ExampleRobolectricTest {
 
     composeTestRule.onNodeWithText("Product Architecture Sync").assertIsDisplayed()
     composeTestRule.onNodeWithText("Email alex@company.com about Q1").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Prepare agenda").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("task_due_-99", useUnmergedTree = true).assert(hasText("9:00 AM"))
+    composeTestRule.onNodeWithTag("task_due_-100", useUnmergedTree = true).assert(hasText("10:00 AM"))
     val taskRowTop = composeTestRule.onNodeWithTag("task_row_-99").getUnclippedBoundsInRoot().top.value
     val eventRowTop = composeTestRule.onNodeWithTag("event_row_42").getUnclippedBoundsInRoot().top.value
+    val laterTaskRowTop = composeTestRule.onNodeWithTag("task_row_-100").getUnclippedBoundsInRoot().top.value
     assertTrue("A task due at 9:00 should precede the 9:30 event", taskRowTop < eventRowTop)
+    assertTrue("A task due at 10:00 should follow the 9:30 event", eventRowTop < laterTaskRowTop)
 
     composeTestRule.onNodeWithTag("smart_action_meet_1").performClick()
     assertEquals("meet_1", lastAction?.id)
@@ -1373,7 +1385,7 @@ class ExampleRobolectricTest {
       .allowMainThreadQueries()
       .build()
     try {
-      val repo = RoomTaskRepository(database.taskDao(), SmartActionExtractor())
+      val repo = RoomTaskRepository(database.taskDao(), SmartActionExtractor(), database.googleTaskScheduleDao())
       val parentId = repo.upsertTask(
         TaskItem(
           id = 0L,
@@ -1441,6 +1453,34 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("subtask_input").performTextInput("Download 1099")
     composeTestRule.onNodeWithTag("add_subtask_button").performClick()
     assertEquals("Download 1099", addedSubtaskTitle)
+  }
+
+  @Test
+  fun `Google Task due times persist by list and task identity`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val database = Room.inMemoryDatabaseBuilder(context, CadenceDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+    try {
+      val repo = RoomTaskRepository(
+        database.taskDao(),
+        SmartActionExtractor(),
+        database.googleTaskScheduleDao(),
+      )
+      val dueTime = LocalTime.of(9, 15)
+
+      repo.saveGoogleTaskDueTime("list_work", "task_1", dueTime)
+      repo.saveGoogleTaskDueTime("list_personal", "task_1", LocalTime.of(10, 30))
+
+      val savedTimes = repo.observeGoogleTaskDueTimes().first()
+      assertEquals(dueTime, savedTimes["list_work" to "task_1"])
+      assertEquals(LocalTime.of(10, 30), savedTimes["list_personal" to "task_1"])
+
+      repo.saveGoogleTaskDueTime("list_work", "task_1", null)
+      assertTrue(repo.observeGoogleTaskDueTimes().first().keys.none { it.first == "list_work" })
+    } finally {
+      database.close()
+    }
   }
 
   @Test
