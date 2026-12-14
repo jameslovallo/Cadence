@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
@@ -30,11 +31,13 @@ import androidx.window.core.layout.WindowSizeClass
 import com.example.data.prefs.UserPreferences
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.MeetingProvider
+import com.example.domain.model.NaturalLanguageDraft
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.agenda.AgendaUiState
 import com.example.ui.agenda.AppSection
+import com.example.ui.components.QuickAddBottomSheet
 import com.example.ui.screens.CadenceRootScreen
 import com.example.ui.screens.TasksScreen
 import com.example.ui.theme.CadenceTheme
@@ -58,6 +61,37 @@ class ExampleRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
     assertEquals("Cadence", appName)
+  }
+
+  @Test
+  fun `quick add opens with its input focused`() {
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        QuickAddBottomSheet(
+          input = "",
+          forceTask = null,
+          draft = NaturalLanguageDraft(
+            title = "",
+            isTask = false,
+            date = LocalDate.of(2026, 12, 13),
+            startTime = null,
+            endTime = null,
+            location = null,
+            smartActions = emptyList(),
+          ),
+          use24HourFormat = false,
+          onInputChange = {},
+          onForceTaskChange = {},
+          onDismiss = {},
+          onCreateInGoogleCalendar = {},
+          onSaveTask = {},
+          onOpenGoogleTasks = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("quick_add_input").assertIsFocused()
   }
 
   @Test

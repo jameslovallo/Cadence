@@ -91,7 +91,11 @@ class NaturalLanguageParser(
       }
     }
 
-    val cleanTitle = working.replace(Regex("\\s{2,}"), " ").trim().ifBlank { trimmed }
+    val cleanTitle = working
+      .replace(Regex("\\s{2,}"), " ")
+      .trim()
+      .ifBlank { trimmed }
+      .replaceFirstChar { it.uppercase() }
 
     val inferredIsTask = forceIsTask ?: (
       TASK_PREFIX_REGEX.containsMatchIn(trimmed) &&

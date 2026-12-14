@@ -40,4 +40,19 @@ class NaturalLanguageParserTest {
     assertEquals(refDate, draft.date)
     assertTrue(draft.smartActions.any { it is SmartAction.DialPhone && it.phoneNumber == "+14155550199" })
   }
+
+  @Test
+  fun `parsed titles always start with a capital letter`() {
+    val eventDraft = parser.parse(
+      input = "coffee with alex rivera tomorrow at 10:30am at Blue Bottle",
+      referenceDate = refDate,
+    )
+    assertEquals("Coffee with alex rivera", eventDraft.title)
+
+    val taskDraft = parser.parse(
+      input = "call mom today",
+      referenceDate = refDate,
+    )
+    assertEquals("Call mom", taskDraft.title)
+  }
 }
