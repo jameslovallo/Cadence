@@ -308,23 +308,17 @@ fun TaskAgendaRow(
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.testTag("task_title_${task.id}"),
       )
-      val timeText = task.dueTime?.format(formatter)
-      val dueLabel = when {
-        isOverdue && task.dueDate != null -> {
-          val base = "Overdue • ${task.dueDate.format(OVERDUE_DATE_FORMATTER)}"
-          if (timeText != null) "$base • $timeText" else base
-        }
-        task.dueDate != null -> {
-          val dayLabel = when (task.dueDate) {
+      val dueLabel = task.dueTime?.format(formatter) ?: task.dueDate?.let { dueDate ->
+        if (isOverdue) {
+          "Overdue • ${dueDate.format(OVERDUE_DATE_FORMATTER)}"
+        } else {
+          when (dueDate) {
             today -> "Today"
             today.plusDays(1) -> "Tomorrow"
             today.minusDays(1) -> "Yesterday"
-            else -> task.dueDate.format(TASK_DUE_DATE_FORMATTER)
+            else -> dueDate.format(TASK_DUE_DATE_FORMATTER)
           }
-          if (timeText != null) "$dayLabel • $timeText" else dayLabel
         }
-        timeText != null -> timeText
-        else -> null
       }
       val recurrenceLabel = formatRecurrenceLabel(task.recurrenceRule)
       val cleanNotes = task.notes.trim().replace(Regex("\\s+"), " ")

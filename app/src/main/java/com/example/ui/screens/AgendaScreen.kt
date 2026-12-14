@@ -1076,6 +1076,11 @@ private fun AgendaStreamList(
   }
 }
 
+private sealed interface DayAgendaItem {
+  data class Event(val event: CalendarEvent) : DayAgendaItem
+  data class Task(val task: TaskItem) : DayAgendaItem
+}
+
 @Composable
 private fun DayAgendaSection(
   date: LocalDate,
@@ -1090,6 +1095,19 @@ private fun DayAgendaSection(
   onExecuteSmartAction: (SmartAction) -> Unit,
 ) {
   val isToday = date == today
+  val agendaItems = (events.map { DayAgendaItem.Event(it) } + tasks.map { DayAgendaItem.Task(it) })
+    .sortedWith(
+      compareBy<DayAgendaItem> { item ->
+        when (item) {
+          is DayAgendaItem.Event -> if (item.event.allDay) {
+            LocalTime.MIN
+          } else {
+            Instant.ofEpochMilli(item.event.startMillis).atZone(ZoneId.systemDefault()).toLocalTime()
+          }
+          is DayAgendaItem.Task -> item.task.dueTime ?: LocalTime.MAX
+        }
+      }.thenBy { item -> if (item is DayAgendaItem.Event) 0 else 1 },
+    )
   Column(
     modifier = Modifier
       .fillMaxWidth()
@@ -1130,47 +1148,46 @@ private fun DayAgendaSection(
         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
       )
     } else {
-      events.forEachIndexed { idx, event ->
-        EventAgendaRow(
-          event = event,
-          use24HourFormat = use24HourFormat,
-          isSelected = (inspectedItem as? InspectableItem.Event)?.event?.id == event.id,
-          onClick = { onEventClick(event) },
-          onSmartAction = onExecuteSmartAction,
-          displayDate = date,
-        )
-        if (idx < events.lastIndex || tasks.isNotEmpty()) {
-          HorizontalDivider(
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-            modifier = Modifier.padding(horizontal = 12.dp),
-          )
+      agendaItems.forEachIndexed { idx, item ->
+        when (item) {
+          is DayAgendaItem.Event -> {
+            val event = item.event
+            EventAgendaRow(
+              event = event,
+              use24HourFormat = use24HourFormat,
+              isSelected = (inspectedItem as? InspectableItem.Event)?.event?.id == event.id,
+              onClick = { onEventClick(event) },
+              onSmartAction = onExecuteSmartAction,
+              displayDate = date,
+            )
+          }
+          is DayAgendaItem.Task -> {
+            val task = item.task
+            TaskAgendaRow(
+              task = task,
+              today = today,
+              use24HourFormat = use24HourFormat,
+              isSelected = (inspectedItem as? InspectableItem.Task)?.task?.id == task.id,
+              onToggleComplete = { onToggleTaskCompleted(task) },
+              onClick = { onTaskClick(task) },
+              onSmartAction = onExecuteSmartAction,
+              isSubtask = false,
+            )
+            task.subtasks.forEach { subtask ->
+              TaskAgendaRow(
+                task = subtask,
+                today = today,
+                use24HourFormat = use24HourFormat,
+                isSelected = (inspectedItem as? InspectableItem.Task)?.task?.id == subtask.id,
+                onToggleComplete = { onToggleTaskCompleted(subtask) },
+                onClick = { onTaskClick(subtask) },
+                onSmartAction = onExecuteSmartAction,
+                isSubtask = true,
+              )
+            }
+          }
         }
-      }
-      tasks.forEachIndexed { idx, task ->
-        TaskAgendaRow(
-          task = task,
-          today = today,
-          use24HourFormat = use24HourFormat,
-          isSelected = (inspectedItem as? InspectableItem.Task)?.task?.id == task.id,
-          onToggleComplete = { onToggleTaskCompleted(task) },
-          onClick = { onTaskClick(task) },
-          onSmartAction = onExecuteSmartAction,
-          isSubtask = false,
-        )
-        task.subtasks.forEach { subtask ->
-          TaskAgendaRow(
-            task = subtask,
-            today = today,
-            use24HourFormat = use24HourFormat,
-            isSelected = (inspectedItem as? InspectableItem.Task)?.task?.id == subtask.id,
-            onToggleComplete = { onToggleTaskCompleted(subtask) },
-            onClick = { onTaskClick(subtask) },
-            onSmartAction = onExecuteSmartAction,
-            isSubtask = true,
-          )
-        }
-        if (idx < tasks.lastIndex) {
+        if (idx < agendaItems.lastIndex) {
           HorizontalDivider(
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),

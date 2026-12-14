@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -48,6 +49,7 @@ import com.example.ui.agenda.AgendaUiState
 import com.example.ui.agenda.AppSection
 import com.example.ui.components.MultiDayPosition
 import com.example.ui.components.QuickAddBottomSheet
+import com.example.ui.components.TaskAgendaRow
 import com.example.ui.components.TaskEditorBottomSheet
 import com.example.ui.components.formatEventTimeSummary
 import com.example.ui.components.multiDayPositionOn
@@ -139,7 +141,7 @@ class ExampleRobolectricTest {
       title = "Email alex@company.com about Q1",
       notes = "",
       dueDate = today,
-      dueTime = null,
+      dueTime = LocalTime.of(9, 0),
       isCompleted = false,
       listName = "My Tasks",
       createdAtMillis = 1000L,
@@ -218,6 +220,9 @@ class ExampleRobolectricTest {
 
     composeTestRule.onNodeWithText("Product Architecture Sync").assertIsDisplayed()
     composeTestRule.onNodeWithText("Email alex@company.com about Q1").assertIsDisplayed()
+    val taskRowTop = composeTestRule.onNodeWithTag("task_row_-99").getUnclippedBoundsInRoot().top.value
+    val eventRowTop = composeTestRule.onNodeWithTag("event_row_42").getUnclippedBoundsInRoot().top.value
+    assertTrue("A task due at 9:00 should precede the 9:30 event", taskRowTop < eventRowTop)
 
     composeTestRule.onNodeWithTag("smart_action_meet_1").performClick()
     assertEquals("meet_1", lastAction?.id)
@@ -344,6 +349,36 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `task details show a due time without the due date label`() {
+    val task = TaskItem(
+      id = 104L,
+      title = "Timed task",
+      notes = "",
+      dueDate = LocalDate.of(2026, 12, 13),
+      dueTime = LocalTime.of(9, 0),
+      isCompleted = false,
+      listName = "Work",
+      createdAtMillis = 1L,
+    )
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        TaskAgendaRow(
+          task = task,
+          today = LocalDate.of(2026, 12, 13),
+          use24HourFormat = false,
+          isSelected = false,
+          onToggleComplete = {},
+          onClick = {},
+          onSmartAction = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("task_due_104", useUnmergedTree = true).assert(hasText("9:00 AM"))
+  }
+
+  @Test
   fun `tasks share list cards and completed tasks can be swiped to delete`() {
     val today = LocalDate.of(2026, 12, 13)
     var deletedTaskId: Long? = null
@@ -386,6 +421,10 @@ class ExampleRobolectricTest {
           uiState = AgendaUiState(
             today = today,
             tasks = tasks,
+            taskLists = listOf(
+              TaskListInfo(id = "work", name = "Work"),
+              TaskListInfo(id = "personal", name = "Personal"),
+            ),
             preferences = UserPreferences(showCompletedTasks = true),
           ),
           onToggleTaskCompleted = {},
@@ -412,6 +451,10 @@ class ExampleRobolectricTest {
     val personalCard = composeTestRule.onNodeWithTag("task_list_card_Personal")
     personalCard.assertIsDisplayed()
     personalCard.assert(hasAnyDescendant(hasTestTag("task_row_103")))
+    assertTrue(
+      "Task lists should follow the Google Tasks list order",
+      workCard.getUnclippedBoundsInRoot().top.value < personalCard.getUnclippedBoundsInRoot().top.value,
+    )
 
     composeTestRule.onNodeWithTag("task_row_102").performTouchInput { swipeLeft() }
     composeTestRule.waitForIdle()
@@ -1554,7 +1597,7 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     // Agenda view shows due day/time + recurring indicator
     composeTestRule.onNodeWithTag("task_due_301", useUnmergedTree = true)
-      .assert(androidx.compose.ui.test.hasText("Tomorrow • 8:30 AM"))
+      .assert(androidx.compose.ui.test.hasText("8:30 AM"))
     composeTestRule.onNodeWithTag("task_recurring_301", useUnmergedTree = true)
       .assertIsDisplayed()
       .assert(hasAnyDescendant(androidx.compose.ui.test.hasText("Weekly")))
@@ -1563,7 +1606,7 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("navigation_tasks").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("task_due_301", useUnmergedTree = true)
-      .assert(androidx.compose.ui.test.hasText("Tomorrow • 8:30 AM"))
+      .assert(androidx.compose.ui.test.hasText("8:30 AM"))
     composeTestRule.onNodeWithTag("task_recurring_301", useUnmergedTree = true)
       .assertIsDisplayed()
       .assert(hasAnyDescendant(androidx.compose.ui.test.hasText("Weekly")))

@@ -97,7 +97,17 @@ fun TasksScreen(
   onDeleteCompletedTask: (TaskItem) -> Unit = {},
 ) {
   val horizontalPad = 16.dp
-  val tasksByList = uiState.tasks.groupBy { it.listName.ifBlank { "My Tasks" } }.toSortedMap()
+  val groupedTasks = uiState.tasks.groupBy { it.listName.ifBlank { "My Tasks" } }
+  val tasksByList = buildList {
+    uiState.taskLists.forEach { taskList ->
+      val listName = taskList.name.ifBlank { "My Tasks" }
+      groupedTasks[listName]?.let { add(listName to it) }
+    }
+    val orderedNames = uiState.taskLists.map { it.name.lowercase() }.toSet()
+    groupedTasks.forEach { (listName, tasks) ->
+      if (listName.lowercase() !in orderedNames) add(listName to tasks)
+    }
+  }
 
   Column(
     modifier = Modifier
