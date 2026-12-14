@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -42,9 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -55,7 +53,6 @@ import com.example.domain.model.CalendarEvent
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
 import com.example.domain.model.formatRecurrenceLabel
-import com.example.ui.theme.TabularTimeTextStyle
 import com.example.ui.theme.rememberEventAccentColor
 import java.time.Instant
 import java.time.LocalDate
@@ -91,65 +88,21 @@ fun CalendarEvent.multiDayPositionOn(
   }
 }
 
-internal fun eventIndicatorTipHeight(width: Float, height: Float): Float =
-  (width * 0.9f).coerceAtMost(height * 0.35f)
-
-internal fun eventIndicatorTopInsetVertices(
-  width: Float,
-  height: Float,
-): List<Pair<Float, Float>> {
-  val tipHeight = eventIndicatorTipHeight(width, height)
-  return listOf(0f to 0f, width / 2f to tipHeight, width to 0f)
-}
-
-internal fun eventIndicatorBottomTipVertices(
-  width: Float,
-  height: Float,
-): List<Pair<Float, Float>> {
-  val tipHeight = eventIndicatorTipHeight(width, height)
-  return listOf(width to (height - tipHeight), width / 2f to height, 0f to (height - tipHeight))
-}
-
-internal fun buildEventIndicatorPath(
-  width: Float,
-  height: Float,
-  position: MultiDayPosition,
-): Path {
-  val radius = width / 2f
-  val hasTopInset = position == MultiDayPosition.MIDDLE_DAY || position == MultiDayPosition.LAST_DAY
-  val hasBottomTip = position == MultiDayPosition.FIRST_DAY || position == MultiDayPosition.MIDDLE_DAY
-
-  return Path().apply {
-    if (hasTopInset) {
-      val topVerts = eventIndicatorTopInsetVertices(width, height)
-      moveTo(topVerts[0].first, topVerts[0].second)
-      lineTo(topVerts[1].first, topVerts[1].second)
-      lineTo(topVerts[2].first, topVerts[2].second)
-    } else {
-      moveTo(0f, radius)
-      arcTo(
-        rect = Rect(0f, 0f, width, width),
-        startAngleDegrees = 180f,
-        sweepAngleDegrees = 180f,
-        forceMoveTo = false,
-      )
-    }
-
-    if (hasBottomTip) {
-      val bottomVerts = eventIndicatorBottomTipVertices(width, height)
-      lineTo(bottomVerts[0].first, bottomVerts[0].second)
-      lineTo(bottomVerts[1].first, bottomVerts[1].second)
-      lineTo(bottomVerts[2].first, bottomVerts[2].second)
-    } else {
-      lineTo(width, height - radius)
-      arcTo(
-        rect = Rect(0f, height - width, width, height),
-        startAngleDegrees = 0f,
-        sweepAngleDegrees = 180f,
-        forceMoveTo = false,
-      )
-    }
-    close()
+fun formatEventTimeSummary(
+  event: CalendarEvent,
+  displayDate: LocalDate?,
+  use24HourFormat: Boolean,
+  zone: ZoneId = ZoneId.systemDefault(),
+): String {
+  if (event.allDay) return "All day"
+  val formatter = if (use24HourFormat) TIME_24H else TIME_12H
+  val startTimeText = Instant.ofEpochMilli(event.startMillis).atZone(zone).toLocalTime().format(formatter)
+  val endTimeText = Instant.ofEpochMilli(event.endMillis).atZone(zone).toLocalTime().format(formatter)
+  return when (event.multiDayPositionOn(displayDate, zone)) {
+    MultiDayPosition.SINGLE_DAY -> "$startTimeText – $endTimeText"
+    MultiDayPosition.FIRST_DAY -> "Starts at $startTimeText"
+    MultiDayPosition.MIDDLE_DAY -> "All day"
+    MultiDayPosition.LAST_DAY -> "Ends at $endTimeText"
   }
 }
 
@@ -176,24 +129,11 @@ fun EventAgendaRow(
 
   val zone = ZoneId.systemDefault()
   val multiDayPosition = event.multiDayPositionOn(displayDate, zone)
-  val formatter = if (use24HourFormat) TIME_24H else TIME_12H
-  val startText = if (event.allDay) {
-    "All day"
-  } else {
-    Instant.ofEpochMilli(event.startMillis).atZone(zone).toLocalTime().format(formatter)
-  }
-  val endText = if (event.allDay) {
-    ""
-  } else {
-    Instant.ofEpochMilli(event.endMillis).atZone(zone).toLocalTime().format(formatter)
-  }
+  val timeSummary = formatEventTimeSummary(event, displayDate, use24HourFormat, zone)
+  val subtitle = event.location.takeIf { it.isNotBlank() } ?: event.calendarName
 
   // Show up to 2 subtle inline action buttons on the line
   val primaryActions = event.smartActions.take(2)
-  val timeTextStyle = TabularTimeTextStyle.copy(
-    fontSize = MaterialTheme.typography.bodyLarge.fontSize,
-    lineHeight = MaterialTheme.typography.bodyLarge.lineHeight,
-  )
 
   Row(
     modifier = modifier
@@ -201,76 +141,64 @@ fun EventAgendaRow(
       .clip(RoundedCornerShape(14.dp))
       .background(rowBg)
       .clickable(onClick = onClick)
-      .padding(horizontal = 12.dp, vertical = 10.dp)
+      .padding(start = 2.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
       .testTag("event_row_${event.id}"),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    // Muted calendar indicator bar (triangular continuation caps for multi-day events)
-    Canvas(
-      modifier = Modifier
-        .width(5.dp)
-        .height(34.dp)
-        .testTag("event_indicator_${event.id}_${multiDayPosition.name.lowercase()}"),
+    // Solid calendar color circle matching task checkbox size (22.dp inside 48.dp slot)
+    Box(
+      modifier = Modifier.size(48.dp),
+      contentAlignment = Alignment.Center,
     ) {
-      drawPath(
-        path = buildEventIndicatorPath(
-          width = size.width,
-          height = size.height,
-          position = multiDayPosition,
-        ),
-        color = accentColor,
+      Box(
+        modifier = Modifier
+          .size(22.dp)
+          .clip(CircleShape)
+          .background(accentColor)
+          .testTag("event_indicator_${event.id}_${multiDayPosition.name.lowercase()}"),
       )
     }
 
-    Spacer(modifier = Modifier.width(9.dp))
-
-    Row(
-      modifier = Modifier.weight(1f),
-      verticalAlignment = Alignment.Top,
-    ) {
-      // Fixed-width tabular time column
-      Column(
-        modifier = Modifier.width(64.dp),
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+        text = event.title,
+        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag("event_title_${event.id}"),
+      )
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier.testTag("event_details_${event.id}"),
       ) {
         Text(
-          text = startText,
-          style = timeTextStyle,
-          color = MaterialTheme.colorScheme.onSurface,
+          text = timeSummary,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier
+            .then(if (subtitle.isBlank()) Modifier.weight(1f, fill = false) else Modifier)
+            .testTag("event_time_${event.id}"),
         )
-        if (endText.isNotEmpty()) {
+        if (subtitle.isNotBlank()) {
           Text(
-            text = endText,
-            style = TabularTimeTextStyle.copy(
-              fontSize = MaterialTheme.typography.bodySmall.fontSize,
-              lineHeight = MaterialTheme.typography.bodySmall.lineHeight,
-              fontWeight = FontWeight.Normal,
-            ),
+            text = "•",
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
           )
-        }
-      }
-
-      Spacer(modifier = Modifier.width(6.dp))
-
-      // Event Title & calendar/location subtitle aligned vertically with the times
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = event.title,
-          style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-          color = MaterialTheme.colorScheme.onSurface,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        val subtitle = event.location.takeIf { it.isNotBlank() } ?: event.calendarName
-        if (subtitle.isNotBlank()) {
           Text(
             text = subtitle,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+              .weight(1f, fill = false)
+              .testTag("event_subtitle_${event.id}"),
           )
         }
       }

@@ -49,10 +49,7 @@ import com.example.ui.agenda.AppSection
 import com.example.ui.components.MultiDayPosition
 import com.example.ui.components.QuickAddBottomSheet
 import com.example.ui.components.TaskEditorBottomSheet
-import com.example.ui.components.buildEventIndicatorPath
-import com.example.ui.components.eventIndicatorBottomTipVertices
-import com.example.ui.components.eventIndicatorTipHeight
-import com.example.ui.components.eventIndicatorTopInsetVertices
+import com.example.ui.components.formatEventTimeSummary
 import com.example.ui.components.multiDayPositionOn
 import com.example.ui.screens.CadenceRootScreen
 import com.example.ui.screens.TasksScreen
@@ -853,7 +850,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `event title and calendar name match size and vertical alignment with times`() {
+  fun `event rows show checkbox-sized circle and times inline with details`() {
     val today = LocalDate.of(2026, 12, 13)
     val startMillis = today.atTime(8, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     val endMillis = today.atTime(9, 30).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -870,6 +867,16 @@ class ExampleRobolectricTest {
       allDay = false,
       colorInt = 0xFF1B5E7A.toInt(),
     )
+    val sampleTask = TaskItem(
+      id = 78L,
+      title = "Check agenda",
+      notes = "",
+      dueDate = today,
+      dueTime = null,
+      isCompleted = false,
+      listName = "My Tasks",
+      createdAtMillis = 1L,
+    )
 
     composeTestRule.setContent {
       CadenceTheme(dynamicColor = false) {
@@ -879,6 +886,7 @@ class ExampleRobolectricTest {
             selectedDate = today,
             hasCalendarPermission = true,
             eventsByDate = mapOf(today to listOf(sampleEvent)),
+            tasks = listOf(sampleTask),
           ),
           smartActionExtractor = SmartActionExtractor(),
           snackbarHostState = remember { SnackbarHostState() },
@@ -918,14 +926,38 @@ class ExampleRobolectricTest {
     }
 
     composeTestRule.waitForIdle()
-    val startBounds = composeTestRule.onNodeWithText("8:30 AM", useUnmergedTree = true).getUnclippedBoundsInRoot()
-    val endBounds = composeTestRule.onNodeWithText("9:30 AM", useUnmergedTree = true).getUnclippedBoundsInRoot()
-    val titleBounds = composeTestRule.onNodeWithText("Morning Sync", useUnmergedTree = true).getUnclippedBoundsInRoot()
-    val calendarBounds = composeTestRule.onNodeWithText("Family Calendar", useUnmergedTree = true).getUnclippedBoundsInRoot()
+    val eventCircleBounds = composeTestRule
+      .onNodeWithTag("event_indicator_77_single_day", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    val taskCircleBounds = composeTestRule
+      .onNodeWithTag("task_checkbox_icon_78", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    val eventTitleBounds = composeTestRule
+      .onNodeWithTag("event_title_77", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    val taskTitleBounds = composeTestRule
+      .onNodeWithTag("task_title_78", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
 
-    // Line 1 (start time & title) and Line 2 (end time & calendar name) align vertically with matching line heights
-    assertEquals(startBounds.top.value, titleBounds.top.value, 1.5f)
-    assertEquals(endBounds.top.value, calendarBounds.top.value, 1.5f)
+    // Event indicator circle matches task checkbox icon dimensions & horizontal alignment
+    assertEquals(
+      taskCircleBounds.right.value - taskCircleBounds.left.value,
+      eventCircleBounds.right.value - eventCircleBounds.left.value,
+      0.5f,
+    )
+    assertEquals(taskCircleBounds.left.value, eventCircleBounds.left.value, 0.5f)
+    assertEquals(taskTitleBounds.left.value, eventTitleBounds.left.value, 0.5f)
+
+    // Event time range and calendar name share the single details line below the title
+    val timeBounds = composeTestRule
+      .onNodeWithText("8:30 AM – 9:30 AM", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    val calendarBounds = composeTestRule
+      .onNodeWithText("Family Calendar", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    assertTrue(timeBounds.top.value >= eventTitleBounds.bottom.value - 0.5f)
+    assertTrue(calendarBounds.left.value > timeBounds.right.value)
+    assertEquals(timeBounds.top.value, calendarBounds.top.value, 1.5f)
   }
 
   @Test
@@ -1667,7 +1699,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `multi-day events use interlocking triangular bottom and inset top indicators`() {
+  fun `multi-day and all-day events show starts at, all day, and ends at in details line`() {
     val zone = ZoneId.systemDefault()
     val day1 = LocalDate.of(2026, 12, 14)
     val day2 = day1.plusDays(1)
@@ -1685,42 +1717,26 @@ class ExampleRobolectricTest {
       allDay = false,
       colorInt = 0xFF1B5E7A.toInt(),
     )
-    val singleDayEvent = CalendarEvent(
+    val allDayEvent = CalendarEvent(
       id = 902L,
       calendarId = 1L,
       calendarName = "Work",
-      title = "Morning Standup",
+      title = "Company Holiday",
       description = "",
       location = "",
-      startMillis = day1.atTime(8, 0).atZone(zone).toInstant().toEpochMilli(),
-      endMillis = day1.atTime(8, 30).atZone(zone).toInstant().toEpochMilli(),
-      allDay = false,
+      startMillis = day1.atStartOfDay(zone).toInstant().toEpochMilli(),
+      endMillis = day2.atStartOfDay(zone).toInstant().toEpochMilli(),
+      allDay = true,
       colorInt = 0xFF1B5E7A.toInt(),
     )
 
     assertEquals(MultiDayPosition.FIRST_DAY, multiDayEvent.multiDayPositionOn(day1, zone))
     assertEquals(MultiDayPosition.MIDDLE_DAY, multiDayEvent.multiDayPositionOn(day2, zone))
     assertEquals(MultiDayPosition.LAST_DAY, multiDayEvent.multiDayPositionOn(day3, zone))
-    assertEquals(MultiDayPosition.SINGLE_DAY, singleDayEvent.multiDayPositionOn(day1, zone))
-
-    // Verify geometric complement: squishing FIRST_DAY down onto LAST_DAY makes the bottom
-    // triangle vertices align identically with the top inset vertices
-    val w = 20f
-    val h = 100f
-    val tipHeight = eventIndicatorTipHeight(w, h)
-    val bottomVerts = eventIndicatorBottomTipVertices(w, h)
-    val topVerts = eventIndicatorTopInsetVertices(w, h)
-      .reversed()
-      .map { (x, y) -> x to (y + (h - tipHeight)) }
-    assertEquals(bottomVerts, topVerts)
-
-    MultiDayPosition.entries.forEach { pos ->
-      val bounds = buildEventIndicatorPath(w, h, pos).getBounds()
-      assertEquals(0f, bounds.left, 0.01f)
-      assertEquals(0f, bounds.top, 0.01f)
-      assertEquals(w, bounds.right, 0.01f)
-      assertEquals(h, bounds.bottom, 0.01f)
-    }
+    assertEquals("Starts at 9:00 AM", formatEventTimeSummary(multiDayEvent, day1, false, zone))
+    assertEquals("All day", formatEventTimeSummary(multiDayEvent, day2, false, zone))
+    assertEquals("Ends at 5:00 PM", formatEventTimeSummary(multiDayEvent, day3, false, zone))
+    assertEquals("All day", formatEventTimeSummary(allDayEvent, day1, false, zone))
 
     composeTestRule.setContent {
       CadenceTheme(dynamicColor = false) {
@@ -1730,7 +1746,7 @@ class ExampleRobolectricTest {
             selectedDate = day1,
             hasCalendarPermission = true,
             eventsByDate = mapOf(
-              day1 to listOf(singleDayEvent, multiDayEvent),
+              day1 to listOf(allDayEvent, multiDayEvent),
               day2 to listOf(multiDayEvent),
               day3 to listOf(multiDayEvent),
             ),
@@ -1773,10 +1789,10 @@ class ExampleRobolectricTest {
     }
 
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("event_indicator_902_single_day", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule.onNodeWithTag("event_indicator_901_first_day", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule.onNodeWithTag("event_indicator_901_middle_day", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule.onNodeWithTag("event_indicator_901_last_day", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Starts at 9:00 AM", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Ends at 5:00 PM", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("event_time_902", useUnmergedTree = true)
+      .assert(androidx.compose.ui.test.hasText("All day"))
   }
 
   @Test
