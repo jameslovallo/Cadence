@@ -322,8 +322,9 @@ fun TaskAgendaRow(
       }
       val recurrenceLabel = formatRecurrenceLabel(task.recurrenceRule)
       val cleanNotes = task.notes.trim().replace(Regex("\\s+"), " ")
+      val listLabel = task.listName.trim()
 
-      if (dueLabel != null || recurrenceLabel != null || cleanNotes.isNotEmpty()) {
+      if (dueLabel != null || recurrenceLabel != null || cleanNotes.isNotEmpty() || listLabel.isNotEmpty()) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -386,6 +387,24 @@ fun TaskAgendaRow(
               modifier = Modifier
                 .weight(1f, fill = false)
                 .testTag("task_notes_${task.id}"),
+            )
+          }
+          if (listLabel.isNotEmpty()) {
+            if (dueLabel != null || recurrenceLabel != null || cleanNotes.isNotEmpty()) {
+              Text(
+                text = "•",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+              )
+            }
+            Text(
+              text = listLabel,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.testTag("task_list_${task.id}"),
             )
           }
         }
