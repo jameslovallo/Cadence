@@ -160,6 +160,7 @@ class ExampleRobolectricTest {
     )
 
     var lastAction: SmartAction? = null
+    var taskToEditSchedule: TaskItem? = null
     var previousMonthRequests = 0
     var nextMonthRequests = 0
 
@@ -198,7 +199,7 @@ class ExampleRobolectricTest {
           onInspectItem = {},
           onExecuteSmartAction = { lastAction = it },
           onToggleTaskCompleted = {},
-          onOpenTaskEditor = {},
+          onOpenTaskEditor = { taskToEditSchedule = it },
           onCloseTaskEditor = {},
           onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
@@ -230,6 +231,8 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithText("Prepare agenda").assertIsDisplayed()
     composeTestRule.onNodeWithTag("task_due_-99", useUnmergedTree = true).assert(hasText("9:00 AM"))
     composeTestRule.onNodeWithTag("task_due_-100", useUnmergedTree = true).assert(hasText("10:00 AM"))
+    composeTestRule.onNodeWithTag("task_schedule_override_-99", useUnmergedTree = true).performClick()
+    assertEquals(syncedGoogleTask, taskToEditSchedule)
     val taskRowTop = composeTestRule.onNodeWithTag("task_row_-99").getUnclippedBoundsInRoot().top.value
     val eventRowTop = composeTestRule.onNodeWithTag("event_row_42").getUnclippedBoundsInRoot().top.value
     val laterTaskRowTop = composeTestRule.onNodeWithTag("task_row_-100").getUnclippedBoundsInRoot().top.value
@@ -1439,7 +1442,7 @@ class ExampleRobolectricTest {
           task = parent,
           smartActionExtractor = SmartActionExtractor(),
           onDismiss = {},
-          onSave = { _, _, _, _, _ -> },
+          onSave = { _, _, _, _, _, _ -> },
           onDelete = {},
           onOpenGoogleTasks = {},
           onExecuteSmartAction = {},

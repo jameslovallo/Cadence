@@ -241,6 +241,8 @@ class EventFiltersTest {
           val prefsRepo = UserPreferencesRepository(context)
           val dueTime = LocalTime.of(9, 15)
           val scheduledTimes = MutableStateFlow(mapOf(("list_work" to "task_123") to dueTime))
+          var savedGoogleDueTime: LocalTime? = null
+          var localTaskUpserts = 0
           val syncedTask = TaskItem(
             id = -123L,
             title = "Scheduled Google task",
@@ -267,7 +269,17 @@ class EventFiltersTest {
           val fakeTaskRepo = object : TaskRepository {
             override fun observeTasks(): Flow<List<TaskItem>> = MutableStateFlow(emptyList())
             override fun observeGoogleTaskDueTimes() = scheduledTimes
-            override suspend fun upsertTask(task: TaskItem): Long = 1L
+            override suspend fun saveGoogleTaskDueTime(remoteListId: String, remoteTaskId: String, dueTime: LocalTime?) {
+              savedGoogleDueTime = dueTime
+              val nextTimes = scheduledTimes.value.toMutableMap()
+              val key = remoteListId to remoteTaskId
+              if (dueTime == null) nextTimes.remove(key) else nextTimes[key] = dueTime
+              scheduledTimes.value = nextTimes
+            }
+            override suspend fun upsertTask(task: TaskItem): Long {
+              localTaskUpserts++
+              return 1L
+            }
             override suspend fun setCompleted(taskId: Long, completed: Boolean) = Unit
             override suspend fun deleteTask(taskId: Long) = Unit
           }
@@ -311,6 +323,22 @@ class EventFiltersTest {
             current.tasks.any { it.remoteTaskId == "task_123" && it.dueTime == dueTime }
           }
           assertEquals(dueTime, state.tasks.first { it.remoteTaskId == "task_123" }.dueTime)
+
+          vm.saveTask(
+            id = syncedTask.id,
+            title = syncedTask.title,
+            notes = syncedTask.notes,
+            dueDate = syncedTask.dueDate,
+            dueTime = LocalTime.of(11, 0),
+            listName = syncedTask.listName,
+          )
+
+          assertEquals(LocalTime.of(11, 0), savedGoogleDueTime)
+          assertEquals(0, localTaskUpserts)
+          val updatedState = vm.uiState.first { current ->
+            current.tasks.any { it.remoteTaskId == "task_123" && it.dueTime == LocalTime.of(11, 0) }
+          }
+          assertEquals(1, updatedState.tasks.count { it.remoteTaskId == "task_123" })
         }
       }
     } finally {

@@ -542,7 +542,7 @@ fun TaskEditorBottomSheet(
   task: TaskItem,
   smartActionExtractor: SmartActionExtractor,
   onDismiss: () -> Unit,
-  onSave: (id: Long, title: String, notes: String, dueDate: LocalDate?, listName: String) -> Unit,
+  onSave: (id: Long, title: String, notes: String, dueDate: LocalDate?, dueTime: LocalTime?, listName: String) -> Unit,
   onDelete: (Long) -> Unit,
   onOpenGoogleTasks: () -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
@@ -642,6 +642,7 @@ fun TaskEditorBottomSheet(
       ) {
         Text(
           text = when {
+            task.isGoogleTask -> "Set Cadence time"
             task.id == 0L -> "New Task"
             task.isSubtask -> "Edit Subtask"
             else -> "Edit Task"
@@ -655,51 +656,61 @@ fun TaskEditorBottomSheet(
         }
       }
 
-      OutlinedTextField(
-        value = title,
-        onValueChange = { title = it },
-        label = { Text(if (task.isSubtask) "Subtask title" else "Task title") },
-        placeholder = { Text("e.g. Email jordan@acme.com or Call Sam") },
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag("task_editor_title_input"),
-      )
+      if (task.isGoogleTask) {
+        Text(
+          text = "Google Tasks shares dates, not times. This time is stored only in Cadence.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      } else {
+        OutlinedTextField(
+          value = title,
+          onValueChange = { title = it },
+          label = { Text(if (task.isSubtask) "Subtask title" else "Task title") },
+          placeholder = { Text("e.g. Email jordan@acme.com or Call Sam") },
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("task_editor_title_input"),
+        )
 
-      OutlinedTextField(
-        value = notes,
-        onValueChange = { notes = it },
-        label = { Text("Notes (phones, emails, links)") },
-        minLines = 2,
-        maxLines = 4,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag("task_editor_notes_input"),
-      )
+        OutlinedTextField(
+          value = notes,
+          onValueChange = { notes = it },
+          label = { Text("Notes (phones, emails, links)") },
+          minLines = 2,
+          maxLines = 4,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("task_editor_notes_input"),
+        )
+      }
 
       // Due Date & Time quick selector
       val today = LocalDate.now()
       FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        FilterChip(
-          selected = dueDate == today,
-          onClick = { dueDate = today },
-          label = { Text("Today") },
-        )
-        FilterChip(
-          selected = dueDate == today.plusDays(1),
-          onClick = { dueDate = today.plusDays(1) },
-          label = { Text("Tomorrow") },
-        )
-        AssistChip(
-          onClick = {
-            dueDate = null
-            dueTime = null
-          },
-          label = { Text(if (dueDate == null) "No due date ✓" else "Clear date") },
-        )
+        if (!task.isGoogleTask) {
+          FilterChip(
+            selected = dueDate == today,
+            onClick = { dueDate = today },
+            label = { Text("Today") },
+          )
+          FilterChip(
+            selected = dueDate == today.plusDays(1),
+            onClick = { dueDate = today.plusDays(1) },
+            label = { Text("Tomorrow") },
+          )
+          AssistChip(
+            onClick = {
+              dueDate = null
+              dueTime = null
+            },
+            label = { Text(if (dueDate == null) "No due date ✓" else "Clear date") },
+          )
+        }
         FilterChip(
           selected = dueTime != null,
           onClick = { showTimePicker = true },
@@ -714,44 +725,46 @@ fun TaskEditorBottomSheet(
       }
 
       // Recurrence cadence selector
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-          text = "Repeat",
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          val repeatOptions = listOf(
-            null to "None",
-            "Daily" to "Daily",
-            "Weekly" to "Weekly",
-            "Monthly" to "Monthly",
-            "Yearly" to "Yearly",
+      if (!task.isGoogleTask) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = "Repeat",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          repeatOptions.forEach { (ruleValue, label) ->
-            val currentLabel = formatRecurrenceLabel(recurrenceRule)
-            val isSelected = (ruleValue == null && currentLabel == null) ||
-              (ruleValue != null && ruleValue.equals(currentLabel, ignoreCase = true))
-            FilterChip(
-              selected = isSelected,
-              onClick = { recurrenceRule = ruleValue },
-              leadingIcon = if (isSelected && ruleValue != null) {
-                {
-                  Icon(Icons.Outlined.Repeat, contentDescription = null, modifier = Modifier.size(16.dp))
-                }
-              } else {
-                null
-              },
-              label = { Text(label) },
-              modifier = Modifier.testTag("task_repeat_${label.lowercase()}"),
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            val repeatOptions = listOf(
+              null to "None",
+              "Daily" to "Daily",
+              "Weekly" to "Weekly",
+              "Monthly" to "Monthly",
+              "Yearly" to "Yearly",
             )
+            repeatOptions.forEach { (ruleValue, label) ->
+              val currentLabel = formatRecurrenceLabel(recurrenceRule)
+              val isSelected = (ruleValue == null && currentLabel == null) ||
+                (ruleValue != null && ruleValue.equals(currentLabel, ignoreCase = true))
+              FilterChip(
+                selected = isSelected,
+                onClick = { recurrenceRule = ruleValue },
+                leadingIcon = if (isSelected && ruleValue != null) {
+                  {
+                    Icon(Icons.Outlined.Repeat, contentDescription = null, modifier = Modifier.size(16.dp))
+                  }
+                } else {
+                  null
+                },
+                label = { Text(label) },
+                modifier = Modifier.testTag("task_repeat_${label.lowercase()}"),
+              )
+            }
           }
         }
       }
 
-      if (!task.isSubtask) {
+      if (!task.isGoogleTask && !task.isSubtask) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
           Text(
             text = "Subtasks",
@@ -883,7 +896,7 @@ fun TaskEditorBottomSheet(
         }
       }
 
-      if (liveActions.isNotEmpty()) {
+      if (!task.isGoogleTask && liveActions.isNotEmpty()) {
         Text(
           text = "Detected actions",
           style = MaterialTheme.typography.labelMedium,
@@ -909,7 +922,7 @@ fun TaskEditorBottomSheet(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        if (task.id != 0L) {
+        if (task.id != 0L && !task.isGoogleTask) {
           TextButton(
             onClick = { onDelete(task.id) },
             modifier = Modifier.testTag("task_delete_button"),
@@ -935,14 +948,14 @@ fun TaskEditorBottomSheet(
                 onSaveWithDetails(task.id, title, notes, dueDate, dueTime, task.listName, recurrenceRule)
               }
               else -> {
-                onSave(task.id, title, notes, dueDate, task.listName)
+                onSave(task.id, title, notes, dueDate, dueTime, task.listName)
               }
             }
           },
           enabled = title.isNotBlank(),
           modifier = Modifier.testTag("task_save_button"),
         ) {
-          Text("Save")
+          Text(if (task.isGoogleTask) "Save time in Cadence" else "Save")
         }
       }
     }

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -234,6 +235,7 @@ fun TaskAgendaRow(
   onSmartAction: (SmartAction) -> Unit,
   modifier: Modifier = Modifier,
   isSubtask: Boolean = false,
+  onEditSchedule: (() -> Unit)? = null,
 ) {
   val isOverdue = !task.isCompleted && task.dueDate != null && task.dueDate.isBefore(today)
   val rowBg by animateColorAsState(
@@ -404,6 +406,18 @@ fun TaskAgendaRow(
             onClick = { onSmartAction(action) },
           )
         }
+      }
+    }
+
+    if (onEditSchedule != null) {
+      IconButton(
+        onClick = onEditSchedule,
+        modifier = Modifier.testTag("task_schedule_override_${task.id}"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.Schedule,
+          contentDescription = "Set time in Cadence",
+        )
       }
     }
   }

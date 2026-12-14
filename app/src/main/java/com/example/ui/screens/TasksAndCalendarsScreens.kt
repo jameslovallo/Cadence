@@ -247,6 +247,7 @@ fun TasksScreen(
                         onClick = {
                           if (task.isGoogleTask) onOpenGoogleTasks(task) else onOpenTaskEditor(task)
                         },
+                        onEditSchedule = if (task.isGoogleTask) { { onOpenTaskEditor(task) } } else null,
                         onDeleteCompletedTask = { onDeleteCompletedTask(task) },
                         onSmartAction = onExecuteSmartAction,
                       )
@@ -262,6 +263,7 @@ fun TasksScreen(
                           onClick = {
                             if (subtask.isGoogleTask) onOpenGoogleTasks(subtask) else onOpenTaskEditor(subtask)
                           },
+                          onEditSchedule = if (subtask.isGoogleTask) { { onOpenTaskEditor(subtask) } } else null,
                           onDeleteCompletedTask = { onDeleteCompletedTask(subtask) },
                           onSmartAction = onExecuteSmartAction,
                         )
@@ -296,6 +298,7 @@ private fun TaskListItemRow(
   onClick: () -> Unit,
   onDeleteCompletedTask: () -> Unit,
   onSmartAction: (SmartAction) -> Unit,
+  onEditSchedule: (() -> Unit)?,
 ) {
   if (!task.isCompleted) {
     TaskAgendaRow(
@@ -307,6 +310,7 @@ private fun TaskListItemRow(
       onClick = onClick,
       onSmartAction = onSmartAction,
       isSubtask = isSubtask,
+      onEditSchedule = onEditSchedule,
     )
   } else {
     val dismissState = rememberSwipeToDismissBoxState(
@@ -350,6 +354,7 @@ private fun TaskListItemRow(
           onClick = onClick,
           onSmartAction = onSmartAction,
           isSubtask = isSubtask,
+          onEditSchedule = onEditSchedule,
         )
       }
     }

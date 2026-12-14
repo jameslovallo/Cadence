@@ -706,6 +706,34 @@ class AgendaViewModel(
       }
 
       val existing = uiState.value.tasks.firstOrNull { it.id == id }
+      if (existing?.isGoogleTask == true) {
+        val scheduledTask = existing.copy(dueTime = dueTime)
+        persistGoogleTaskDueTime(scheduledTask)
+        googleTasksState.update { syncState ->
+          syncState.copy(
+            tasks = syncState.tasks.map { current ->
+              if (current.remoteListId == scheduledTask.remoteListId &&
+                current.remoteTaskId == scheduledTask.remoteTaskId
+              ) {
+                scheduledTask
+              } else {
+                current
+              }
+            }
+          )
+        }
+        internalState.update { state ->
+          val inspectedItem = state.inspectedItem
+          if (inspectedItem is InspectableItem.Task && inspectedItem.task.id == id) {
+            state.copy(inspectedItem = InspectableItem.Task(scheduledTask))
+          } else {
+            state
+          }
+        }
+        closeTaskEditor()
+        return@launch
+      }
+
       taskRepository.upsertTask(
         TaskItem(
           id = id,
