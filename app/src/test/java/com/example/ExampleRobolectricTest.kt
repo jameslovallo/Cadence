@@ -368,7 +368,7 @@ class ExampleRobolectricTest {
     val task = TaskItem(
       id = 104L,
       title = "Timed task",
-      notes = "",
+      notes = "Bring project brief",
       dueDate = LocalDate.of(2026, 12, 13),
       dueTime = LocalTime.of(9, 0),
       isCompleted = false,
@@ -391,13 +391,17 @@ class ExampleRobolectricTest {
     }
 
     composeTestRule.onNodeWithTag("task_due_104", useUnmergedTree = true).assert(hasText("9:00 AM"))
-    val listBounds = composeTestRule
-      .onNodeWithTag("task_list_104", useUnmergedTree = true)
-      .getUnclippedBoundsInRoot()
     val dueBounds = composeTestRule
       .onNodeWithTag("task_due_104", useUnmergedTree = true)
       .getUnclippedBoundsInRoot()
-    assertTrue("The task list should appear before task details", listBounds.left.value < dueBounds.left.value)
+    val listBounds = composeTestRule
+      .onNodeWithTag("task_list_104", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    val notesBounds = composeTestRule
+      .onNodeWithTag("task_notes_104", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    assertTrue("Configured time should appear before the task list", dueBounds.right.value < listBounds.left.value)
+    assertTrue("The task list should appear before remaining details", listBounds.right.value < notesBounds.left.value)
   }
 
   @Test
@@ -2240,5 +2244,86 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("large_calendar_next_month").assertDoesNotExist()
     composeTestRule.onNodeWithTag("large_calendar_event_${today}_500", useUnmergedTree = true)
       .assertIsDisplayed()
+  }
+
+  @Test
+  fun `task editor splits row between Date picker and Frequency dropdown with Start time picker below`() {
+    var savedDueDate: LocalDate? = null
+    var savedDueTime: LocalTime? = null
+    var savedRecurrence: String? = null
+    val task = TaskItem(
+      id = 77L,
+      title = "Plan sprint",
+      notes = "",
+      dueDate = null,
+      dueTime = null,
+      isCompleted = false,
+      listName = "Work",
+      createdAtMillis = 100L,
+    )
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        TaskEditorBottomSheet(
+          task = task,
+          smartActionExtractor = SmartActionExtractor(),
+          onDismiss = {},
+          onSave = { _, _, _, _, _ -> },
+          onDelete = {},
+          onOpenGoogleTasks = {},
+          onExecuteSmartAction = {},
+          onSaveWithDetails = { _, _, _, dueDate, dueTime, _, recurrence ->
+            savedDueDate = dueDate
+            savedDueTime = dueTime
+            savedRecurrence = recurrence
+          },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+
+    val dateField = composeTestRule.onNodeWithTag("task_editor_date_field", useUnmergedTree = true)
+    val freqDropdown = composeTestRule.onNodeWithTag("task_editor_frequency_dropdown", useUnmergedTree = true)
+    val startTimeField = composeTestRule.onNodeWithTag("task_editor_start_time_field", useUnmergedTree = true)
+
+    dateField.assertIsDisplayed()
+    freqDropdown.assertIsDisplayed()
+    startTimeField.assertIsDisplayed()
+    composeTestRule.onNodeWithText("Date", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Frequency", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithText("Start time", useUnmergedTree = true).assertIsDisplayed()
+
+    val dateBounds = dateField.getUnclippedBoundsInRoot()
+    val freqBounds = freqDropdown.getUnclippedBoundsInRoot()
+    val startTimeBounds = startTimeField.getUnclippedBoundsInRoot()
+    assertEquals(dateBounds.top.value, freqBounds.top.value, 2f)
+    assertTrue("Frequency dropdown should sit to the right of Date picker", freqBounds.left.value > dateBounds.right.value)
+    assertTrue("Start time picker should sit on the row below Date and Frequency", startTimeBounds.top.value >= dateBounds.bottom.value)
+
+    // Pick date via DatePickerDialog
+    dateField.performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("task_date_picker_confirm").performClick()
+    composeTestRule.waitForIdle()
+
+    // Pick Weekly from Frequency dropdown
+    freqDropdown.performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("task_repeat_weekly").performClick()
+    composeTestRule.waitForIdle()
+
+    // Pick Start time via TimePicker dialog
+    startTimeField.performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("task_time_picker_confirm").performClick()
+    composeTestRule.waitForIdle()
+
+    // Save and verify all three values
+    composeTestRule.onNodeWithTag("task_save_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(LocalDate.now(), savedDueDate)
+    assertEquals(LocalTime.of(9, 0), savedDueTime)
+    assertEquals("Weekly", savedRecurrence)
   }
 }

@@ -312,17 +312,22 @@ fun TaskAgendaRow(
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.testTag("task_title_${task.id}"),
       )
-      val dueLabel = task.dueTime?.format(formatter) ?: task.dueDate?.let { dueDate ->
-        if (isOverdue) {
-          "Overdue • ${dueDate.format(OVERDUE_DATE_FORMATTER)}"
-        } else {
-          when (dueDate) {
-            today -> "Today"
-            today.plusDays(1) -> "Tomorrow"
-            today.minusDays(1) -> "Yesterday"
-            else -> dueDate.format(TASK_DUE_DATE_FORMATTER)
+      val timeLabel = task.dueTime?.format(formatter)
+      val dateLabel = if (task.dueTime == null) {
+        task.dueDate?.let { dueDate ->
+          if (isOverdue) {
+            "Overdue • ${dueDate.format(OVERDUE_DATE_FORMATTER)}"
+          } else {
+            when (dueDate) {
+              today -> "Today"
+              today.plusDays(1) -> "Tomorrow"
+              today.minusDays(1) -> "Yesterday"
+              else -> dueDate.format(TASK_DUE_DATE_FORMATTER)
+            }
           }
         }
+      } else {
+        null
       }
       val recurrenceLabel = formatRecurrenceLabel(task.recurrenceRule)
       val isDaily = isDailyRecurrence(task.recurrenceRule)
@@ -338,23 +343,33 @@ fun TaskAgendaRow(
       }
       val cleanNotes = TaskNotesCodec.parse(task.notes).userNotes.trim().replace(Regex("\\s+"), " ")
       val listLabel = if (showListName) task.listName.trim() else ""
+      val hasTrailingDetails =
+        dateLabel != null || recurrenceLabel != null || isDaily || cleanNotes.isNotEmpty()
 
-      if (dueLabel != null || recurrenceLabel != null || isDaily || cleanNotes.isNotEmpty() || listLabel.isNotEmpty()) {
+      if (timeLabel != null || listLabel.isNotEmpty() || hasTrailingDetails) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(5.dp),
           modifier = Modifier.testTag("task_details_${task.id}"),
         ) {
-          if (listLabel.isNotEmpty()) {
+          if (timeLabel != null) {
             Text(
-              text = listLabel,
+              text = timeLabel,
               style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.testTag("task_list_${task.id}"),
+              modifier = Modifier
+                .then(
+                  if (listLabel.isEmpty() && !hasTrailingDetails) {
+                    Modifier.weight(1f, fill = false)
+                  } else {
+                    Modifier
+                  },
+                )
+                .testTag("task_due_${task.id}"),
             )
-            if (dueLabel != null || recurrenceLabel != null || isDaily || cleanNotes.isNotEmpty()) {
+            if (listLabel.isNotEmpty() || hasTrailingDetails) {
               Text(
                 text = "•",
                 style = MaterialTheme.typography.bodySmall,
@@ -363,9 +378,35 @@ fun TaskAgendaRow(
               )
             }
           }
-          if (dueLabel != null) {
+          if (listLabel.isNotEmpty()) {
             Text(
-              text = dueLabel,
+              text = listLabel,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier
+                .then(
+                  if (!hasTrailingDetails) {
+                    Modifier.weight(1f, fill = false)
+                  } else {
+                    Modifier
+                  },
+                )
+                .testTag("task_list_${task.id}"),
+            )
+            if (hasTrailingDetails) {
+              Text(
+                text = "•",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+              )
+            }
+          }
+          if (dateLabel != null) {
+            Text(
+              text = dateLabel,
               style = MaterialTheme.typography.bodySmall,
               color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 1,
@@ -416,7 +457,7 @@ fun TaskAgendaRow(
             )
           }
           if (cleanNotes.isNotEmpty()) {
-            if (dueLabel != null || recurrenceLabel != null || isDaily) {
+            if (dateLabel != null || recurrenceLabel != null || isDaily) {
               Text(
                 text = "•",
                 style = MaterialTheme.typography.bodySmall,

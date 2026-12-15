@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,17 +42,22 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -64,6 +70,7 @@ import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.rememberTooltipState
@@ -78,8 +85,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
@@ -94,8 +103,10 @@ import com.example.domain.model.TaskNotesCodec
 import com.example.domain.model.formatRecurrenceLabel
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.theme.rememberEventAccentColor
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 private val DATE_CHIP_FORMATTER = DateTimeFormatter.ofPattern("EEE, MMM d")
@@ -567,6 +578,8 @@ fun TaskEditorBottomSheet(
     mutableStateOf(task.listName.ifBlank { taskLists.firstOrNull()?.name ?: "My Tasks" })
   }
   var isListMenuExpanded by remember { mutableStateOf(false) }
+  var isFrequencyMenuExpanded by remember { mutableStateOf(false) }
+  var showDatePicker by remember { mutableStateOf(false) }
   var showTimePicker by remember { mutableStateOf(false) }
   var newSubtaskTitle by remember(task.id) { mutableStateOf("") }
   var pendingSubtasks by remember(task.id) { mutableStateOf(emptyList<String>()) }
@@ -586,6 +599,52 @@ fun TaskEditorBottomSheet(
     newSubtaskTitle = ""
   }
 
+  if (showDatePicker) {
+    val today = LocalDate.now()
+    val initialMillis = (dueDate ?: today)
+      .atStartOfDay(ZoneOffset.UTC)
+      .toInstant()
+      .toEpochMilli()
+    val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+    DatePickerDialog(
+      onDismissRequest = { showDatePicker = false },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            dueDate = datePickerState.selectedDateMillis?.let { millis ->
+              Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+            }
+            showDatePicker = false
+          },
+          modifier = Modifier.testTag("task_date_picker_confirm"),
+        ) {
+          Text("Set")
+        }
+      },
+      dismissButton = {
+        Row {
+          if (dueDate != null) {
+            TextButton(
+              onClick = {
+                dueDate = null
+                dueTime = null
+                showDatePicker = false
+              },
+              modifier = Modifier.testTag("task_date_picker_clear"),
+            ) {
+              Text("Clear")
+            }
+          }
+          TextButton(onClick = { showDatePicker = false }) {
+            Text("Cancel")
+          }
+        }
+      },
+    ) {
+      DatePicker(state = datePickerState)
+    }
+  }
+
   if (showTimePicker) {
     val initialTime = dueTime ?: LocalTime.of(9, 0)
     val timePickerState = rememberTimePickerState(
@@ -601,6 +660,7 @@ fun TaskEditorBottomSheet(
             dueTime = LocalTime.of(timePickerState.hour, timePickerState.minute)
             showTimePicker = false
           },
+          modifier = Modifier.testTag("task_time_picker_confirm"),
         ) {
           Text("Set")
         }
@@ -613,6 +673,7 @@ fun TaskEditorBottomSheet(
                 dueTime = null
                 showTimePicker = false
               },
+              modifier = Modifier.testTag("task_time_picker_clear"),
             ) {
               Text("Clear")
             }
@@ -753,78 +814,111 @@ fun TaskEditorBottomSheet(
           .testTag("task_editor_notes_input"),
       )
 
-      // Due Date & Time quick selector
+      // Date picker + Frequency dropdown split row, with Start time picker on the row below
       val today = LocalDate.now()
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        FilterChip(
-          selected = dueDate == today,
-          onClick = { dueDate = today },
-          label = { Text("Today") },
-        )
-        FilterChip(
-          selected = dueDate == today.plusDays(1),
-          onClick = { dueDate = today.plusDays(1) },
-          label = { Text("Tomorrow") },
-        )
-        AssistChip(
-          onClick = {
-            dueDate = null
-            dueTime = null
-          },
-          label = { Text(if (dueDate == null) "No due date ✓" else "Clear date") },
-        )
-        FilterChip(
-          selected = dueTime != null,
-          onClick = { showTimePicker = true },
-          leadingIcon = {
-            Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
-          },
-          label = {
-            Text(dueTime?.let { formatLocalTime(it, use24HourFormat) } ?: "Set time")
-          },
-          modifier = Modifier.testTag("task_editor_time_chip"),
+      val selectedDateValue = dueDate
+      val dateLabel = when (selectedDateValue) {
+        null -> "No due date"
+        today -> "Today"
+        today.plusDays(1) -> "Tomorrow"
+        today.minusDays(1) -> "Yesterday"
+        else -> selectedDateValue.format(DATE_CHIP_FORMATTER)
+      }
+      val repeatOptions = remember {
+        listOf(
+          null to "None",
+          "Daily" to "Daily",
+          "Weekly" to "Weekly",
+          "Monthly" to "Monthly",
+          "Yearly" to "Yearly",
         )
       }
+      val currentFrequencyLabel = formatRecurrenceLabel(recurrenceRule) ?: "None"
 
-      // Recurrence cadence selector
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-          text = "Repeat",
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        PickerField(
+          value = dateLabel,
+          label = "Date",
+          trailingIcon = Icons.Outlined.Event,
+          trailingIconDescription = "Choose date",
+          onClick = { showDatePicker = true },
+          modifier = Modifier
+            .weight(1f)
+            .testTag("task_editor_date_field"),
         )
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+
+        ExposedDropdownMenuBox(
+          expanded = isFrequencyMenuExpanded,
+          onExpandedChange = { isFrequencyMenuExpanded = it },
+          modifier = Modifier.weight(1f),
         ) {
-          val repeatOptions = listOf(
-            null to "None",
-            "Daily" to "Daily",
-            "Weekly" to "Weekly",
-            "Monthly" to "Monthly",
-            "Yearly" to "Yearly",
+          OutlinedTextField(
+            value = currentFrequencyLabel,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text("Frequency") },
+            trailingIcon = {
+              ExposedDropdownMenuDefaults.TrailingIcon(expanded = isFrequencyMenuExpanded)
+            },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+              .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+              .fillMaxWidth()
+              .testTag("task_editor_frequency_dropdown"),
           )
-          repeatOptions.forEach { (ruleValue, label) ->
-            val currentLabel = formatRecurrenceLabel(recurrenceRule)
-            val isSelected = (ruleValue == null && currentLabel == null) ||
-              (ruleValue != null && ruleValue.equals(currentLabel, ignoreCase = true))
-            FilterChip(
-              selected = isSelected,
-              onClick = { recurrenceRule = ruleValue },
-              leadingIcon = if (isSelected && ruleValue != null) {
-                {
-                  Icon(Icons.Outlined.Repeat, contentDescription = null, modifier = Modifier.size(16.dp))
-                }
-              } else {
-                null
-              },
-              label = { Text(label) },
-              modifier = Modifier.testTag("task_repeat_${label.lowercase()}"),
-            )
+          ExposedDropdownMenu(
+            expanded = isFrequencyMenuExpanded,
+            onDismissRequest = { isFrequencyMenuExpanded = false },
+          ) {
+            repeatOptions.forEach { (ruleValue, label) ->
+              val currentLabel = formatRecurrenceLabel(recurrenceRule)
+              val isSelected = (ruleValue == null && currentLabel == null) ||
+                (ruleValue != null && ruleValue.equals(currentLabel, ignoreCase = true))
+              DropdownMenuItem(
+                text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                trailingIcon = if (isSelected) {
+                  {
+                    Icon(
+                      imageVector = Icons.Filled.Check,
+                      contentDescription = "Selected",
+                      modifier = Modifier.size(18.dp),
+                    )
+                  }
+                } else {
+                  null
+                },
+                onClick = {
+                  recurrenceRule = ruleValue
+                  isFrequencyMenuExpanded = false
+                },
+                modifier = Modifier.testTag("task_repeat_${label.lowercase()}"),
+              )
+            }
           }
         }
       }
+
+      PickerField(
+        value = dueTime?.let { formatLocalTime(it, use24HourFormat) } ?: "None",
+        label = "Start time",
+        leadingIcon = Icons.Outlined.Schedule,
+        onClick = { showTimePicker = true },
+        onClear = if (dueTime != null) {
+          { dueTime = null }
+        } else {
+          null
+        },
+        clearContentDescription = "Clear start time",
+        clearTestTag = "task_editor_start_time_clear",
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("task_editor_start_time_field"),
+      )
 
       if (!task.isSubtask) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1019,6 +1113,85 @@ fun TaskEditorBottomSheet(
         ) {
           Text("Save")
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PickerField(
+  value: String,
+  label: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  leadingIcon: ImageVector? = null,
+  trailingIcon: ImageVector? = null,
+  trailingIconDescription: String? = null,
+  onClear: (() -> Unit)? = null,
+  clearContentDescription: String = "Clear",
+  clearTestTag: String? = null,
+) {
+  Box(
+    modifier = modifier
+      .clip(RoundedCornerShape(14.dp))
+      .clickable(role = Role.Button, onClick = onClick),
+  ) {
+    OutlinedTextField(
+      value = value,
+      onValueChange = {},
+      readOnly = true,
+      enabled = false,
+      singleLine = true,
+      label = { Text(label) },
+      leadingIcon = leadingIcon?.let { icon ->
+        {
+          Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      },
+      trailingIcon = when {
+        onClear != null -> {
+          { Spacer(modifier = Modifier.size(24.dp)) }
+        }
+        trailingIcon != null -> {
+          {
+            Icon(
+              imageVector = trailingIcon,
+              contentDescription = trailingIconDescription,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+        }
+        else -> null
+      },
+      colors = OutlinedTextFieldDefaults.colors(
+        disabledTextColor = MaterialTheme.colorScheme.onSurface,
+        disabledBorderColor = MaterialTheme.colorScheme.outline,
+        disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        disabledLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        disabledTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+      ),
+      shape = RoundedCornerShape(14.dp),
+      modifier = Modifier.fillMaxWidth(),
+    )
+    if (onClear != null) {
+      IconButton(
+        onClick = onClear,
+        modifier = Modifier
+          .align(Alignment.CenterEnd)
+          .padding(top = 6.dp, end = 4.dp)
+          .size(48.dp)
+          .then(if (clearTestTag != null) Modifier.testTag(clearTestTag) else Modifier),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.Close,
+          contentDescription = clearContentDescription,
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.size(18.dp),
+        )
       }
     }
   }
