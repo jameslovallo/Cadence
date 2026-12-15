@@ -236,7 +236,7 @@ fun TasksScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                   )
-                  organizedListTasks.forEachIndexed { taskIndex, task ->
+                  organizedListTasks.forEach { task ->
                     key(task.id) {
                       TaskListItemRow(
                         task = task,
@@ -266,13 +266,6 @@ fun TasksScreen(
                           onSmartAction = onExecuteSmartAction,
                         )
                       }
-                    }
-                    if (taskIndex < organizedListTasks.lastIndex) {
-                      HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                      )
                     }
                   }
                 }

@@ -1041,7 +1041,7 @@ private fun AgendaStreamList(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
-          unscheduledTasks.forEachIndexed { idx, task ->
+          unscheduledTasks.forEach { task ->
             TaskAgendaRow(
               task = task,
               today = uiState.today,
@@ -1062,13 +1062,6 @@ private fun AgendaStreamList(
                 onClick = { onTaskClick(subtask) },
                 onSmartAction = onExecuteSmartAction,
                 isSubtask = true,
-              )
-            }
-            if (idx < unscheduledTasks.lastIndex) {
-              HorizontalDivider(
-                thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                modifier = Modifier.padding(horizontal = 12.dp),
               )
             }
           }
@@ -1150,7 +1143,7 @@ private fun DayAgendaSection(
         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
       )
     } else {
-      agendaItems.forEachIndexed { idx, item ->
+      agendaItems.forEach { item ->
         when (item) {
           is DayAgendaItem.Event -> {
             val event = item.event
@@ -1188,13 +1181,6 @@ private fun DayAgendaSection(
               )
             }
           }
-        }
-        if (idx < agendaItems.lastIndex) {
-          HorizontalDivider(
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-            modifier = Modifier.padding(horizontal = 12.dp),
-          )
         }
       }
     }
