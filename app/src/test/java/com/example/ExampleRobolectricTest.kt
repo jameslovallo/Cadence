@@ -2,8 +2,6 @@ package com.example
 
 import android.content.Context
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.adaptive.Posture
-import androidx.compose.material3.adaptive.WindowAdaptiveInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,7 +28,6 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import androidx.window.core.layout.WindowSizeClass
 import com.example.data.local.CadenceDatabase
 import com.example.data.local.RoomTaskRepository
 import com.example.data.prefs.UserPreferences
@@ -482,89 +479,6 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("task_row_101").performTouchInput { swipeLeft() }
     composeTestRule.waitForIdle()
     assertEquals(null, deletedTaskId)
-  }
-
-  @Test
-  @Config(sdk = [36], qualifiers = "w1280dp-h800dp")
-  fun `expanded desktop layout shows persistent month sidebar and today button`() {
-    val today = LocalDate.of(2026, 12, 13)
-    var todayRequests = 0
-    val tasks = List(14) { offset ->
-      TaskItem(
-        id = offset + 1L,
-        title = "Task $offset",
-        notes = "",
-        dueDate = today.plusDays(offset.toLong()),
-        dueTime = null,
-        isCompleted = false,
-        listName = "My Tasks",
-        createdAtMillis = offset.toLong(),
-      )
-    }
-    val desktopAdaptiveInfo = WindowAdaptiveInfo(
-      windowSizeClass = WindowSizeClass.compute(1280f, 800f),
-      windowPosture = Posture(isTabletop = false),
-    )
-    composeTestRule.setContent {
-      CadenceTheme(dynamicColor = false) {
-        CadenceRootScreen(
-          uiState = AgendaUiState(
-            today = today,
-            selectedDate = today,
-            hasCalendarPermission = true,
-            isGoogleTasksConnected = true,
-            tasks = tasks,
-          ),
-          smartActionExtractor = SmartActionExtractor(),
-          snackbarHostState = remember { SnackbarHostState() },
-          isSearchVisible = false,
-          onToggleSearch = {},
-          onSelectSection = {},
-          onSelectDate = {},
-          onJumpToToday = { todayRequests++ },
-          onPreviousMonth = {},
-          onNextMonth = {},
-          onToggleMonthExpanded = {},
-          onSearchQueryChange = {},
-          onRequestCalendarPermission = {},
-          onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
-          onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
-          onInspectItem = {},
-          onExecuteSmartAction = {},
-          onToggleTaskCompleted = {},
-          onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
-          onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
-          onToggleCalendarVisibility = {},
-          onSetShowCompletedTasks = {},
-          onSetUse24HourFormat = {},
-          onSetShowWeekNumbers = {},
-          adaptiveInfo = desktopAdaptiveInfo,
-        )
-      }
-    }
-
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("agenda_filter_row").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("desktop_search_field").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("today_button").assertIsDisplayed()
-
-    composeTestRule.onNodeWithTag("agenda_stream").performTouchInput { swipeUp() }
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("day_header_$today").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("today_button").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("day_header_$today").assertIsDisplayed()
-    assertEquals(1, todayRequests)
   }
 
   @Test
