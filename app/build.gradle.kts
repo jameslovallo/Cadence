@@ -1,4 +1,9 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import org.gradle.api.file.FileCollection
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.process.CommandLineArgumentProvider
 
 plugins {
   alias(libs.plugins.android.application)
@@ -7,6 +12,31 @@ plugins {
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
 }
+
+val robolectricSdk: Configuration by configurations.creating {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+  isTransitive = false
+}
+
+class RobolectricOfflineArgProvider(
+  @get:InputFiles
+  @get:PathSensitive(PathSensitivity.NONE)
+  val sdkArtifacts: FileCollection,
+) : CommandLineArgumentProvider {
+  override fun asArguments(): Iterable<String> {
+    val sdkDir = sdkArtifacts.files.firstOrNull()?.parentFile?.absolutePath ?: return emptyList()
+    return listOf(
+      "-Drobolectric.offline=true",
+      "-Drobolectric.dependency.dir=$sdkDir",
+    )
+  }
+}
+
+val hasExternalRobolectricDir =
+  providers.systemProperty("robolectric.dependency.dir").isPresent ||
+    providers.environmentVariable("JAVA_TOOL_OPTIONS").orNull
+      ?.contains("robolectric.dependency.dir") == true
 
 android {
   namespace = "com.example"
@@ -68,10 +98,9 @@ android {
     unitTests {
       isIncludeAndroidResources = true
       all {
-        it.systemProperty(
-          "robolectric.dependency.repo.url",
-          "https://repo.maven.apache.org/maven2",
-        )
+        if (!hasExternalRobolectricDir) {
+          it.jvmArgumentProviders.add(RobolectricOfflineArgProvider(robolectricSdk))
+        }
       }
     }
   }
@@ -150,6 +179,7 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
+  robolectricSdk("org.robolectric:android-all-instrumented:16-robolectric-13921718-i7")
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)
