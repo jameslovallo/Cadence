@@ -391,6 +391,13 @@ class ExampleRobolectricTest {
     }
 
     composeTestRule.onNodeWithTag("task_due_104", useUnmergedTree = true).assert(hasText("9:00 AM"))
+    val listBounds = composeTestRule
+      .onNodeWithTag("task_list_104", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    val dueBounds = composeTestRule
+      .onNodeWithTag("task_due_104", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    assertTrue("The task list should appear before task details", listBounds.left.value < dueBounds.left.value)
   }
 
   @Test
@@ -456,6 +463,19 @@ class ExampleRobolectricTest {
     workCard.assertIsDisplayed()
     workCard.assert(hasAnyDescendant(hasTestTag("task_row_101")))
     workCard.assert(hasAnyDescendant(hasTestTag("task_row_102")))
+    composeTestRule.onNodeWithTag("task_list_101", useUnmergedTree = true).assertDoesNotExist()
+    composeTestRule.onNodeWithTag("task_details_101", useUnmergedTree = true).assertDoesNotExist()
+    val taskRowBounds = composeTestRule
+      .onNodeWithTag("task_row_101", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    val taskTitleBounds = composeTestRule
+      .onNodeWithTag("task_title_101", useUnmergedTree = true)
+      .getUnclippedBoundsInRoot()
+    assertEquals(
+      (taskRowBounds.top.value + taskRowBounds.bottom.value) / 2f,
+      (taskTitleBounds.top.value + taskTitleBounds.bottom.value) / 2f,
+      1f,
+    )
 
     // Robolectric cannot render composables, so assert the swipe affordance through semantics
     // instead of comparing captured pixels.
@@ -2214,6 +2234,10 @@ class ExampleRobolectricTest {
     )
     composeTestRule.onNodeWithTag("navigation_capsule").assertIsDisplayed()
     composeTestRule.onNodeWithTag("desktop_search_field").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("large_calendar_month_title").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("large_calendar_today_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("large_calendar_prev_month").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("large_calendar_next_month").assertDoesNotExist()
     composeTestRule.onNodeWithTag("large_calendar_event_${today}_500", useUnmergedTree = true)
       .assertIsDisplayed()
   }

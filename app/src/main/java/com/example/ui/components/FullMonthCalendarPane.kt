@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,13 +20,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -56,7 +50,6 @@ import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 import java.util.Locale
 
-private val FULL_CALENDAR_MONTH_FORMATTER = DateTimeFormatter.ofPattern("MMMM yyyy")
 private val COMPACT_TIME_12H = DateTimeFormatter.ofPattern("h:mm a")
 private val COMPACT_TIME_24H = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -64,9 +57,6 @@ private val COMPACT_TIME_24H = DateTimeFormatter.ofPattern("HH:mm")
 fun FullMonthCalendarPane(
   uiState: AgendaUiState,
   onSelectDate: (LocalDate) -> Unit,
-  onJumpToToday: () -> Unit,
-  onPreviousMonth: () -> Unit,
-  onNextMonth: () -> Unit,
   onEventClick: (CalendarEvent) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -108,54 +98,6 @@ fun FullMonthCalendarPane(
       .navigationBarsPadding()
       .testTag("full_month_calendar"),
   ) {
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 20.dp, vertical = 10.dp),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text(
-        text = visibleMonth.format(FULL_CALENDAR_MONTH_FORMATTER),
-        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.testTag("large_calendar_month_title"),
-      )
-
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        if (visibleMonth != YearMonth.from(today) || selectedDate != today) {
-          FilledTonalButton(
-            onClick = onJumpToToday,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            modifier = Modifier.testTag("large_calendar_today_button"),
-          ) {
-            Text("Today", style = MaterialTheme.typography.labelMedium)
-          }
-        }
-        IconButton(
-          onClick = onPreviousMonth,
-          modifier = Modifier.testTag("large_calendar_prev_month"),
-        ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-            contentDescription = "Previous month",
-          )
-        }
-        IconButton(
-          onClick = onNextMonth,
-          modifier = Modifier.testTag("large_calendar_next_month"),
-        ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-            contentDescription = "Next month",
-          )
-        }
-      }
-    }
-
     Row(
       modifier = Modifier
         .fillMaxWidth()

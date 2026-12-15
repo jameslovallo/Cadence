@@ -237,6 +237,7 @@ fun TaskAgendaRow(
   onSmartAction: (SmartAction) -> Unit,
   modifier: Modifier = Modifier,
   isSubtask: Boolean = false,
+  showListName: Boolean = true,
 ) {
   val isOverdue = !task.isCompleted && task.dueDate != null && task.dueDate.isBefore(today)
   val rowBg by animateColorAsState(
@@ -336,7 +337,7 @@ fun TaskAgendaRow(
         0
       }
       val cleanNotes = TaskNotesCodec.parse(task.notes).userNotes.trim().replace(Regex("\\s+"), " ")
-      val listLabel = task.listName.trim()
+      val listLabel = if (showListName) task.listName.trim() else ""
 
       if (dueLabel != null || recurrenceLabel != null || isDaily || cleanNotes.isNotEmpty() || listLabel.isNotEmpty()) {
         Row(
@@ -344,6 +345,24 @@ fun TaskAgendaRow(
           horizontalArrangement = Arrangement.spacedBy(5.dp),
           modifier = Modifier.testTag("task_details_${task.id}"),
         ) {
+          if (listLabel.isNotEmpty()) {
+            Text(
+              text = listLabel,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.testTag("task_list_${task.id}"),
+            )
+            if (dueLabel != null || recurrenceLabel != null || isDaily || cleanNotes.isNotEmpty()) {
+              Text(
+                text = "•",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+              )
+            }
+          }
           if (dueLabel != null) {
             Text(
               text = dueLabel,
@@ -353,7 +372,7 @@ fun TaskAgendaRow(
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier
                 .then(
-                  if (recurrenceLabel == null && !isDaily && cleanNotes.isEmpty() && listLabel.isEmpty()) {
+                  if (recurrenceLabel == null && !isDaily && cleanNotes.isEmpty()) {
                     Modifier.weight(1f, fill = false)
                   } else {
                     Modifier
@@ -414,24 +433,6 @@ fun TaskAgendaRow(
               modifier = Modifier
                 .weight(1f, fill = false)
                 .testTag("task_notes_${task.id}"),
-            )
-          }
-          if (listLabel.isNotEmpty()) {
-            if (dueLabel != null || recurrenceLabel != null || isDaily || cleanNotes.isNotEmpty()) {
-              Text(
-                text = "•",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-              )
-            }
-            Text(
-              text = listLabel,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.testTag("task_list_${task.id}"),
             )
           }
         }

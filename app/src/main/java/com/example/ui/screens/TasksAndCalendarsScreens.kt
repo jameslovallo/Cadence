@@ -502,6 +502,7 @@ private fun TaskListItemRow(
       onClick = onClick,
       onSmartAction = onSmartAction,
       isSubtask = isSubtask,
+      showListName = false,
     )
   } else {
     val dismissState = rememberSwipeToDismissBoxState(
@@ -545,6 +546,7 @@ private fun TaskListItemRow(
           onClick = onClick,
           onSmartAction = onSmartAction,
           isSubtask = isSubtask,
+          showListName = false,
         )
       }
     }

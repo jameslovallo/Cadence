@@ -242,9 +242,6 @@ fun CadenceRootScreen(
       FullMonthCalendarPane(
         uiState = uiState,
         onSelectDate = onSelectDate,
-        onJumpToToday = onJumpToToday,
-        onPreviousMonth = onPreviousMonth,
-        onNextMonth = onNextMonth,
         onEventClick = onOpenEventInGoogleCalendar,
         modifier = Modifier
           .weight(1f)
