@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,24 +14,32 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,8 +69,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,16 +80,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEventFilter
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
+import com.example.domain.model.TaskListInfo
 import com.example.domain.model.organizeTasksWithSubtasks
 import com.example.ui.agenda.AgendaUiState
 import com.example.ui.components.ScreenHeader
@@ -95,19 +112,70 @@ fun TasksScreen(
   onRefreshGoogleTasks: () -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
   onDeleteCompletedTask: (TaskItem) -> Unit = {},
+  onOpenCreateTaskList: () -> Unit = {},
+  onOpenNewTaskInList: (TaskListInfo) -> Unit = { list ->
+    onOpenTaskEditor(
+      TaskItem(
+        id = 0,
+        title = "",
+        notes = "",
+        dueDate = null,
+        dueTime = null,
+        isCompleted = false,
+        listName = list.name.ifBlank { "My Tasks" },
+        createdAtMillis = System.currentTimeMillis(),
+        remoteListId = list.id,
+      )
+    )
+  },
+  onToggleTaskListCollapsed: (String) -> Unit = {},
+  onReorderTaskLists: (List<String>) -> Unit = {},
 ) {
   val horizontalPad = 16.dp
-  val groupedTasks = uiState.tasks.groupBy { it.listName.ifBlank { "My Tasks" } }
-  val tasksByList = buildList {
-    uiState.taskLists.forEach { taskList ->
-      val listName = taskList.name.ifBlank { "My Tasks" }
-      groupedTasks[listName]?.let { add(listName to it) }
+  val groupedTasks = remember(uiState.tasks) {
+    uiState.tasks.groupBy { it.listName.trim().ifBlank { "My Tasks" }.lowercase() }
+  }
+  val allLists = remember(uiState.taskLists, uiState.tasks) {
+    val result = mutableListOf<TaskListInfo>()
+    val seenKeys = mutableSetOf<String>()
+    uiState.taskLists.forEach { list ->
+      val cleanName = list.name.trim().ifBlank { "My Tasks" }
+      val candidate = list.copy(name = cleanName)
+      if (seenKeys.add(candidate.stableKey)) {
+        result.add(candidate)
+      }
     }
-    val orderedNames = uiState.taskLists.map { it.name.lowercase() }.toSet()
-    groupedTasks.forEach { (listName, tasks) ->
-      if (listName.lowercase() !in orderedNames) add(listName to tasks)
+    uiState.tasks.forEach { task ->
+      val cleanName = task.listName.trim().ifBlank { "My Tasks" }
+      val key = cleanName.lowercase()
+      if (seenKeys.add(key)) {
+        result.add(TaskListInfo(id = task.remoteListId, name = cleanName, isGoogleList = task.remoteListId != null))
+      }
+    }
+    result
+  }
+
+  val lazyListState = rememberLazyListState()
+  var draggedListKey by remember { mutableStateOf<String?>(null) }
+  var dragOffsetY by remember { mutableFloatStateOf(0f) }
+  var orderedKeys by remember { mutableStateOf(allLists.map { it.stableKey }) }
+
+  LaunchedEffect(allLists, draggedListKey) {
+    if (draggedListKey == null) {
+      val incoming = allLists.map { it.stableKey }
+      if (orderedKeys != incoming) {
+        orderedKeys = incoming
+      }
     }
   }
+
+  val listByKey = remember(allLists) { allLists.associateBy { it.stableKey } }
+  val displayedLists = remember(orderedKeys, listByKey, allLists) {
+    val fromOrder = orderedKeys.mapNotNull { listByKey[it] }
+    val remaining = allLists.filter { it.stableKey !in orderedKeys }
+    fromOrder + remaining
+  }
+  val currentOnReorder by rememberUpdatedState(onReorderTaskLists)
 
   Column(
     modifier = Modifier
@@ -120,15 +188,30 @@ fun TasksScreen(
       modifier = Modifier
         .fillMaxSize()
         .widthIn(max = 760.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       ScreenHeader(
         title = { ScreenHeaderTitle("Tasks") },
         actions = {
           Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
+            TooltipBox(
+              positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+              tooltip = { PlainTooltip { Text("New task list") } },
+              state = rememberTooltipState(),
+            ) {
+              IconButton(
+                onClick = onOpenCreateTaskList,
+                modifier = Modifier.testTag("new_task_list_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                  contentDescription = "New task list",
+                )
+              }
+            }
             if (uiState.isGoogleTasksConnected) {
               TooltipBox(
                 positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
@@ -174,97 +257,216 @@ fun TasksScreen(
       )
 
       LazyColumn(
+        state = lazyListState,
         modifier = Modifier.weight(1f),
         contentPadding = PaddingValues(bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        if (tasksByList.isEmpty()) {
+        if (displayedLists.isEmpty()) {
           item {
             Surface(
               color = MaterialTheme.colorScheme.surfaceContainerLow,
-              shape = RoundedCornerShape(20.dp),
+              shape = RoundedCornerShape(16.dp),
               modifier = Modifier.fillMaxWidth(),
             ) {
               Column(
                 modifier = Modifier
                   .fillMaxWidth()
-                  .padding(24.dp),
+                  .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
               ) {
                 Icon(
                   imageVector = Icons.Outlined.TaskAlt,
                   contentDescription = null,
-                  tint = MaterialTheme.colorScheme.tertiary,
-                  modifier = Modifier.size(36.dp),
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(32.dp),
                 )
                 Text(
-                  text = "No tasks yet",
+                  text = "No task lists",
                   style = MaterialTheme.typography.titleMedium,
                   textAlign = TextAlign.Center,
                 )
-                Text(
-                  text = "Include an email, phone number, or contact name in a task and Cadence adds a direct action button on the line.",
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  textAlign = TextAlign.Center,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                FilledTonalButton(onClick = { onOpenTaskEditor(null) }) {
+                FilledTonalButton(onClick = onOpenCreateTaskList) {
                   Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                   Spacer(modifier = Modifier.width(6.dp))
-                  Text("Create Task")
+                  Text("New task list")
                 }
               }
             }
           }
         } else {
-          tasksByList.forEach { (listName, tasks) ->
-            val organizedListTasks = organizeTasksWithSubtasks(tasks)
-            item(key = "task_list_$listName") {
-              Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .testTag("task_list_card_$listName"),
-              ) {
-                Column(modifier = Modifier.padding(10.dp)) {
-                  Text(
-                    text = "$listName (${tasks.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                  )
-                  organizedListTasks.forEach { task ->
-                    key(task.id) {
-                      TaskListItemRow(
-                        task = task,
-                        today = uiState.today,
-                        use24HourFormat = uiState.preferences.use24HourFormat,
-                        isSubtask = false,
-                        onToggleComplete = { onToggleTaskCompleted(task) },
-                        onClick = {
-                          if (task.isGoogleTask) onOpenGoogleTasks(task) else onOpenTaskEditor(task)
-                        },
-                        onDeleteCompletedTask = { onDeleteCompletedTask(task) },
-                        onSmartAction = onExecuteSmartAction,
-                      )
-                    }
-                    task.subtasks.forEach { subtask ->
-                      key(subtask.id) {
+          items(displayedLists, key = { "task_list_${it.stableKey}" }) { listInfo ->
+            val listKey = listInfo.stableKey
+            val listTasks = groupedTasks[listKey].orEmpty()
+            val organizedListTasks = remember(listTasks) { organizeTasksWithSubtasks(listTasks) }
+            val isCollapsed = listKey in uiState.preferences.collapsedTaskLists
+            val isDragging = draggedListKey == listKey
+
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceContainerLow,
+              shape = RoundedCornerShape(16.dp),
+              tonalElevation = if (isDragging) 4.dp else 0.dp,
+              shadowElevation = if (isDragging) 6.dp else 0.dp,
+              modifier = Modifier
+                .fillMaxWidth()
+                .then(if (!isDragging) Modifier.animateItem() else Modifier)
+                .zIndex(if (isDragging) 1f else 0f)
+                .graphicsLayer { translationY = if (isDragging) dragOffsetY else 0f }
+                .testTag("task_list_card_${listInfo.name}"),
+            ) {
+              Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .size(48.dp)
+                      .pointerInput(listKey) {
+                        detectVerticalDragGestures(
+                          onDragStart = {
+                            draggedListKey = listKey
+                            dragOffsetY = 0f
+                          },
+                          onDragEnd = {
+                            val finalOrder = orderedKeys
+                            draggedListKey = null
+                            dragOffsetY = 0f
+                            currentOnReorder(finalOrder)
+                          },
+                          onDragCancel = {
+                            draggedListKey = null
+                            dragOffsetY = 0f
+                          },
+                          onVerticalDrag = { change, dragAmount ->
+                            change.consume()
+                            dragOffsetY += dragAmount
+                            val currentIdx = orderedKeys.indexOf(listKey)
+                            if (currentIdx < 0) return@detectVerticalDragGestures
+                            val visibleInfos = lazyListState.layoutInfo.visibleItemsInfo
+                            val currentInfo = visibleInfos.firstOrNull {
+                              it.key == "task_list_$listKey"
+                            } ?: return@detectVerticalDragGestures
+                            val draggedCenter = currentInfo.offset + dragOffsetY + currentInfo.size / 2f
+
+                            val prevInfo = if (currentIdx > 0) {
+                              visibleInfos.firstOrNull { it.key == "task_list_${orderedKeys[currentIdx - 1]}" }
+                            } else null
+                            val nextInfo = if (currentIdx < orderedKeys.lastIndex) {
+                              visibleInfos.firstOrNull { it.key == "task_list_${orderedKeys[currentIdx + 1]}" }
+                            } else null
+
+                            if (prevInfo != null && draggedCenter < prevInfo.offset + prevInfo.size / 2f) {
+                              val mutable = orderedKeys.toMutableList()
+                              val moved = mutable.removeAt(currentIdx)
+                              mutable.add(currentIdx - 1, moved)
+                              orderedKeys = mutable
+                              dragOffsetY += (currentInfo.offset - prevInfo.offset)
+                            } else if (nextInfo != null && draggedCenter > nextInfo.offset + nextInfo.size / 2f) {
+                              val mutable = orderedKeys.toMutableList()
+                              val moved = mutable.removeAt(currentIdx)
+                              mutable.add(currentIdx + 1, moved)
+                              orderedKeys = mutable
+                              dragOffsetY += (currentInfo.offset - nextInfo.offset)
+                            }
+                          },
+                        )
+                      }
+                      .testTag("drag_handle_list_${listInfo.name}"),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.DragHandle,
+                      contentDescription = "Reorder ${listInfo.name}",
+                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                      modifier = Modifier.size(18.dp),
+                    )
+                  }
+
+                  Row(
+                    modifier = Modifier
+                      .weight(1f)
+                      .heightIn(min = 48.dp)
+                      .clip(RoundedCornerShape(10.dp))
+                      .clickable { onToggleTaskListCollapsed(listKey) }
+                      .padding(horizontal = 4.dp, vertical = 8.dp)
+                      .testTag("toggle_collapse_list_${listInfo.name}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    Icon(
+                      imageVector = if (isCollapsed) {
+                        Icons.AutoMirrored.Outlined.KeyboardArrowRight
+                      } else {
+                        Icons.Outlined.ExpandMore
+                      },
+                      contentDescription = if (isCollapsed) "Expand ${listInfo.name}" else "Collapse ${listInfo.name}",
+                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                      modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                      text = listInfo.name,
+                      style = MaterialTheme.typography.titleSmall,
+                      color = MaterialTheme.colorScheme.onSurface,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Text(
+                      text = "${listTasks.size}",
+                      style = MaterialTheme.typography.labelMedium,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+
+                  IconButton(
+                    onClick = { onOpenNewTaskInList(listInfo) },
+                    modifier = Modifier
+                      .size(48.dp)
+                      .testTag("add_task_to_list_${listInfo.name}"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.Add,
+                      contentDescription = "Add task to ${listInfo.name}",
+                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                      modifier = Modifier.size(20.dp),
+                    )
+                  }
+                }
+
+                AnimatedVisibility(visible = !isCollapsed && organizedListTasks.isNotEmpty()) {
+                  Column(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .padding(bottom = 4.dp),
+                  ) {
+                    organizedListTasks.forEach { task ->
+                      key(task.id) {
                         TaskListItemRow(
-                          task = subtask,
+                          task = task,
                           today = uiState.today,
                           use24HourFormat = uiState.preferences.use24HourFormat,
-                          isSubtask = true,
-                          onToggleComplete = { onToggleTaskCompleted(subtask) },
-                          onClick = {
-                            if (subtask.isGoogleTask) onOpenGoogleTasks(subtask) else onOpenTaskEditor(subtask)
-                          },
-                          onDeleteCompletedTask = { onDeleteCompletedTask(subtask) },
+                          isSubtask = false,
+                          onToggleComplete = { onToggleTaskCompleted(task) },
+                          onClick = { onOpenTaskEditor(task) },
+                          onDeleteCompletedTask = { onDeleteCompletedTask(task) },
                           onSmartAction = onExecuteSmartAction,
                         )
+                      }
+                      task.subtasks.forEach { subtask ->
+                        key(subtask.id) {
+                          TaskListItemRow(
+                            task = subtask,
+                            today = uiState.today,
+                            use24HourFormat = uiState.preferences.use24HourFormat,
+                            isSubtask = true,
+                            onToggleComplete = { onToggleTaskCompleted(subtask) },
+                            onClick = { onOpenTaskEditor(subtask) },
+                            onDeleteCompletedTask = { onDeleteCompletedTask(subtask) },
+                            onSmartAction = onExecuteSmartAction,
+                          )
+                        }
                       }
                     }
                   }

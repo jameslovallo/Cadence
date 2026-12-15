@@ -4,6 +4,8 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.domain.model.TaskItem
+import com.example.domain.model.TaskNotesCodec
+import com.example.domain.model.metadata
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -23,26 +25,30 @@ data class TaskEntity(
   val parentTaskId: Long? = null,
   val recurrenceRule: String? = null,
 ) {
-  fun toDomain(): TaskItem =
-    TaskItem(
+  fun toDomain(): TaskItem {
+    val parsed = TaskNotesCodec.parse(notes)
+    return TaskItem(
       id = id,
       title = title,
-      notes = notes,
+      notes = parsed.userNotes,
       dueDate = dueDateEpochDay?.let { LocalDate.ofEpochDay(it) },
-      dueTime = dueTimeSecondOfDay?.let { LocalTime.ofSecondOfDay(it.toLong()) },
+      dueTime = dueTimeSecondOfDay?.let { LocalTime.ofSecondOfDay(it.toLong()) } ?: parsed.metadata.dueTime,
       isCompleted = isCompleted,
       listName = listName,
       createdAtMillis = createdAtMillis,
       parentTaskId = parentTaskId,
-      recurrenceRule = recurrenceRule,
+      recurrenceRule = recurrenceRule ?: parsed.metadata.recurrenceRule,
+      lastCompletedDate = parsed.metadata.lastCompletedDate,
+      lastFailedDate = parsed.metadata.lastFailedDate,
     )
+  }
 
   companion object {
     fun fromDomain(item: TaskItem): TaskEntity =
       TaskEntity(
         id = item.id,
         title = item.title,
-        notes = item.notes,
+        notes = TaskNotesCodec.compose(item.notes, item.metadata()),
         dueDateEpochDay = item.dueDate?.toEpochDay(),
         dueTimeSecondOfDay = item.dueTime?.toSecondOfDay(),
         isCompleted = item.isCompleted,

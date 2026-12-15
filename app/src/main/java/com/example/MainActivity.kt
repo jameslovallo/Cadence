@@ -265,7 +265,10 @@ class MainActivity : ComponentActivity() {
           }
         }
 
-        val hasOverlayOpen = uiState.isQuickAddOpen || uiState.editingTask != null || isSearchVisible
+        val hasOverlayOpen = uiState.isQuickAddOpen ||
+          uiState.editingTask != null ||
+          uiState.isCreateTaskListOpen ||
+          isSearchVisible
 
         Box(
           modifier = Modifier
@@ -375,6 +378,12 @@ class MainActivity : ComponentActivity() {
             onAddCalendarEventFilter = viewModel::addCalendarEventFilter,
             onUpdateCalendarEventFilter = viewModel::updateCalendarEventFilter,
             onRemoveCalendarEventFilter = viewModel::removeCalendarEventFilter,
+            onOpenCreateTaskList = viewModel::openCreateTaskList,
+            onCloseCreateTaskList = viewModel::closeCreateTaskList,
+            onCreateTaskList = viewModel::createTaskList,
+            onOpenNewTaskInList = viewModel::openNewTaskInList,
+            onToggleTaskListCollapsed = viewModel::toggleTaskListCollapsed,
+            onReorderTaskLists = viewModel::setTaskListOrder,
           )
         }
       }

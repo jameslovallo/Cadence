@@ -119,6 +119,8 @@ data class TaskItem(
   val remotePosition: String? = null,
   val subtasks: List<TaskItem> = emptyList(),
   val recurrenceRule: String? = null,
+  val lastCompletedDate: LocalDate? = null,
+  val lastFailedDate: LocalDate? = null,
 ) {
   val isGoogleTask: Boolean get() = remoteTaskId != null
   val isSubtask: Boolean get() = parentTaskId != null || remoteParentTaskId != null
@@ -188,7 +190,9 @@ data class TaskListInfo(
   val id: String? = null,
   val name: String,
   val isGoogleList: Boolean = id != null,
-)
+) {
+  val stableKey: String get() = name.trim().lowercase()
+}
 
 data class NaturalLanguageDraft(
   val title: String,

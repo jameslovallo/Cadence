@@ -1874,4 +1874,347 @@ class ExampleRobolectricTest {
     assertTrue(notesBounds.left.value > dueBounds.right.value)
     assertEquals(dueBounds.top.value, notesBounds.top.value, 1.5f)
   }
+
+  @Test
+  fun `task editor hides structured metadata json and task details show daily streak badge`() {
+    val today = LocalDate.of(2026, 12, 14)
+    val rawNotes = com.example.domain.model.TaskNotesCodec.compose(
+      userNotes = "Read 20 pages",
+      metadata = com.example.domain.model.TaskNotesMetadata(
+        dueTime = LocalTime.of(20, 0),
+        recurrenceRule = "Daily",
+        lastCompletedDate = today,
+        lastFailedDate = today.minusDays(5),
+      ),
+    )
+    val parsed = com.example.domain.model.TaskNotesCodec.parse(rawNotes)
+    val streakTask = TaskItem(
+      id = 801L,
+      title = "Evening reading",
+      notes = rawNotes,
+      dueDate = today,
+      dueTime = parsed.metadata.dueTime,
+      isCompleted = false,
+      listName = "Personal",
+      createdAtMillis = 1L,
+      recurrenceRule = parsed.metadata.recurrenceRule,
+      lastCompletedDate = parsed.metadata.lastCompletedDate,
+      lastFailedDate = parsed.metadata.lastFailedDate,
+      remoteTaskId = "gt_801",
+      remoteListId = "list_personal",
+    )
+    var editedTask: TaskItem? by mutableStateOf(null)
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+            tasks = listOf(streakTask),
+            editingTask = editedTask,
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = { editedTask = it },
+          onCloseTaskEditor = { editedTask = null },
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    // Streak badge is shown on task details line
+    composeTestRule.onNodeWithTag("task_streak_801", useUnmergedTree = true)
+      .assertIsDisplayed()
+      .assert(hasText("🔥 5"))
+
+    // Clicking even a Google Task opens the in-app TaskEditorBottomSheet without showing raw metadata JSON
+    composeTestRule.onNodeWithTag("task_row_801").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("task_editor_notes_input")
+      .assertIsDisplayed()
+      .assert(hasText("Read 20 pages"))
+    composeTestRule.onNodeWithText("cadence-metadata", substring = true).assertDoesNotExist()
+  }
+
+  @Test
+  fun `tasks screen supports new task list modal, collapsing cards, and adding task to a list`() {
+    val today = LocalDate.of(2026, 12, 14)
+    val tasks = listOf(
+      TaskItem(
+        id = 11L,
+        title = "Quarterly report",
+        notes = "",
+        dueDate = null,
+        dueTime = null,
+        isCompleted = false,
+        listName = "Work",
+        createdAtMillis = 1L,
+      ),
+    )
+    var collapsedKeys by mutableStateOf(emptySet<String>())
+    var lists by mutableStateOf(
+      listOf(
+        TaskListInfo(id = "work", name = "Work"),
+        TaskListInfo(id = "personal", name = "Personal"),
+      )
+    )
+    var isCreateOpen by mutableStateOf(false)
+    var newTaskTargetList: TaskListInfo? = null
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            currentSection = AppSection.TASKS,
+            today = today,
+            selectedDate = today,
+            tasks = tasks,
+            taskLists = lists,
+            isCreateTaskListOpen = isCreateOpen,
+            preferences = UserPreferences(collapsedTaskLists = collapsedKeys),
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+          onOpenCreateTaskList = { isCreateOpen = true },
+          onCloseCreateTaskList = { isCreateOpen = false },
+          onCreateTaskList = { name ->
+            lists = lists + TaskListInfo(name = name)
+            isCreateOpen = false
+          },
+          onOpenNewTaskInList = { newTaskTargetList = it },
+          onToggleTaskListCollapsed = { key ->
+            collapsedKeys = if (key in collapsedKeys) collapsedKeys - key else collapsedKeys + key
+          },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("task_row_11").assertIsDisplayed()
+
+    // Collapse Work list hides its tasks
+    composeTestRule.onNodeWithTag("toggle_collapse_list_Work").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("task_row_11").assertDoesNotExist()
+
+    // Expand Work list again
+    composeTestRule.onNodeWithTag("toggle_collapse_list_Work").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("task_row_11").assertIsDisplayed()
+
+    // Add task directly to Personal list
+    composeTestRule.onNodeWithTag("add_task_to_list_Personal").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("Personal", newTaskTargetList?.name)
+
+    // Open New Task List bottom sheet and create a list
+    composeTestRule.onNodeWithTag("new_task_list_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("new_task_list_name_input").performTextInput("Errands")
+    composeTestRule.onNodeWithTag("create_task_list_confirm_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("task_list_card_Errands").assertIsDisplayed()
+  }
+
+  @Test
+  fun `agenda stream restores divider lines between scheduled items`() {
+    val today = LocalDate.of(2026, 12, 14)
+    val tasks = listOf(
+      TaskItem(1L, "First task", "", today, LocalTime.of(9, 0), false, "My Tasks", 1L),
+      TaskItem(2L, "Second task", "", today, LocalTime.of(10, 0), false, "My Tasks", 2L),
+      TaskItem(3L, "Anytime 1", "", null, null, false, "My Tasks", 3L),
+      TaskItem(4L, "Anytime 2", "", null, null, false, "My Tasks", 4L),
+    )
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+            tasks = tasks,
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("agenda_divider_${today}_1").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("anytime_divider_1").assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "w1280dp-h800dp")
+  fun `larger screen displays fixed mobile sidebar alongside full month calendar`() {
+    val today = LocalDate.of(2026, 12, 14)
+    val startMillis = today.atTime(14, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val endMillis = today.atTime(15, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val event = CalendarEvent(
+      id = 500L,
+      calendarId = 1L,
+      calendarName = "Work",
+      title = "Design Review",
+      description = "",
+      location = "",
+      startMillis = startMillis,
+      endMillis = endMillis,
+      allDay = false,
+      colorInt = 0xFF1B5E7A.toInt(),
+    )
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+            eventsByDate = mapOf(today to listOf(event)),
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onOpenEventInGoogleCalendar = {},
+          onEditEventInGoogleCalendar = {},
+          onCreateEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onInspectItem = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseTaskEditor = {},
+          onSaveTask = { _, _, _, _, _, _ -> },
+          onDeleteTask = {},
+          onOpenQuickAdd = {},
+          onCloseQuickAdd = {},
+          onQuickAddInputChange = {},
+          onQuickAddForceTaskChange = {},
+          onSaveQuickAddTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    val sidebarBounds = composeTestRule.onNodeWithTag("sidebar_pane").getUnclippedBoundsInRoot()
+    val fullCalendarBounds = composeTestRule.onNodeWithTag("full_month_calendar").getUnclippedBoundsInRoot()
+
+    assertTrue(
+      "Full month calendar should sit to the right of the fixed sidebar",
+      fullCalendarBounds.left.value >= sidebarBounds.right.value - 1f,
+    )
+    composeTestRule.onNodeWithTag("navigation_capsule").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("desktop_search_field").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("large_calendar_event_${today}_500", useUnmergedTree = true)
+      .assertIsDisplayed()
+  }
 }

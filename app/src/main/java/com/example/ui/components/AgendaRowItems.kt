@@ -52,7 +52,10 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
+import com.example.domain.model.TaskNotesCodec
+import com.example.domain.model.computeDailyStreak
 import com.example.domain.model.formatRecurrenceLabel
+import com.example.domain.model.isDailyRecurrence
 import com.example.ui.theme.rememberEventAccentColor
 import java.time.Instant
 import java.time.LocalDate
@@ -321,10 +324,21 @@ fun TaskAgendaRow(
         }
       }
       val recurrenceLabel = formatRecurrenceLabel(task.recurrenceRule)
-      val cleanNotes = task.notes.trim().replace(Regex("\\s+"), " ")
+      val isDaily = isDailyRecurrence(task.recurrenceRule)
+      val streakDays = if (isDaily) {
+        computeDailyStreak(
+          recurrenceRule = task.recurrenceRule,
+          lastCompletedDate = task.lastCompletedDate,
+          lastFailedDate = task.lastFailedDate,
+          today = today,
+        )
+      } else {
+        0
+      }
+      val cleanNotes = TaskNotesCodec.parse(task.notes).userNotes.trim().replace(Regex("\\s+"), " ")
       val listLabel = task.listName.trim()
 
-      if (dueLabel != null || recurrenceLabel != null || cleanNotes.isNotEmpty() || listLabel.isNotEmpty()) {
+      if (dueLabel != null || recurrenceLabel != null || isDaily || cleanNotes.isNotEmpty() || listLabel.isNotEmpty()) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -339,7 +353,7 @@ fun TaskAgendaRow(
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier
                 .then(
-                  if (recurrenceLabel == null && cleanNotes.isEmpty()) {
+                  if (recurrenceLabel == null && !isDaily && cleanNotes.isEmpty() && listLabel.isEmpty()) {
                     Modifier.weight(1f, fill = false)
                   } else {
                     Modifier
@@ -369,8 +383,21 @@ fun TaskAgendaRow(
               )
             }
           }
+          if (isDaily) {
+            Text(
+              text = "🔥 $streakDays",
+              style = MaterialTheme.typography.bodySmall,
+              color = if (streakDays > 0) {
+                MaterialTheme.colorScheme.primary
+              } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+              },
+              maxLines = 1,
+              modifier = Modifier.testTag("task_streak_${task.id}"),
+            )
+          }
           if (cleanNotes.isNotEmpty()) {
-            if (dueLabel != null || recurrenceLabel != null) {
+            if (dueLabel != null || recurrenceLabel != null || isDaily) {
               Text(
                 text = "•",
                 style = MaterialTheme.typography.bodySmall,
@@ -390,7 +417,7 @@ fun TaskAgendaRow(
             )
           }
           if (listLabel.isNotEmpty()) {
-            if (dueLabel != null || recurrenceLabel != null || cleanNotes.isNotEmpty()) {
+            if (dueLabel != null || recurrenceLabel != null || isDaily || cleanNotes.isNotEmpty()) {
               Text(
                 text = "•",
                 style = MaterialTheme.typography.bodySmall,

@@ -22,6 +22,9 @@ data class UserPreferences(
   val hiddenCalendarIds: Set<Long> = emptySet(),
   val hasDismissedContactsPrompt: Boolean = false,
   val eventFilters: List<CalendarEventFilter> = emptyList(),
+  val customTaskLists: List<String> = emptyList(),
+  val taskListOrder: List<String> = emptyList(),
+  val collapsedTaskLists: Set<String> = emptySet(),
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -37,6 +40,9 @@ class UserPreferencesRepository(private val context: Context) {
         ?: emptySet(),
       hasDismissedContactsPrompt = prefs[KEY_DISMISSED_CONTACTS_PROMPT] ?: false,
       eventFilters = decodeEventFilters(prefs[KEY_EVENT_FILTERS]),
+      customTaskLists = decodeStringList(prefs[KEY_CUSTOM_TASK_LISTS]),
+      taskListOrder = decodeStringList(prefs[KEY_TASK_LIST_ORDER]),
+      collapsedTaskLists = prefs[KEY_COLLAPSED_TASK_LISTS] ?: emptySet(),
     )
   }
 
@@ -103,6 +109,36 @@ class UserPreferencesRepository(private val context: Context) {
     }
   }
 
+  suspend fun addCustomTaskList(name: String) {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return
+    context.dataStore.edit { prefs ->
+      val current = decodeStringList(prefs[KEY_CUSTOM_TASK_LISTS])
+      if (current.none { it.equals(trimmed, ignoreCase = true) }) {
+        prefs[KEY_CUSTOM_TASK_LISTS] = encodeStringList(current + trimmed)
+      }
+    }
+  }
+
+  suspend fun setTaskListOrder(orderedKeys: List<String>) {
+    val clean = orderedKeys.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+    context.dataStore.edit { prefs ->
+      prefs[KEY_TASK_LIST_ORDER] = encodeStringList(clean)
+    }
+  }
+
+  suspend fun toggleTaskListCollapsed(listKey: String) {
+    val key = listKey.trim().lowercase()
+    if (key.isEmpty()) return
+    context.dataStore.edit { prefs ->
+      val current = prefs[KEY_COLLAPSED_TASK_LISTS]?.toMutableSet() ?: mutableSetOf()
+      if (!current.add(key)) {
+        current.remove(key)
+      }
+      prefs[KEY_COLLAPSED_TASK_LISTS] = current
+    }
+  }
+
   companion object {
     private val KEY_SHOW_COMPLETED_TASKS = booleanPreferencesKey("show_completed_tasks")
     private val KEY_USE_24H_FORMAT = booleanPreferencesKey("use_24h_format")
@@ -110,6 +146,28 @@ class UserPreferencesRepository(private val context: Context) {
     private val KEY_HIDDEN_CALENDAR_IDS = stringSetPreferencesKey("hidden_calendar_ids")
     private val KEY_DISMISSED_CONTACTS_PROMPT = booleanPreferencesKey("dismissed_contacts_prompt")
     private val KEY_EVENT_FILTERS = stringPreferencesKey("calendar_event_filters")
+    private val KEY_CUSTOM_TASK_LISTS = stringPreferencesKey("custom_task_lists")
+    private val KEY_TASK_LIST_ORDER = stringPreferencesKey("task_list_order")
+    private val KEY_COLLAPSED_TASK_LISTS = stringSetPreferencesKey("collapsed_task_lists")
+
+    internal fun encodeStringList(items: List<String>): String {
+      val array = JSONArray()
+      items.forEach { array.put(it) }
+      return array.toString()
+    }
+
+    internal fun decodeStringList(raw: String?): List<String> {
+      if (raw.isNullOrBlank()) return emptyList()
+      return runCatching {
+        val array = JSONArray(raw)
+        buildList {
+          for (i in 0 until array.length()) {
+            val item = array.optString(i).trim()
+            if (item.isNotEmpty()) add(item)
+          }
+        }
+      }.getOrDefault(emptyList())
+    }
 
     internal fun encodeEventFilters(filters: List<CalendarEventFilter>): String {
       val array = JSONArray()

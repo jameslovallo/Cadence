@@ -14,7 +14,11 @@ import com.example.domain.model.CalendarEvent
 import com.example.domain.model.NaturalLanguageDraft
 import com.example.domain.model.TaskItem
 import com.example.domain.model.TaskListInfo
+import com.example.domain.model.TaskNotesCodec
+import com.example.domain.model.TaskNotesMetadata
+import com.example.domain.model.isDailyRecurrence
 import com.example.domain.model.shouldIgnoreCalendarEvent
+import com.example.domain.model.updateDailyStreakDates
 import com.example.domain.parser.NaturalLanguageParser
 import com.example.domain.parser.SmartActionExtractor
 import java.time.Instant
@@ -81,6 +85,7 @@ data class AgendaUiState(
     smartActions = emptyList(),
   ),
   val editingTask: TaskItem? = null,
+  val isCreateTaskListOpen: Boolean = false,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -113,6 +118,7 @@ class AgendaViewModel(
     val quickAddManualCalendarId: Long? = null,
     val quickAddManualTaskList: TaskListInfo? = null,
     val editingTask: TaskItem? = null,
+    val isCreateTaskListOpen: Boolean = false,
   )
 
   private data class GoogleTasksSyncState(
@@ -145,10 +151,11 @@ class AgendaViewModel(
   ) { state, rawLocalTasks, gtState, prefs, googleTaskDueTimes ->
     val query = state.searchQuery.trim().lowercase()
     val mergedTasks = (gtState.tasks + rawLocalTasks)
-      .map { task ->
-        val persistedDueTime = if (task.dueTime == null) {
-          val remoteListId = task.remoteListId
-          val remoteTaskId = task.remoteTaskId
+      .map { rawTask ->
+        val parsed = TaskNotesCodec.parse(rawTask.notes)
+        val persistedDueTime = if (rawTask.dueTime == null && parsed.metadata.dueTime == null) {
+          val remoteListId = rawTask.remoteListId
+          val remoteTaskId = rawTask.remoteTaskId
           if (remoteListId != null && remoteTaskId != null) {
             googleTaskDueTimes[remoteListId to remoteTaskId]
           } else {
@@ -157,11 +164,17 @@ class AgendaViewModel(
         } else {
           null
         }
-        val scheduledTask = if (persistedDueTime != null) task.copy(dueTime = persistedDueTime) else task
+        val cleanTask = rawTask.copy(
+          notes = parsed.userNotes,
+          dueTime = rawTask.dueTime ?: parsed.metadata.dueTime ?: persistedDueTime,
+          recurrenceRule = rawTask.recurrenceRule ?: parsed.metadata.recurrenceRule,
+          lastCompletedDate = rawTask.lastCompletedDate ?: parsed.metadata.lastCompletedDate,
+          lastFailedDate = rawTask.lastFailedDate ?: parsed.metadata.lastFailedDate,
+        )
         if (state.hasContactsPermission) {
-          scheduledTask.copy(smartActions = smartActionExtractor.extractForTask(scheduledTask.title, scheduledTask.notes))
+          cleanTask.copy(smartActions = smartActionExtractor.extractForTask(cleanTask.title, cleanTask.notes))
         } else {
-          scheduledTask
+          cleanTask
         }
       }
       .filter { task ->
@@ -174,6 +187,7 @@ class AgendaViewModel(
       .sortedWith(
         compareBy<TaskItem> { it.isCompleted }
           .thenBy { it.dueDate ?: LocalDate.MAX }
+          .thenBy { it.dueTime ?: LocalTime.MAX }
           .thenByDescending { it.createdAtMillis }
       )
 
@@ -198,6 +212,8 @@ class AgendaViewModel(
 
     val availableTaskLists = buildAvailableTaskLists(
       remoteLists = gtState.lists,
+      customLists = prefs.customTaskLists,
+      preferredOrder = prefs.taskListOrder,
       localTasks = rawLocalTasks,
       isGoogleTasksConnected = gtState.isConnected,
     )
@@ -260,6 +276,7 @@ class AgendaViewModel(
       quickAddSelectedTaskList = resolvedTaskList,
       quickAddDraft = draft,
       editingTask = state.editingTask,
+      isCreateTaskListOpen = state.isCreateTaskListOpen,
     )
   }.stateIn(
     scope = viewModelScope,
@@ -444,6 +461,8 @@ class AgendaViewModel(
 
   private fun buildAvailableTaskLists(
     remoteLists: List<TaskListInfo>,
+    customLists: List<String>,
+    preferredOrder: List<String>,
     localTasks: List<TaskItem>,
     isGoogleTasksConnected: Boolean,
   ): List<TaskListInfo> {
@@ -460,13 +479,24 @@ class AgendaViewModel(
         combined.add(TaskListInfo(name = "My Tasks", isGoogleList = false))
       }
     }
+    for (custom in customLists) {
+      val cleanName = custom.trim()
+      if (cleanName.isNotEmpty() && seenNames.add(cleanName.lowercase())) {
+        combined.add(TaskListInfo(name = cleanName, isGoogleList = false))
+      }
+    }
     for (task in localTasks) {
       val cleanName = task.listName.trim().ifBlank { "My Tasks" }
       if (seenNames.add(cleanName.lowercase())) {
         combined.add(TaskListInfo(name = cleanName, isGoogleList = false))
       }
     }
-    return combined
+    if (preferredOrder.isEmpty()) return combined
+    val rankByKey = preferredOrder.withIndex().associate { (index, key) -> key.trim().lowercase() to index }
+    return combined.withIndex().sortedWith(
+      compareBy<IndexedValue<TaskListInfo>> { rankByKey[it.value.stableKey] ?: Int.MAX_VALUE }
+        .thenBy { it.index }
+    ).map { it.value }
   }
 
   fun onPermissionsUpdated(calendarGranted: Boolean, contactsGranted: Boolean) {
@@ -611,11 +641,16 @@ class AgendaViewModel(
       ?: TaskListInfo(name = "My Tasks")
     viewModelScope.launch {
       val token = googleTasksAccessToken
+      val metadata = TaskNotesMetadata(
+        dueTime = draft.startTime,
+        recurrenceRule = draft.recurrenceRule,
+      )
+      val composedNotes = TaskNotesCodec.compose("", metadata)
       if (token != null && (targetList.isGoogleList || googleTasksState.value.isConnected)) {
         val remoteResult = googleTasksRepository.createTask(
           accessToken = token,
           title = draft.title,
-          notes = "",
+          notes = composedNotes,
           dueDate = draft.date,
           listId = targetList.id ?: "@default",
           listName = targetList.name,
@@ -661,10 +696,29 @@ class AgendaViewModel(
       dueDate = internalState.value.selectedDate,
       dueTime = null,
       isCompleted = false,
-      listName = "My Tasks",
+      listName = latestTaskLists.firstOrNull()?.name ?: "My Tasks",
       createdAtMillis = System.currentTimeMillis(),
+      remoteListId = latestTaskLists.firstOrNull()?.id,
     )
     internalState.update { it.copy(editingTask = target) }
+  }
+
+  fun openNewTaskInList(taskList: TaskListInfo) {
+    internalState.update {
+      it.copy(
+        editingTask = TaskItem(
+          id = 0,
+          title = "",
+          notes = "",
+          dueDate = null,
+          dueTime = null,
+          isCompleted = false,
+          listName = taskList.name.ifBlank { "My Tasks" },
+          createdAtMillis = System.currentTimeMillis(),
+          remoteListId = taskList.id,
+        )
+      )
+    }
   }
 
   fun closeTaskEditor() {
@@ -680,21 +734,77 @@ class AgendaViewModel(
     listName: String,
     recurrenceRule: String? = null,
   ) {
-    if (title.isBlank()) return
+    val cleanTitle = title.trim()
+    if (cleanTitle.isEmpty()) return
+    val cleanUserNotes = TaskNotesCodec.parse(notes).userNotes
     viewModelScope.launch {
       val token = googleTasksAccessToken
-      if (id == 0L && token != null) {
+      val existing = uiState.value.tasks.firstOrNull { it.id == id }
+        ?: internalState.value.editingTask?.takeIf { it.id == id && id != 0L }
+      val targetList = latestTaskLists.firstOrNull { it.name.equals(listName, ignoreCase = true) }
+      val resolvedListName = targetList?.name ?: listName.ifBlank { existing?.listName ?: "My Tasks" }
+      val resolvedListId = existing?.remoteListId
+        ?: internalState.value.editingTask?.remoteListId
+        ?: targetList?.id
+        ?: "@default"
+      val metadata = TaskNotesMetadata(
+        dueTime = dueTime,
+        recurrenceRule = recurrenceRule,
+        lastCompletedDate = existing?.lastCompletedDate,
+        lastFailedDate = existing?.lastFailedDate,
+      )
+      val composedNotes = TaskNotesCodec.compose(cleanUserNotes, metadata)
+
+      if (existing != null && existing.isGoogleTask && existing.remoteTaskId != null && token != null) {
+        val optimistic = existing.copy(
+          title = cleanTitle,
+          notes = cleanUserNotes,
+          dueDate = dueDate,
+          dueTime = dueTime,
+          listName = resolvedListName,
+          recurrenceRule = recurrenceRule,
+          smartActions = smartActionExtractor.extractForTask(cleanTitle, cleanUserNotes),
+        )
+        googleTasksState.update { syncState ->
+          syncState.copy(
+            tasks = syncState.tasks.map { if (it.remoteTaskId == existing.remoteTaskId) optimistic else it }
+          )
+        }
+        persistGoogleTaskDueTime(optimistic)
+        googleTasksRepository.updateTask(
+          accessToken = token,
+          listId = resolvedListId,
+          taskId = existing.remoteTaskId,
+          title = cleanTitle,
+          notes = composedNotes,
+          dueDate = dueDate,
+          isCompleted = existing.isCompleted,
+          listName = resolvedListName,
+        ).onFailure { error ->
+          googleTasksState.update { syncState ->
+            syncState.copy(errorMessage = error.message ?: "Failed to update task in Google Tasks.")
+          }
+        }
+        closeTaskEditor()
+        return@launch
+      }
+
+      if (id == 0L && token != null && (targetList?.isGoogleList == true || googleTasksState.value.isConnected)) {
         val remoteResult = googleTasksRepository.createTask(
           accessToken = token,
-          title = title.trim(),
-          notes = notes.trim(),
+          title = cleanTitle,
+          notes = composedNotes,
           dueDate = dueDate,
-          listName = listName.ifBlank { "Google Tasks" },
+          listId = resolvedListId,
+          listName = resolvedListName,
         )
         if (remoteResult.isSuccess) {
           val created = remoteResult.getOrNull()
           if (created != null) {
-            val withMeta = created.copy(dueTime = dueTime, recurrenceRule = recurrenceRule)
+            val withMeta = created.copy(
+              dueTime = dueTime,
+              recurrenceRule = recurrenceRule,
+            )
             persistGoogleTaskDueTime(withMeta)
             googleTasksState.update { syncState ->
               syncState.copy(tasks = listOf(withMeta) + syncState.tasks)
@@ -705,19 +815,20 @@ class AgendaViewModel(
         }
       }
 
-      val existing = uiState.value.tasks.firstOrNull { it.id == id }
       taskRepository.upsertTask(
         TaskItem(
-          id = id,
-          title = title.trim(),
-          notes = notes.trim(),
+          id = if (id < 0L) 0L else id,
+          title = cleanTitle,
+          notes = cleanUserNotes,
           dueDate = dueDate,
           dueTime = dueTime,
           isCompleted = existing?.isCompleted ?: false,
-          listName = listName.ifBlank { "My Tasks" },
+          listName = resolvedListName,
           createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis(),
           parentTaskId = existing?.parentTaskId ?: internalState.value.editingTask?.parentTaskId,
           recurrenceRule = recurrenceRule,
+          lastCompletedDate = existing?.lastCompletedDate,
+          lastFailedDate = existing?.lastFailedDate,
         )
       )
       closeTaskEditor()
@@ -734,17 +845,27 @@ class AgendaViewModel(
     recurrenceRule: String? = null,
   ) {
     val cleanTitle = title.trim()
+    val cleanUserNotes = TaskNotesCodec.parse(notes).userNotes
     val cleanSubtasks = subtaskTitles.map { it.trim() }.filter { it.isNotEmpty() }
     if (cleanTitle.isEmpty()) return
     viewModelScope.launch {
       val token = googleTasksAccessToken
-      if (token != null) {
+      val targetList = latestTaskLists.firstOrNull { it.name.equals(listName, ignoreCase = true) }
+      val resolvedListName = targetList?.name ?: listName.ifBlank { "My Tasks" }
+      val resolvedListId = internalState.value.editingTask?.remoteListId ?: targetList?.id ?: "@default"
+      val composedNotes = TaskNotesCodec.compose(
+        cleanUserNotes,
+        TaskNotesMetadata(dueTime = dueTime, recurrenceRule = recurrenceRule),
+      )
+
+      if (token != null && (targetList?.isGoogleList == true || googleTasksState.value.isConnected)) {
         val remoteParentResult = googleTasksRepository.createTask(
           accessToken = token,
           title = cleanTitle,
-          notes = notes.trim(),
+          notes = composedNotes,
           dueDate = dueDate,
-          listName = listName.ifBlank { "Google Tasks" },
+          listId = resolvedListId,
+          listName = resolvedListName,
         )
         val remoteParent = remoteParentResult.getOrNull()
         if (remoteParent != null) {
@@ -769,17 +890,16 @@ class AgendaViewModel(
         }
       }
 
-      val resolvedList = listName.ifBlank { "My Tasks" }
       val now = System.currentTimeMillis()
       val parentId = taskRepository.upsertTask(
         TaskItem(
           id = 0,
           title = cleanTitle,
-          notes = notes.trim(),
+          notes = cleanUserNotes,
           dueDate = dueDate,
           dueTime = dueTime,
           isCompleted = false,
-          listName = resolvedList,
+          listName = resolvedListName,
           createdAtMillis = now,
           recurrenceRule = recurrenceRule,
         )
@@ -793,7 +913,7 @@ class AgendaViewModel(
             dueDate = null,
             dueTime = null,
             isCompleted = false,
-            listName = resolvedList,
+            listName = resolvedListName,
             createdAtMillis = now + index + 1L,
             parentTaskId = parentId,
           )
@@ -816,6 +936,7 @@ class AgendaViewModel(
           dueDate = null,
           listId = parentTask.remoteListId ?: "@default",
           parentTaskId = parentTask.remoteTaskId,
+          listName = parentTask.listName,
         )
         remoteResult.onSuccess { created ->
           googleTasksState.update { syncState ->
@@ -842,39 +963,84 @@ class AgendaViewModel(
 
   fun toggleTaskCompleted(task: TaskItem) {
     viewModelScope.launch {
+      val today = LocalDate.now()
+      val targetCompleted = !task.isCompleted
+      val (nextLastCompleted, nextLastFailed) = updateDailyStreakDates(
+        recurrenceRule = task.recurrenceRule,
+        previousLastCompleted = task.lastCompletedDate,
+        previousLastFailed = task.lastFailedDate,
+        targetCompleted = targetCompleted,
+        today = today,
+      )
       val remoteTaskId = task.remoteTaskId
       val remoteListId = task.remoteListId
       val token = googleTasksAccessToken
       if (remoteTaskId != null && remoteListId != null && token != null) {
-        val targetCompleted = !task.isCompleted
         googleTasksState.update { syncState ->
           syncState.copy(
             tasks = syncState.tasks.map { existing ->
               if (existing.remoteTaskId == remoteTaskId) {
-                existing.copy(isCompleted = targetCompleted)
+                existing.copy(
+                  isCompleted = targetCompleted,
+                  lastCompletedDate = nextLastCompleted,
+                  lastFailedDate = nextLastFailed,
+                )
               } else {
                 existing
               }
             }
           )
         }
-        googleTasksRepository.setTaskCompleted(token, remoteListId, remoteTaskId, targetCompleted)
-          .onFailure { error ->
-            googleTasksState.update { syncState ->
-              syncState.copy(
-                errorMessage = error.message ?: "Failed to update task in Google Tasks.",
-                tasks = syncState.tasks.map { existing ->
-                  if (existing.remoteTaskId == remoteTaskId) {
-                    existing.copy(isCompleted = task.isCompleted)
-                  } else {
-                    existing
-                  }
+        val remoteCallResult = if (isDailyRecurrence(task.recurrenceRule)) {
+          val updatedMeta = TaskNotesMetadata(
+            dueTime = task.dueTime,
+            recurrenceRule = task.recurrenceRule,
+            lastCompletedDate = nextLastCompleted,
+            lastFailedDate = nextLastFailed,
+          )
+          googleTasksRepository.updateTask(
+            accessToken = token,
+            listId = remoteListId,
+            taskId = remoteTaskId,
+            title = task.title,
+            notes = TaskNotesCodec.compose(task.notes, updatedMeta),
+            dueDate = task.dueDate,
+            isCompleted = targetCompleted,
+            listName = task.listName,
+          ).map { Unit }
+        } else {
+          googleTasksRepository.setTaskCompleted(token, remoteListId, remoteTaskId, targetCompleted)
+        }
+        remoteCallResult.onFailure { error ->
+          googleTasksState.update { syncState ->
+            syncState.copy(
+              errorMessage = error.message ?: "Failed to update task in Google Tasks.",
+              tasks = syncState.tasks.map { existing ->
+                if (existing.remoteTaskId == remoteTaskId) {
+                  existing.copy(
+                    isCompleted = task.isCompleted,
+                    lastCompletedDate = task.lastCompletedDate,
+                    lastFailedDate = task.lastFailedDate,
+                  )
+                } else {
+                  existing
                 }
-              )
-            }
+              }
+            )
           }
+        }
       } else {
-        taskRepository.setCompleted(task.id, !task.isCompleted)
+        if (isDailyRecurrence(task.recurrenceRule)) {
+          taskRepository.upsertTask(
+            task.copy(
+              isCompleted = targetCompleted,
+              lastCompletedDate = nextLastCompleted,
+              lastFailedDate = nextLastFailed,
+            )
+          )
+        } else {
+          taskRepository.setCompleted(task.id, targetCompleted)
+        }
       }
     }
   }
@@ -887,7 +1053,29 @@ class AgendaViewModel(
 
   fun deleteTask(taskId: Long) {
     viewModelScope.launch {
-      taskRepository.deleteTask(taskId)
+      val existing = uiState.value.tasks.firstOrNull { it.id == taskId }
+        ?: internalState.value.editingTask?.takeIf { it.id == taskId }
+      if (existing != null && existing.isGoogleTask) {
+        val remoteTaskId = existing.remoteTaskId
+        val remoteListId = existing.remoteListId
+        val token = googleTasksAccessToken
+        if (remoteTaskId != null && remoteListId != null && token != null) {
+          googleTasksState.update { syncState ->
+            syncState.copy(tasks = syncState.tasks.filterNot { it.remoteTaskId == remoteTaskId })
+          }
+          googleTasksRepository.deleteTask(token, remoteListId, remoteTaskId)
+            .onFailure { error ->
+              googleTasksState.update { syncState ->
+                syncState.copy(
+                  errorMessage = error.message ?: "Failed to delete task in Google Tasks.",
+                  tasks = syncState.tasks + existing,
+                )
+              }
+            }
+        }
+      } else {
+        taskRepository.deleteTask(taskId)
+      }
       if ((internalState.value.inspectedItem as? InspectableItem.Task)?.task?.id == taskId) {
         internalState.update { it.copy(inspectedItem = null) }
       }
@@ -933,6 +1121,53 @@ class AgendaViewModel(
       if ((internalState.value.inspectedItem as? InspectableItem.Task)?.task?.id == task.id) {
         internalState.update { it.copy(inspectedItem = null) }
       }
+    }
+  }
+
+  fun openCreateTaskList() {
+    internalState.update { it.copy(isCreateTaskListOpen = true) }
+  }
+
+  fun closeCreateTaskList() {
+    internalState.update { it.copy(isCreateTaskListOpen = false) }
+  }
+
+  fun createTaskList(title: String) {
+    val cleanTitle = title.trim()
+    if (cleanTitle.isEmpty()) return
+    viewModelScope.launch {
+      val token = googleTasksAccessToken
+      if (token != null && googleTasksState.value.isConnected) {
+        googleTasksRepository.createTaskList(token, cleanTitle)
+          .onSuccess { createdList ->
+            googleTasksState.update { syncState ->
+              val updatedLists = (syncState.lists + createdList).distinctBy { it.stableKey }
+              syncState.copy(lists = updatedLists)
+            }
+            closeCreateTaskList()
+            return@launch
+          }
+          .onFailure { error ->
+            googleTasksState.update {
+              it.copy(errorMessage = error.message ?: "Failed to create task list.")
+            }
+            return@launch
+          }
+      }
+      preferencesRepository.addCustomTaskList(cleanTitle)
+      closeCreateTaskList()
+    }
+  }
+
+  fun toggleTaskListCollapsed(listKey: String) {
+    viewModelScope.launch {
+      preferencesRepository.toggleTaskListCollapsed(listKey)
+    }
+  }
+
+  fun setTaskListOrder(orderedKeys: List<String>) {
+    viewModelScope.launch {
+      preferencesRepository.setTaskListOrder(orderedKeys)
     }
   }
 

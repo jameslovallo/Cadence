@@ -90,6 +90,7 @@ import com.example.domain.model.NaturalLanguageDraft
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
 import com.example.domain.model.TaskListInfo
+import com.example.domain.model.TaskNotesCodec
 import com.example.domain.model.formatRecurrenceLabel
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.theme.rememberEventAccentColor
@@ -544,7 +545,7 @@ fun TaskEditorBottomSheet(
   onDismiss: () -> Unit,
   onSave: (id: Long, title: String, notes: String, dueDate: LocalDate?, listName: String) -> Unit,
   onDelete: (Long) -> Unit,
-  onOpenGoogleTasks: () -> Unit,
+  onOpenGoogleTasks: () -> Unit = {},
   onExecuteSmartAction: (SmartAction) -> Unit,
   subtasks: List<TaskItem> = emptyList(),
   onAddSubtask: (TaskItem, String) -> Unit = { _, _ -> },
@@ -554,13 +555,18 @@ fun TaskEditorBottomSheet(
   use24HourFormat: Boolean = false,
   onSaveWithDetails: ((id: Long, title: String, notes: String, dueDate: LocalDate?, dueTime: LocalTime?, listName: String, recurrenceRule: String?) -> Unit)? = null,
   onSaveNewWithDetails: ((title: String, notes: String, dueDate: LocalDate?, dueTime: LocalTime?, listName: String, pendingSubtasks: List<String>, recurrenceRule: String?) -> Unit)? = null,
+  taskLists: List<TaskListInfo> = emptyList(),
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var title by remember(task.id) { mutableStateOf(task.title) }
-  var notes by remember(task.id) { mutableStateOf(task.notes) }
+  var notes by remember(task.id) { mutableStateOf(TaskNotesCodec.parse(task.notes).userNotes) }
   var dueDate by remember(task.id) { mutableStateOf(task.dueDate) }
   var dueTime by remember(task.id) { mutableStateOf(task.dueTime) }
   var recurrenceRule by remember(task.id) { mutableStateOf(task.recurrenceRule) }
+  var selectedListName by remember(task.id, task.listName) {
+    mutableStateOf(task.listName.ifBlank { taskLists.firstOrNull()?.name ?: "My Tasks" })
+  }
+  var isListMenuExpanded by remember { mutableStateOf(false) }
   var showTimePicker by remember { mutableStateOf(false) }
   var newSubtaskTitle by remember(task.id) { mutableStateOf("") }
   var pendingSubtasks by remember(task.id) { mutableStateOf(emptyList<String>()) }
@@ -648,10 +654,79 @@ fun TaskEditorBottomSheet(
           },
           style = MaterialTheme.typography.titleLarge,
         )
-        TextButton(onClick = onOpenGoogleTasks) {
-          Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-          Spacer(modifier = Modifier.size(4.dp))
-          Text("Google Tasks")
+        val selectableLists = remember(taskLists, selectedListName) {
+          val base = if (taskLists.isEmpty()) {
+            listOf(TaskListInfo(name = selectedListName.ifBlank { "My Tasks" }))
+          } else {
+            taskLists
+          }
+          if (base.any { it.name.equals(selectedListName, ignoreCase = true) }) {
+            base
+          } else {
+            base + TaskListInfo(name = selectedListName)
+          }
+        }
+        Box {
+          Surface(
+            onClick = { if (selectableLists.size > 1 && !task.isSubtask) isListMenuExpanded = true },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.testTag("task_editor_list_selector"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Outlined.FormatListBulleted,
+                contentDescription = "Task list",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = selectedListName,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              if (selectableLists.size > 1 && !task.isSubtask) {
+                Icon(
+                  imageVector = Icons.Outlined.KeyboardArrowDown,
+                  contentDescription = "Choose task list",
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(16.dp),
+                )
+              }
+            }
+          }
+          DropdownMenu(
+            expanded = isListMenuExpanded,
+            onDismissRequest = { isListMenuExpanded = false },
+          ) {
+            selectableLists.forEach { listOption ->
+              DropdownMenuItem(
+                text = { Text(listOption.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                trailingIcon = if (listOption.name.equals(selectedListName, ignoreCase = true)) {
+                  {
+                    Icon(
+                      imageVector = Icons.Filled.Check,
+                      contentDescription = "Selected",
+                      modifier = Modifier.size(18.dp),
+                    )
+                  }
+                } else {
+                  null
+                },
+                onClick = {
+                  selectedListName = listOption.name
+                  isListMenuExpanded = false
+                },
+              )
+            }
+          }
         }
       }
 
@@ -926,16 +1001,16 @@ fun TaskEditorBottomSheet(
           onClick = {
             when {
               task.id == 0L && pendingSubtasks.isNotEmpty() && onSaveNewWithDetails != null -> {
-                onSaveNewWithDetails(title, notes, dueDate, dueTime, task.listName, pendingSubtasks, recurrenceRule)
+                onSaveNewWithDetails(title, notes, dueDate, dueTime, selectedListName, pendingSubtasks, recurrenceRule)
               }
               task.id == 0L && pendingSubtasks.isNotEmpty() && onSaveNewWithSubtasks != null -> {
-                onSaveNewWithSubtasks(title, notes, dueDate, task.listName, pendingSubtasks)
+                onSaveNewWithSubtasks(title, notes, dueDate, selectedListName, pendingSubtasks)
               }
               onSaveWithDetails != null -> {
-                onSaveWithDetails(task.id, title, notes, dueDate, dueTime, task.listName, recurrenceRule)
+                onSaveWithDetails(task.id, title, notes, dueDate, dueTime, selectedListName, recurrenceRule)
               }
               else -> {
-                onSave(task.id, title, notes, dueDate, task.listName)
+                onSave(task.id, title, notes, dueDate, selectedListName)
               }
             }
           },
@@ -943,6 +1018,84 @@ fun TaskEditorBottomSheet(
           modifier = Modifier.testTag("task_save_button"),
         ) {
           Text("Save")
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CreateTaskListBottomSheet(
+  onDismiss: () -> Unit,
+  onCreateList: (String) -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var name by remember { mutableStateOf("") }
+  val focusRequester = remember { FocusRequester() }
+  val keyboardController = LocalSoftwareKeyboardController.current
+
+  fun submit() {
+    val clean = name.trim()
+    if (clean.isNotEmpty()) {
+      onCreateList(clean)
+    }
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+  ) {
+    LaunchedEffect(Unit) {
+      focusRequester.requestFocus()
+      keyboardController?.show()
+    }
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp)
+        .padding(bottom = 28.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Text(
+        text = "New task list",
+        style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+
+      OutlinedTextField(
+        value = name,
+        onValueChange = { name = it },
+        label = { Text("List name") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+          capitalization = KeyboardCapitalization.Sentences,
+          imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { submit() }),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .focusRequester(focusRequester)
+          .testTag("new_task_list_name_input"),
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        TextButton(onClick = onDismiss) {
+          Text("Cancel")
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Button(
+          onClick = { submit() },
+          enabled = name.isNotBlank(),
+          modifier = Modifier.testTag("create_task_list_confirm_button"),
+        ) {
+          Text("Create")
         }
       }
     }
