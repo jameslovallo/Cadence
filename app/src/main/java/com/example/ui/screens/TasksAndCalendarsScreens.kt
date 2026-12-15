@@ -565,6 +565,7 @@ fun SettingsScreen(
   onSetShowCompletedTasks: (Boolean) -> Unit,
   onSetUse24HourFormat: (Boolean) -> Unit,
   onSetShowWeekNumbers: (Boolean) -> Unit,
+  onSetUseOriginalCalendarColors: (Boolean) -> Unit = {},
   onAddCalendarEventFilter: (Long, String) -> Unit = { _, _ -> },
   onUpdateCalendarEventFilter: (String, Long, String) -> Unit = { _, _, _ -> },
   onRemoveCalendarEventFilter: (String) -> Unit = {},
@@ -735,6 +736,12 @@ fun SettingsScreen(
               title = "Show completed tasks",
               checked = uiState.preferences.showCompletedTasks,
               onCheckedChange = onSetShowCompletedTasks,
+            )
+            PreferenceToggleRow(
+              title = "Use original calendar colors",
+              checked = uiState.preferences.useOriginalCalendarColors,
+              onCheckedChange = onSetUseOriginalCalendarColors,
+              switchTestTag = "use_original_calendar_colors_switch",
             )
           }
         }
@@ -1077,13 +1084,25 @@ private fun PreferenceToggleRow(
   title: String,
   checked: Boolean,
   onCheckedChange: (Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+  switchTestTag: String? = null,
 ) {
   Row(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = modifier.fillMaxWidth(),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
-    Text(title, style = MaterialTheme.typography.bodyLarge)
-    Switch(checked = checked, onCheckedChange = onCheckedChange)
+    Text(
+      text = title,
+      style = MaterialTheme.typography.bodyLarge,
+      modifier = Modifier
+        .weight(1f)
+        .padding(end = 12.dp),
+    )
+    Switch(
+      checked = checked,
+      onCheckedChange = onCheckedChange,
+      modifier = if (switchTestTag != null) Modifier.testTag(switchTestTag) else Modifier,
+    )
   }
 }

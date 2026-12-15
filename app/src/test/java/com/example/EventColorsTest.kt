@@ -46,4 +46,16 @@ class EventColorsTest {
       eventAccentColor(peacock, darkTheme = true, fallback = fallback),
     )
   }
+
+  @Test
+  fun `uses original provider color in dark theme when original colors enabled`() {
+    assertEquals(
+      Color(peacock),
+      eventAccentColor(peacock, darkTheme = true, fallback = fallback, useOriginalColors = true),
+    )
+    assertEquals(
+      fallback,
+      eventAccentColor(0, darkTheme = true, fallback = fallback, useOriginalColors = true),
+    )
+  }
 }

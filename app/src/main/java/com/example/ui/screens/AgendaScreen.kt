@@ -71,6 +71,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +108,7 @@ import com.example.ui.components.ScreenHeaderTitle
 import com.example.ui.components.TaskAgendaRow
 import com.example.ui.components.TaskEditorBottomSheet
 import com.example.ui.components.TouchDrivenCalendarTransition
+import com.example.ui.theme.LocalUseOriginalCalendarColors
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -156,6 +158,7 @@ fun CadenceRootScreen(
   onSetShowCompletedTasks: (Boolean) -> Unit,
   onSetUse24HourFormat: (Boolean) -> Unit,
   onSetShowWeekNumbers: (Boolean) -> Unit,
+  onSetUseOriginalCalendarColors: (Boolean) -> Unit = {},
   onDeleteCompletedTask: (TaskItem) -> Unit = {},
   onAddSubtask: (TaskItem, String) -> Unit = { _, _ -> },
   onSaveNewTaskWithSubtasks: ((String, String, LocalDate?, LocalTime?, String, List<String>) -> Unit)? = null,
@@ -190,6 +193,9 @@ fun CadenceRootScreen(
 ) {
   val isLargeScreen = adaptiveInfo.windowSizeClass.windowWidthSizeClass != WindowWidthSizeClass.COMPACT
 
+  CompositionLocalProvider(
+    LocalUseOriginalCalendarColors provides uiState.preferences.useOriginalCalendarColors,
+  ) {
   if (isLargeScreen) {
     Row(modifier = Modifier.fillMaxSize()) {
       CadenceSidebarShell(
@@ -220,6 +226,7 @@ fun CadenceRootScreen(
         onSetShowCompletedTasks = onSetShowCompletedTasks,
         onSetUse24HourFormat = onSetUse24HourFormat,
         onSetShowWeekNumbers = onSetShowWeekNumbers,
+        onSetUseOriginalCalendarColors = onSetUseOriginalCalendarColors,
         onDeleteCompletedTask = onDeleteCompletedTask,
         onAddCalendarEventFilter = onAddCalendarEventFilter,
         onUpdateCalendarEventFilter = onUpdateCalendarEventFilter,
@@ -277,6 +284,7 @@ fun CadenceRootScreen(
       onSetShowCompletedTasks = onSetShowCompletedTasks,
       onSetUse24HourFormat = onSetUse24HourFormat,
       onSetShowWeekNumbers = onSetShowWeekNumbers,
+      onSetUseOriginalCalendarColors = onSetUseOriginalCalendarColors,
       onDeleteCompletedTask = onDeleteCompletedTask,
       onAddCalendarEventFilter = onAddCalendarEventFilter,
       onUpdateCalendarEventFilter = onUpdateCalendarEventFilter,
@@ -362,6 +370,7 @@ fun CadenceRootScreen(
       onCreateList = onCreateTaskList,
     )
   }
+  }
 }
 
 @Composable
@@ -393,6 +402,7 @@ private fun CadenceSidebarShell(
   onSetShowCompletedTasks: (Boolean) -> Unit,
   onSetUse24HourFormat: (Boolean) -> Unit,
   onSetShowWeekNumbers: (Boolean) -> Unit,
+  onSetUseOriginalCalendarColors: (Boolean) -> Unit,
   onDeleteCompletedTask: (TaskItem) -> Unit,
   onAddCalendarEventFilter: (Long, String) -> Unit,
   onUpdateCalendarEventFilter: (String, Long, String) -> Unit,
@@ -464,6 +474,7 @@ private fun CadenceSidebarShell(
               onSetShowCompletedTasks = onSetShowCompletedTasks,
               onSetUse24HourFormat = onSetUse24HourFormat,
               onSetShowWeekNumbers = onSetShowWeekNumbers,
+              onSetUseOriginalCalendarColors = onSetUseOriginalCalendarColors,
               onAddCalendarEventFilter = onAddCalendarEventFilter,
               onUpdateCalendarEventFilter = onUpdateCalendarEventFilter,
               onRemoveCalendarEventFilter = onRemoveCalendarEventFilter,

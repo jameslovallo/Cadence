@@ -25,6 +25,7 @@ data class UserPreferences(
   val customTaskLists: List<String> = emptyList(),
   val taskListOrder: List<String> = emptyList(),
   val collapsedTaskLists: Set<String> = emptySet(),
+  val useOriginalCalendarColors: Boolean = false,
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -43,6 +44,7 @@ class UserPreferencesRepository(private val context: Context) {
       customTaskLists = decodeStringList(prefs[KEY_CUSTOM_TASK_LISTS]),
       taskListOrder = decodeStringList(prefs[KEY_TASK_LIST_ORDER]),
       collapsedTaskLists = prefs[KEY_COLLAPSED_TASK_LISTS] ?: emptySet(),
+      useOriginalCalendarColors = prefs[KEY_USE_ORIGINAL_CALENDAR_COLORS] ?: false,
     )
   }
 
@@ -56,6 +58,10 @@ class UserPreferencesRepository(private val context: Context) {
 
   suspend fun setShowWeekNumbers(show: Boolean) {
     context.dataStore.edit { it[KEY_SHOW_WEEK_NUMBERS] = show }
+  }
+
+  suspend fun setUseOriginalCalendarColors(useOriginal: Boolean) {
+    context.dataStore.edit { it[KEY_USE_ORIGINAL_CALENDAR_COLORS] = useOriginal }
   }
 
   suspend fun toggleCalendarVisibility(calendarId: Long) {
@@ -149,6 +155,7 @@ class UserPreferencesRepository(private val context: Context) {
     private val KEY_CUSTOM_TASK_LISTS = stringPreferencesKey("custom_task_lists")
     private val KEY_TASK_LIST_ORDER = stringPreferencesKey("task_list_order")
     private val KEY_COLLAPSED_TASK_LISTS = stringSetPreferencesKey("collapsed_task_lists")
+    private val KEY_USE_ORIGINAL_CALENDAR_COLORS = booleanPreferencesKey("use_original_calendar_colors")
 
     internal fun encodeStringList(items: List<String>): String {
       val array = JSONArray()

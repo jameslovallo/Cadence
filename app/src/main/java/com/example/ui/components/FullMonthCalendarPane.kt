@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -216,18 +215,10 @@ private fun FullCalendarDayCell(
     !inCurrentMonth -> MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.45f)
     else -> Color.Transparent
   }
-  val borderColor = if (isSelected) {
-    MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-  } else {
-    Color.Transparent
-  }
 
   BoxWithConstraints(
     modifier = modifier
       .background(cellBg)
-      .then(
-        if (isSelected) Modifier.border(1.dp, borderColor) else Modifier,
-      )
       .clickable(onClick = onSelectDate)
       .padding(horizontal = 4.dp, vertical = 4.dp)
       .testTag("large_calendar_day_$date"),

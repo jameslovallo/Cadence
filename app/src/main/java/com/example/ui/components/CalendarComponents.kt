@@ -80,6 +80,8 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.TaskItem
+import com.example.ui.theme.LocalCadenceDarkTheme
+import com.example.ui.theme.LocalUseOriginalCalendarColors
 import com.example.ui.theme.eventAccentColor
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -644,9 +646,10 @@ private fun DayIndicatorDots(
   modifier: Modifier = Modifier,
 ) {
   val fallbackColor = MaterialTheme.colorScheme.primary
-  val darkTheme = isSystemInDarkTheme()
+  val darkTheme = LocalCadenceDarkTheme.current ?: isSystemInDarkTheme()
+  val useOriginalCalendarColors = LocalUseOriginalCalendarColors.current
   val eventColors = events.map { event ->
-    eventAccentColor(event.colorInt, darkTheme, fallbackColor)
+    eventAccentColor(event.colorInt, darkTheme, fallbackColor, useOriginalCalendarColors)
   }
   val neutralTaskColor = MaterialTheme.colorScheme.onSurfaceVariant
   val overdueTaskColor = MaterialTheme.colorScheme.error

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -59,6 +60,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -2244,6 +2246,19 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("large_calendar_next_month").assertDoesNotExist()
     composeTestRule.onNodeWithTag("large_calendar_event_${today}_500", useUnmergedTree = true)
       .assertIsDisplayed()
+
+    val todayCellModifiers = composeTestRule
+      .onNodeWithTag("large_calendar_day_$today")
+      .fetchSemanticsNode()
+      .layoutInfo
+      .getModifierInfo()
+    assertFalse(
+      "Current day cell in large-screen calendar should not have a border modifier",
+      todayCellModifiers.any { info ->
+        info.modifier.toString().contains("Border", ignoreCase = true) ||
+          info.modifier::class.java.simpleName.contains("Border", ignoreCase = true)
+      },
+    )
   }
 
   @Test
@@ -2325,5 +2340,86 @@ class ExampleRobolectricTest {
     assertEquals(LocalDate.now(), savedDueDate)
     assertEquals(LocalTime.of(9, 0), savedDueTime)
     assertEquals("Weekly", savedRecurrence)
+  }
+
+  @Test
+  fun `display settings includes use original calendar colors toggle and propagates preference`() {
+    val today = LocalDate.of(2026, 12, 14)
+    val peacockInt = 0xFF039BE5.toInt()
+    var useOriginalColors by mutableStateOf(false)
+    var resolvedInDarkTheme: androidx.compose.ui.graphics.Color? = null
+
+    composeTestRule.setContent {
+      CadenceTheme(darkTheme = true, dynamicColor = false) {
+        androidx.compose.foundation.layout.Box {
+          CadenceRootScreen(
+            uiState = AgendaUiState(
+              currentSection = AppSection.SETTINGS,
+              today = today,
+              selectedDate = today,
+              preferences = UserPreferences(useOriginalCalendarColors = useOriginalColors),
+            ),
+            smartActionExtractor = SmartActionExtractor(),
+            snackbarHostState = remember { SnackbarHostState() },
+            isSearchVisible = false,
+            onToggleSearch = {},
+            onSelectSection = {},
+            onSelectDate = {},
+            onJumpToToday = {},
+            onPreviousMonth = {},
+            onNextMonth = {},
+            onToggleMonthExpanded = {},
+            onSearchQueryChange = {},
+            onRequestCalendarPermission = {},
+            onRequestContactsPermission = {},
+            onOpenEventInGoogleCalendar = {},
+            onEditEventInGoogleCalendar = {},
+            onCreateEventInGoogleCalendar = {},
+            onOpenGoogleTasks = {},
+            onInspectItem = {},
+            onExecuteSmartAction = {},
+            onToggleTaskCompleted = {},
+            onOpenTaskEditor = {},
+            onCloseTaskEditor = {},
+            onSaveTask = { _, _, _, _, _, _ -> },
+            onDeleteTask = {},
+            onOpenQuickAdd = {},
+            onCloseQuickAdd = {},
+            onQuickAddInputChange = {},
+            onQuickAddForceTaskChange = {},
+            onSaveQuickAddTask = {},
+            onToggleCalendarVisibility = {},
+            onSetShowCompletedTasks = {},
+            onSetUse24HourFormat = {},
+            onSetShowWeekNumbers = {},
+            onSetUseOriginalCalendarColors = { useOriginalColors = it },
+          )
+
+          androidx.compose.runtime.CompositionLocalProvider(
+            com.example.ui.theme.LocalUseOriginalCalendarColors provides useOriginalColors,
+          ) {
+            resolvedInDarkTheme = com.example.ui.theme.rememberEventAccentColor(peacockInt)
+          }
+        }
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    val adaptedColor = resolvedInDarkTheme
+    assertTrue(
+      "Dark theme should adapt calendar colors by default",
+      adaptedColor != null && adaptedColor != androidx.compose.ui.graphics.Color(peacockInt),
+    )
+
+    composeTestRule.onNodeWithTag("settings_screen").performTouchInput { swipeUp() }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("use_original_calendar_colors_switch")
+      .performScrollTo()
+      .assertIsDisplayed()
+      .performClick()
+    composeTestRule.waitForIdle()
+
+    assertTrue(useOriginalColors)
+    assertEquals(androidx.compose.ui.graphics.Color(peacockInt), resolvedInDarkTheme)
   }
 }

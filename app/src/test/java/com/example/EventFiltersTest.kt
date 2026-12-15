@@ -116,6 +116,22 @@ class EventFiltersTest {
   }
 
   @Test
+  fun `user preferences repository persists useOriginalCalendarColors option`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = UserPreferencesRepository(context)
+
+    withTimeout(10_000) {
+      assertFalse(repo.preferences.first().useOriginalCalendarColors)
+
+      repo.setUseOriginalCalendarColors(true)
+      assertTrue(repo.preferences.first().useOriginalCalendarColors)
+
+      repo.setUseOriginalCalendarColors(false)
+      assertFalse(repo.preferences.first().useOriginalCalendarColors)
+    }
+  }
+
+  @Test
   fun `agenda view model ignores matching events per calendar and restores when removed`() {
     Dispatchers.setMain(UnconfinedTestDispatcher())
     try {

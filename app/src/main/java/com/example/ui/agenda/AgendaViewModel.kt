@@ -1195,6 +1195,12 @@ class AgendaViewModel(
     }
   }
 
+  fun setUseOriginalCalendarColors(useOriginal: Boolean) {
+    viewModelScope.launch {
+      preferencesRepository.setUseOriginalCalendarColors(useOriginal)
+    }
+  }
+
   fun dismissContactsPrompt() {
     viewModelScope.launch {
       preferencesRepository.dismissContactsPrompt()

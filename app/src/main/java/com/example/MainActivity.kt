@@ -375,6 +375,7 @@ class MainActivity : ComponentActivity() {
             onSetShowCompletedTasks = viewModel::setShowCompletedTasks,
             onSetUse24HourFormat = viewModel::setUse24HourFormat,
             onSetShowWeekNumbers = viewModel::setShowWeekNumbers,
+            onSetUseOriginalCalendarColors = viewModel::setUseOriginalCalendarColors,
             onAddCalendarEventFilter = viewModel::addCalendarEventFilter,
             onUpdateCalendarEventFilter = viewModel::updateCalendarEventFilter,
             onRemoveCalendarEventFilter = viewModel::removeCalendarEventFilter,
