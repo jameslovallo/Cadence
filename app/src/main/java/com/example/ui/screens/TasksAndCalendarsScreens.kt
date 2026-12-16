@@ -102,6 +102,16 @@ import com.example.ui.components.ScreenHeader
 import com.example.ui.components.ScreenHeaderTitle
 import com.example.ui.components.TaskAgendaRow
 import com.example.ui.theme.rememberEventAccentColor
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.example.ui.components.DragSchedulePayload
+import com.example.ui.components.LocalLargeScreenDragDropState
+import com.example.ui.components.ScheduleDropTarget
+import com.example.ui.components.isTaskEditable
+import com.example.ui.components.scheduleDragSource
+import com.example.ui.components.scheduleDropTarget
 import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,6 +143,7 @@ fun TasksScreen(
   },
   onToggleTaskListCollapsed: (String) -> Unit = {},
   onReorderTaskLists: (List<String>) -> Unit = {},
+  onDropScheduleItem: (DragSchedulePayload, ScheduleDropTarget) -> Unit = { _, _ -> },
 ) {
   val horizontalPad = 16.dp
   val groupedTasks = remember(uiState.tasks) {
@@ -272,14 +283,42 @@ fun TasksScreen(
             val organizedListTasks = remember(listTasks) { organizeTasksWithSubtasks(listTasks) }
             val isCollapsed = listKey in uiState.preferences.collapsedTaskLists
             val isDragging = draggedListKey == listKey
+            val dragDropState = LocalLargeScreenDragDropState.current
+            val isDropHovered = dragDropState?.hoveredTarget == ScheduleDropTarget.TaskListDrop(listInfo)
+            val dropOutlineColor = MaterialTheme.colorScheme.tertiary
+            val cardColor by animateColorAsState(
+              targetValue = if (isDropHovered) {
+                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
+              } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+              },
+              label = "task_list_drop_bg_$listKey",
+            )
 
             Surface(
-              color = MaterialTheme.colorScheme.surfaceContainerLow,
+              color = cardColor,
               shape = RoundedCornerShape(16.dp),
               tonalElevation = if (isDragging) 4.dp else 0.dp,
               shadowElevation = if (isDragging) 6.dp else 0.dp,
               modifier = Modifier
                 .fillMaxWidth()
+                .scheduleDropTarget(ScheduleDropTarget.TaskListDrop(listInfo), priority = 1)
+                .drawBehind {
+                  if (isDropHovered) {
+                    val strokePx = 2.dp.toPx()
+                    val inset = strokePx / 2f
+                    drawRoundRect(
+                      color = dropOutlineColor,
+                      topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                      size = androidx.compose.ui.geometry.Size(
+                        width = (size.width - strokePx).coerceAtLeast(0f),
+                        height = (size.height - strokePx).coerceAtLeast(0f),
+                      ),
+                      cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
+                      style = Stroke(width = strokePx),
+                    )
+                  }
+                }
                 .then(if (!isDragging) Modifier.animateItem() else Modifier)
                 .zIndex(if (isDragging) 1f else 0f)
                 .graphicsLayer { translationY = if (isDragging) dragOffsetY else 0f }
@@ -413,6 +452,8 @@ fun TasksScreen(
                   ) {
                     organizedListTasks.forEach { task ->
                       key(task.id) {
+                        val isTaskDraggable = isTaskEditable(task, uiState.isGoogleTasksConnected)
+                        val isBeingDragged = dragDropState?.isDraggingTask(task.id) == true
                         TaskListItemRow(
                           task = task,
                           today = uiState.today,
@@ -422,6 +463,16 @@ fun TasksScreen(
                           onClick = { onOpenTaskEditor(task) },
                           onDeleteCompletedTask = { onDeleteCompletedTask(task) },
                           onSmartAction = onExecuteSmartAction,
+                          modifier = Modifier
+                            .graphicsLayer { alpha = if (isBeingDragged) 0.35f else 1f }
+                            .scheduleDragSource(
+                              enabled = isTaskDraggable,
+                              dragKey = "tasks_screen_${task.id}",
+                              payloadProvider = {
+                                DragSchedulePayload.Task(task = task, sourceDate = task.dueDate)
+                              },
+                              onDrop = onDropScheduleItem,
+                            ),
                         )
                       }
                       task.subtasks.forEach { subtask ->
@@ -461,6 +512,7 @@ private fun TaskListItemRow(
   onClick: () -> Unit,
   onDeleteCompletedTask: () -> Unit,
   onSmartAction: (SmartAction) -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   if (!task.isCompleted) {
     TaskAgendaRow(
@@ -471,6 +523,7 @@ private fun TaskListItemRow(
       onToggleComplete = onToggleComplete,
       onClick = onClick,
       onSmartAction = onSmartAction,
+      modifier = modifier,
       isSubtask = isSubtask,
       showListName = false,
     )
@@ -485,7 +538,7 @@ private fun TaskListItemRow(
     )
     SwipeToDismissBox(
       state = dismissState,
-      modifier = Modifier
+      modifier = modifier
         .fillMaxWidth()
         .testTag("task_swipe_container_${task.id}"),
       enableDismissFromStartToEnd = false,

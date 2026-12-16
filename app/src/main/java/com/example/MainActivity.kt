@@ -542,6 +542,8 @@ class MainActivity : ComponentActivity() {
             onCreateEvent = viewModel::createEvent,
             onSaveEvent = viewModel::saveEvent,
             onDeleteEvent = viewModel::deleteEvent,
+            onRescheduleEvent = viewModel::rescheduleEvent,
+            onRescheduleTask = viewModel::rescheduleTask,
             onAddSubtask = viewModel::addSubtask,
             onToggleCalendarVisibility = viewModel::toggleCalendarVisibility,
             onSetShowCompletedTasks = viewModel::setShowCompletedTasks,

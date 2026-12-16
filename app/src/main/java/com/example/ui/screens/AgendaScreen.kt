@@ -109,6 +109,22 @@ import com.example.ui.components.ScreenHeaderTitle
 import com.example.ui.components.TaskAgendaRow
 import com.example.ui.components.TouchDrivenCalendarTransition
 import com.example.ui.components.agendaSortTimeOn
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.example.ui.components.DragSchedulePayload
+import com.example.ui.components.LargeScreenDragOverlay
+import com.example.ui.components.LocalLargeScreenDragDropState
+import com.example.ui.components.PinnedAnytimeDropBanner
+import com.example.ui.components.ScheduleDropTarget
+import com.example.ui.components.isCalendarEventEditable
+import com.example.ui.components.isTaskEditable
+import com.example.ui.components.rememberLargeScreenDragDropState
+import com.example.ui.components.scheduleDragSource
+import com.example.ui.components.scheduleDropTarget
 import com.example.ui.theme.LocalUseOriginalCalendarColors
 import java.time.LocalDate
 import java.time.LocalTime
@@ -153,6 +169,8 @@ fun CadenceRootScreen(
   onCreateEvent: (CalendarAccountInfo, CalendarEvent) -> Unit = { _, _ -> },
   onSaveEvent: (CalendarEvent, CalendarEvent) -> Unit = { _, _ -> },
   onDeleteEvent: (CalendarEvent) -> Unit = {},
+  onRescheduleEvent: (CalendarEvent, LocalDate, LocalDate) -> Unit = { _, _, _ -> },
+  onRescheduleTask: (TaskItem, LocalDate?) -> Unit = { _, _ -> },
   onToggleCalendarVisibility: (Long) -> Unit,
   onSetShowCompletedTasks: (Boolean) -> Unit,
   onSetUse24HourFormat: (Boolean) -> Unit,
@@ -195,67 +213,104 @@ fun CadenceRootScreen(
     LocalUseOriginalCalendarColors provides uiState.preferences.useOriginalCalendarColors,
   ) {
   if (isLargeScreen) {
-    Row(modifier = Modifier.fillMaxSize()) {
-      CadenceSidebarShell(
-        uiState = uiState,
-        snackbarHostState = snackbarHostState,
-        isSearchVisible = isSearchVisible,
-        onToggleSearch = onToggleSearch,
-        onSelectSection = onSelectSection,
-        onSelectDate = onSelectDate,
-        onJumpToToday = onJumpToToday,
-        onPreviousMonth = onPreviousMonth,
-        onNextMonth = onNextMonth,
-        onToggleMonthExpanded = onToggleMonthExpanded,
-        onSearchQueryChange = onSearchQueryChange,
-        onConnectGoogleCalendar = onRequestCalendarPermission,
-        onRequestContactsPermission = onRequestContactsPermission,
-        onOpenEvent = onEditEventInGoogleCalendar,
-        onOpenGoogleTasks = onOpenGoogleTasks,
-        onOpenGoogleCalendar = onOpenGoogleCalendar,
-        onConnectGoogleTasks = onConnectGoogleTasks,
-        onRefreshGoogleTasks = onRefreshGoogleTasks,
-        onSyncGoogleAccounts = onSyncGoogleAccounts,
-        onDismissGoogleTasksError = onDismissGoogleTasksError,
-        onDismissGoogleCalendarError = onDismissGoogleCalendarError,
-        onExecuteSmartAction = onExecuteSmartAction,
-        onToggleTaskCompleted = onToggleTaskCompleted,
-        onOpenCreationModal = onOpenCreationModal,
-        onOpenTaskEditor = onOpenTaskEditor,
-        onToggleCalendarVisibility = onToggleCalendarVisibility,
-        onSetShowCompletedTasks = onSetShowCompletedTasks,
-        onSetUse24HourFormat = onSetUse24HourFormat,
-        onSetShowWeekNumbers = onSetShowWeekNumbers,
-        onSetUseOriginalCalendarColors = onSetUseOriginalCalendarColors,
-        onSetDefaultCalendarId = onSetDefaultCalendarId,
-        onDeleteCompletedTask = onDeleteCompletedTask,
-        onAddCalendarEventFilter = onAddCalendarEventFilter,
-        onUpdateCalendarEventFilter = onUpdateCalendarEventFilter,
-        onRemoveCalendarEventFilter = onRemoveCalendarEventFilter,
-        onOpenCreateTaskList = onOpenCreateTaskList,
-        onOpenCreateCalendar = onOpenCreateCalendar,
-        onOpenNewTaskInList = onOpenNewTaskInList,
-        onToggleTaskListCollapsed = onToggleTaskListCollapsed,
-        onReorderTaskLists = onReorderTaskLists,
-        modifier = Modifier
-          .width(380.dp)
-          .fillMaxHeight()
-          .testTag("sidebar_pane"),
-      )
+    val dragDropState = rememberLargeScreenDragDropState()
+    val handleScheduleDrop: (DragSchedulePayload, ScheduleDropTarget) -> Unit = { payload, target ->
+      when (payload) {
+        is DragSchedulePayload.Event -> {
+          when (target) {
+            is ScheduleDropTarget.DayCell -> onRescheduleEvent(payload.event, payload.sourceDate, target.date)
+            is ScheduleDropTarget.SidebarDay -> onRescheduleEvent(payload.event, payload.sourceDate, target.date)
+            ScheduleDropTarget.AnytimeTasks,
+            ScheduleDropTarget.PinnedAnytimeTasks,
+            is ScheduleDropTarget.TaskListDrop -> Unit
+          }
+        }
+        is DragSchedulePayload.Task -> {
+          when (target) {
+            is ScheduleDropTarget.DayCell -> onRescheduleTask(payload.task, target.date)
+            is ScheduleDropTarget.SidebarDay -> onRescheduleTask(payload.task, target.date)
+            ScheduleDropTarget.AnytimeTasks,
+            ScheduleDropTarget.PinnedAnytimeTasks,
+            is ScheduleDropTarget.TaskListDrop -> onRescheduleTask(payload.task, null)
+          }
+        }
+      }
+    }
 
-      VerticalDivider(
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-      )
-
-      FullMonthCalendarPane(
-        uiState = uiState,
-        onSelectDate = onSelectDate,
-        onEventClick = onEditEventInGoogleCalendar,
+    CompositionLocalProvider(LocalLargeScreenDragDropState provides dragDropState) {
+      Box(
         modifier = Modifier
-          .weight(1f)
-          .fillMaxHeight(),
-      )
+          .fillMaxSize()
+          .onGloballyPositioned { dragDropState.rootCoordinates = it },
+      ) {
+        Row(modifier = Modifier.fillMaxSize()) {
+          CadenceSidebarShell(
+            uiState = uiState,
+            snackbarHostState = snackbarHostState,
+            isSearchVisible = isSearchVisible,
+            onToggleSearch = onToggleSearch,
+            onSelectSection = onSelectSection,
+            onSelectDate = onSelectDate,
+            onJumpToToday = onJumpToToday,
+            onPreviousMonth = onPreviousMonth,
+            onNextMonth = onNextMonth,
+            onToggleMonthExpanded = onToggleMonthExpanded,
+            onSearchQueryChange = onSearchQueryChange,
+            onConnectGoogleCalendar = onRequestCalendarPermission,
+            onRequestContactsPermission = onRequestContactsPermission,
+            onOpenEvent = onEditEventInGoogleCalendar,
+            onOpenGoogleTasks = onOpenGoogleTasks,
+            onOpenGoogleCalendar = onOpenGoogleCalendar,
+            onConnectGoogleTasks = onConnectGoogleTasks,
+            onRefreshGoogleTasks = onRefreshGoogleTasks,
+            onSyncGoogleAccounts = onSyncGoogleAccounts,
+            onDismissGoogleTasksError = onDismissGoogleTasksError,
+            onDismissGoogleCalendarError = onDismissGoogleCalendarError,
+            onExecuteSmartAction = onExecuteSmartAction,
+            onToggleTaskCompleted = onToggleTaskCompleted,
+            onOpenCreationModal = onOpenCreationModal,
+            onOpenTaskEditor = onOpenTaskEditor,
+            onToggleCalendarVisibility = onToggleCalendarVisibility,
+            onSetShowCompletedTasks = onSetShowCompletedTasks,
+            onSetUse24HourFormat = onSetUse24HourFormat,
+            onSetShowWeekNumbers = onSetShowWeekNumbers,
+            onSetUseOriginalCalendarColors = onSetUseOriginalCalendarColors,
+            onSetDefaultCalendarId = onSetDefaultCalendarId,
+            onDeleteCompletedTask = onDeleteCompletedTask,
+            onAddCalendarEventFilter = onAddCalendarEventFilter,
+            onUpdateCalendarEventFilter = onUpdateCalendarEventFilter,
+            onRemoveCalendarEventFilter = onRemoveCalendarEventFilter,
+            onOpenCreateTaskList = onOpenCreateTaskList,
+            onOpenCreateCalendar = onOpenCreateCalendar,
+            onOpenNewTaskInList = onOpenNewTaskInList,
+            onToggleTaskListCollapsed = onToggleTaskListCollapsed,
+            onReorderTaskLists = onReorderTaskLists,
+            onDropScheduleItem = handleScheduleDrop,
+            modifier = Modifier
+              .width(380.dp)
+              .fillMaxHeight()
+              .testTag("sidebar_pane"),
+          )
+
+          VerticalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+          )
+
+          FullMonthCalendarPane(
+            uiState = uiState,
+            onSelectDate = onSelectDate,
+            onEventClick = onEditEventInGoogleCalendar,
+            onTaskClick = onOpenTaskEditor,
+            onDropScheduleItem = handleScheduleDrop,
+            modifier = Modifier
+              .weight(1f)
+              .fillMaxHeight(),
+          )
+        }
+
+        LargeScreenDragOverlay(dragState = dragDropState)
+      }
     }
   } else {
     CadenceSidebarShell(
@@ -414,6 +469,7 @@ private fun CadenceSidebarShell(
   onOpenNewTaskInList: (TaskListInfo) -> Unit,
   onToggleTaskListCollapsed: (String) -> Unit,
   onReorderTaskLists: (List<String>) -> Unit,
+  onDropScheduleItem: (DragSchedulePayload, ScheduleDropTarget) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
 ) {
   Box(modifier = modifier) {
@@ -448,6 +504,7 @@ private fun CadenceSidebarShell(
               onTaskClick = { task -> onOpenTaskEditor(task) },
               onToggleTaskCompleted = onToggleTaskCompleted,
               onExecuteSmartAction = onExecuteSmartAction,
+              onDropScheduleItem = onDropScheduleItem,
             )
           }
           AppSection.TASKS -> {
@@ -464,6 +521,7 @@ private fun CadenceSidebarShell(
               onOpenNewTaskInList = onOpenNewTaskInList,
               onToggleTaskListCollapsed = onToggleTaskListCollapsed,
               onReorderTaskLists = onReorderTaskLists,
+              onDropScheduleItem = onDropScheduleItem,
             )
           }
           AppSection.SETTINGS -> {
@@ -510,44 +568,53 @@ private fun CadenceSidebarShell(
         .testTag("floating_controls_scrim"),
     )
 
-    Row(
+    Column(
       modifier = Modifier
         .align(Alignment.BottomCenter)
         .fillMaxWidth()
         .widthIn(max = 600.dp)
         .navigationBarsPadding()
         .padding(horizontal = 14.dp, vertical = 10.dp),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-      verticalAlignment = Alignment.CenterVertically,
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      FloatingNavigationCapsule(
-        currentSection = uiState.currentSection,
-        onSelectSection = onSelectSection,
-        modifier = Modifier.weight(1f),
+      PinnedAnytimeDropBanner(
+        dragState = LocalLargeScreenDragDropState.current,
+        modifier = Modifier.fillMaxWidth(),
       )
-      FloatingActionButton(
-        onClick = {
-          onOpenCreationModal(
-            if (uiState.currentSection == AppSection.TASKS) CreationMode.TASK else CreationMode.EVENT,
-          )
-        },
-        shape = CircleShape,
-        containerColor = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
-        modifier = Modifier
-          .size(56.dp)
-          .testTag("create_fab"),
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Icon(
-          imageVector = Icons.Rounded.Add,
-          contentDescription = if (uiState.currentSection == AppSection.TASKS) {
-            "Create task"
-          } else {
-            "Create event or task"
-          },
-          modifier = Modifier.size(24.dp),
+        FloatingNavigationCapsule(
+          currentSection = uiState.currentSection,
+          onSelectSection = onSelectSection,
+          modifier = Modifier.weight(1f),
         )
+        FloatingActionButton(
+          onClick = {
+            onOpenCreationModal(
+              if (uiState.currentSection == AppSection.TASKS) CreationMode.TASK else CreationMode.EVENT,
+            )
+          },
+          shape = CircleShape,
+          containerColor = MaterialTheme.colorScheme.primaryContainer,
+          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+          elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
+          modifier = Modifier
+            .size(56.dp)
+            .testTag("create_fab"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Add,
+            contentDescription = if (uiState.currentSection == AppSection.TASKS) {
+              "Create task"
+            } else {
+              "Create event or task"
+            },
+            modifier = Modifier.size(24.dp),
+          )
+        }
       }
     }
   }
@@ -668,6 +735,7 @@ private fun AgendaPrimaryPane(
   onTaskClick: (TaskItem) -> Unit,
   onToggleTaskCompleted: (TaskItem) -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
+  onDropScheduleItem: (DragSchedulePayload, ScheduleDropTarget) -> Unit = { _, _ -> },
 ) {
   var scrollRequestId by remember { mutableStateOf(0) }
   val selectDateAndScroll: (LocalDate) -> Unit = { date ->
@@ -749,6 +817,7 @@ private fun AgendaPrimaryPane(
       onExecuteSmartAction = onExecuteSmartAction,
       onCreateEvent = onCreateEvent,
       onCreateTask = onCreateTask,
+      onDropScheduleItem = onDropScheduleItem,
       modifier = Modifier
         .weight(1f)
         .padding(horizontal = 16.dp),
@@ -901,6 +970,7 @@ private fun AgendaStreamList(
   onExecuteSmartAction: (SmartAction) -> Unit,
   onCreateEvent: () -> Unit,
   onCreateTask: () -> Unit,
+  onDropScheduleItem: (DragSchedulePayload, ScheduleDropTarget) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
 ) {
   val listState = rememberLazyListState()
@@ -945,6 +1015,9 @@ private fun AgendaStreamList(
     }
   }
 
+  val dragDropState = LocalLargeScreenDragDropState.current
+  val isDraggingScheduledTask = (dragDropState?.activeDrag?.payload as? DragSchedulePayload.Task)?.task?.dueDate != null
+
   LazyColumn(
     state = listState,
     modifier = modifier
@@ -972,20 +1045,54 @@ private fun AgendaStreamList(
         today = uiState.today,
         events = events,
         tasks = tasks,
+        calendars = uiState.calendars,
+        hasCalendarPermission = uiState.hasCalendarPermission,
+        isGoogleTasksConnected = uiState.isGoogleTasksConnected,
         use24HourFormat = uiState.preferences.use24HourFormat,
         onEventClick = onEventClick,
         onTaskClick = onTaskClick,
         onToggleTaskCompleted = onToggleTaskCompleted,
         onExecuteSmartAction = onExecuteSmartAction,
+        onDropScheduleItem = onDropScheduleItem,
       )
     }
 
-    if (unscheduledTasks.isNotEmpty()) {
+    if (unscheduledTasks.isNotEmpty() || isDraggingScheduledTask) {
       item(key = "unscheduled_tasks_card") {
+        val isAnytimeDropHovered = dragDropState?.hoveredTarget == ScheduleDropTarget.AnytimeTasks
+        val anytimeOutlineColor = MaterialTheme.colorScheme.tertiary
+        val anytimeBg by animateColorAsState(
+          targetValue = if (isAnytimeDropHovered) {
+            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
+          } else {
+            Color.Transparent
+          },
+          label = "anytime_tasks_drop_bg",
+        )
         Column(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .scheduleDropTarget(ScheduleDropTarget.AnytimeTasks, priority = 1)
+            .clip(RoundedCornerShape(16.dp))
+            .background(anytimeBg)
+            .drawBehind {
+              if (isAnytimeDropHovered) {
+                val strokePx = 1.5.dp.toPx()
+                val inset = strokePx / 2f
+                drawRoundRect(
+                  color = anytimeOutlineColor,
+                  topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                  size = androidx.compose.ui.geometry.Size(
+                    width = (size.width - strokePx).coerceAtLeast(0f),
+                    height = (size.height - strokePx).coerceAtLeast(0f),
+                  ),
+                  cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
+                  style = Stroke(width = strokePx),
+                )
+              }
+            }
+            .padding(vertical = 8.dp)
+            .testTag("anytime_tasks_section"),
           verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           Text(
@@ -994,6 +1101,14 @@ private fun AgendaStreamList(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
+          if (unscheduledTasks.isEmpty()) {
+            Text(
+              text = "Drop here to remove due date",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+          }
           unscheduledTasks.forEachIndexed { index, task ->
             if (index > 0) {
               HorizontalDivider(
@@ -1004,6 +1119,8 @@ private fun AgendaStreamList(
                   .testTag("anytime_divider_$index"),
               )
             }
+            val isEditable = isTaskEditable(task, uiState.isGoogleTasksConnected)
+            val isBeingDragged = dragDropState?.isDraggingTask(task.id) == true
             TaskAgendaRow(
               task = task,
               today = uiState.today,
@@ -1012,6 +1129,16 @@ private fun AgendaStreamList(
               onToggleComplete = { onToggleTaskCompleted(task) },
               onClick = { onTaskClick(task) },
               onSmartAction = onExecuteSmartAction,
+              modifier = Modifier
+                .graphicsLayer { alpha = if (isBeingDragged) 0.35f else 1f }
+                .scheduleDragSource(
+                  enabled = isEditable,
+                  dragKey = "sidebar_anytime_task_${task.id}",
+                  payloadProvider = {
+                    DragSchedulePayload.Task(task = task, sourceDate = null)
+                  },
+                  onDrop = onDropScheduleItem,
+                ),
               isSubtask = false,
             )
             task.subtasks.forEach { subtask ->
@@ -1044,12 +1171,28 @@ private fun DayAgendaSection(
   today: LocalDate,
   events: List<CalendarEvent>,
   tasks: List<TaskItem>,
+  calendars: List<CalendarAccountInfo>,
+  hasCalendarPermission: Boolean,
+  isGoogleTasksConnected: Boolean,
   use24HourFormat: Boolean,
   onEventClick: (CalendarEvent) -> Unit,
   onTaskClick: (TaskItem) -> Unit,
   onToggleTaskCompleted: (TaskItem) -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
+  onDropScheduleItem: (DragSchedulePayload, ScheduleDropTarget) -> Unit,
 ) {
+  val dragDropState = LocalLargeScreenDragDropState.current
+  val isDropHovered = dragDropState?.hoveredTarget == ScheduleDropTarget.SidebarDay(date)
+  val dropOutlineColor = MaterialTheme.colorScheme.primary
+  val sectionBg by animateColorAsState(
+    targetValue = if (isDropHovered) {
+      MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+    } else {
+      Color.Transparent
+    },
+    label = "sidebar_day_drop_bg_$date",
+  )
+
   val isToday = date == today
   val agendaItems = (events.map { DayAgendaItem.Event(it) } + tasks.map { DayAgendaItem.Task(it) })
     .sortedWith(
@@ -1067,6 +1210,25 @@ private fun DayAgendaSection(
   Column(
     modifier = Modifier
       .fillMaxWidth()
+      .scheduleDropTarget(ScheduleDropTarget.SidebarDay(date), priority = 1)
+      .clip(RoundedCornerShape(16.dp))
+      .background(sectionBg)
+      .drawBehind {
+        if (isDropHovered) {
+          val strokePx = 1.5.dp.toPx()
+          val inset = strokePx / 2f
+          drawRoundRect(
+            color = dropOutlineColor,
+            topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+            size = androidx.compose.ui.geometry.Size(
+              width = (size.width - strokePx).coerceAtLeast(0f),
+              height = (size.height - strokePx).coerceAtLeast(0f),
+            ),
+            cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
+            style = Stroke(width = strokePx),
+          )
+        }
+      }
       .testTag("day_section_$date")
       .padding(vertical = 4.dp),
     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1117,17 +1279,33 @@ private fun DayAgendaSection(
         when (item) {
           is DayAgendaItem.Event -> {
             val event = item.event
+            val isEditable = isCalendarEventEditable(
+              event = event,
+              calendars = calendars,
+              hasCalendarPermission = hasCalendarPermission,
+            )
+            val isBeingDragged = dragDropState?.isDraggingEvent(event.id, date) == true
             EventAgendaRow(
               event = event,
               use24HourFormat = use24HourFormat,
               isSelected = false,
               onClick = { onEventClick(event) },
               onSmartAction = onExecuteSmartAction,
+              modifier = Modifier
+                .graphicsLayer { alpha = if (isBeingDragged) 0.35f else 1f }
+                .scheduleDragSource(
+                  enabled = isEditable,
+                  dragKey = "sidebar_event_${date}_${event.id}",
+                  payloadProvider = { DragSchedulePayload.Event(event = event, sourceDate = date) },
+                  onDrop = onDropScheduleItem,
+                ),
               displayDate = date,
             )
           }
           is DayAgendaItem.Task -> {
             val task = item.task
+            val isEditable = isTaskEditable(task, isGoogleTasksConnected)
+            val isBeingDragged = dragDropState?.isDraggingTask(task.id) == true
             TaskAgendaRow(
               task = task,
               today = today,
@@ -1136,6 +1314,14 @@ private fun DayAgendaSection(
               onToggleComplete = { onToggleTaskCompleted(task) },
               onClick = { onTaskClick(task) },
               onSmartAction = onExecuteSmartAction,
+              modifier = Modifier
+                .graphicsLayer { alpha = if (isBeingDragged) 0.35f else 1f }
+                .scheduleDragSource(
+                  enabled = isEditable,
+                  dragKey = "sidebar_task_${date}_${task.id}",
+                  payloadProvider = { DragSchedulePayload.Task(task = task, sourceDate = date) },
+                  onDrop = onDropScheduleItem,
+                ),
               isSubtask = false,
             )
             task.subtasks.forEach { subtask ->

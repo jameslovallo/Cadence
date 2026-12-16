@@ -26,6 +26,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -1038,6 +1039,165 @@ class AgendaViewModel(
             )
           }
         }
+    }
+  }
+
+  fun rescheduleEvent(
+    event: CalendarEvent,
+    sourceDate: LocalDate,
+    targetDate: LocalDate,
+  ) {
+    if (sourceDate == targetDate) return
+    val token = googleCalendarAccessToken
+    if (token.isNullOrBlank()) {
+      internalState.update {
+        it.copy(calendarError = "Connect Google Calendar before moving events.")
+      }
+      return
+    }
+    val calendar = internalState.value.calendars.firstOrNull { it.id == event.calendarId }
+    if (calendar?.canEdit == false || event.googleCalendarId.isNullOrBlank() || event.googleEventId.isNullOrBlank()) {
+      return
+    }
+    val dayShift = ChronoUnit.DAYS.between(sourceDate, targetDate)
+    val zone = event.timeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
+    val (newStartMillis, newEndMillis) = if (event.allDay) {
+      val oldStart = Instant.ofEpochMilli(event.startMillis).atZone(zone).toLocalDate()
+      val oldEnd = Instant.ofEpochMilli(event.endMillis).atZone(zone).toLocalDate()
+      oldStart.plusDays(dayShift).atStartOfDay(zone).toInstant().toEpochMilli() to
+        oldEnd.plusDays(dayShift).atStartOfDay(zone).toInstant().toEpochMilli()
+    } else {
+      val oldStart = Instant.ofEpochMilli(event.startMillis).atZone(zone)
+      val oldEnd = Instant.ofEpochMilli(event.endMillis).atZone(zone)
+      oldStart.plusDays(dayShift).toInstant().toEpochMilli() to
+        oldEnd.plusDays(dayShift).toInstant().toEpochMilli()
+    }
+    val updatedEvent = event.copy(
+      startMillis = newStartMillis,
+      endMillis = newEndMillis,
+    )
+    val previousEventsByDate = internalState.value.eventsByDate
+    internalState.update { state ->
+      state.copy(
+        eventsByDate = replaceEventInDateMap(state.eventsByDate, event, updatedEvent),
+        calendarError = null,
+        inspectedItem = if ((state.inspectedItem as? InspectableItem.Event)?.event?.id == event.id) {
+          InspectableItem.Event(updatedEvent)
+        } else {
+          state.inspectedItem
+        },
+      )
+    }
+    viewModelScope.launch {
+      runCatching { calendarRepository.updateEvent(event, updatedEvent) }
+        .onSuccess {
+          refreshTrigger.update { it + 1 }
+        }
+        .onFailure { error ->
+          val needsReauthorization = error is GoogleCalendarAuthorizationException
+          if (needsReauthorization) {
+            googleCalendarAccessToken = null
+            calendarRepository.setAccessToken(null)
+          }
+          internalState.update { state ->
+            state.copy(
+              hasCalendarPermission = state.hasCalendarPermission && !needsReauthorization,
+              eventsByDate = previousEventsByDate,
+              calendarError = error.message ?: "Unable to move this Google Calendar event.",
+              googleCalendarNeedsReauthorization = needsReauthorization,
+            )
+          }
+        }
+    }
+  }
+
+  private fun replaceEventInDateMap(
+    eventsByDate: Map<LocalDate, List<CalendarEvent>>,
+    oldEvent: CalendarEvent,
+    newEvent: CalendarEvent,
+  ): Map<LocalDate, List<CalendarEvent>> {
+    val zone = ZoneId.systemDefault()
+    val updated = LinkedHashMap<LocalDate, MutableList<CalendarEvent>>()
+    for ((date, list) in eventsByDate) {
+      val filtered = list.filterNot { it.id == oldEvent.id }
+      if (filtered.isNotEmpty()) {
+        updated[date] = filtered.toMutableList()
+      }
+    }
+    val startDate = Instant.ofEpochMilli(newEvent.startMillis).atZone(zone).toLocalDate()
+    val effectiveEndMillis = if (newEvent.endMillis > newEvent.startMillis) newEvent.endMillis - 1 else newEvent.startMillis
+    val endDate = Instant.ofEpochMilli(effectiveEndMillis).atZone(zone).toLocalDate()
+    var cursor = startDate
+    while (!cursor.isAfter(endDate)) {
+      val dayList = updated.getOrPut(cursor) { mutableListOf() }
+      dayList.add(newEvent)
+      dayList.sortBy { it.startMillis }
+      cursor = cursor.plusDays(1)
+    }
+    return updated
+  }
+
+  fun rescheduleTask(task: TaskItem, targetDate: LocalDate?) {
+    if (task.isSubtask || task.dueDate == targetDate) return
+    val newDueTime = if (targetDate == null) null else task.dueTime
+    val cleanUserNotes = TaskNotesCodec.parse(task.notes).userNotes
+    val metadata = TaskNotesMetadata(
+      dueTime = newDueTime,
+      recurrenceRule = task.recurrenceRule,
+      lastCompletedDate = task.lastCompletedDate,
+      lastFailedDate = task.lastFailedDate,
+    )
+    val composedNotes = TaskNotesCodec.compose(cleanUserNotes, metadata)
+    viewModelScope.launch {
+      if (task.isGoogleTask && task.remoteTaskId != null) {
+        val token = googleTasksAccessToken
+        if (token.isNullOrBlank()) {
+          googleTasksState.update { syncState ->
+            syncState.copy(errorMessage = "Connect Google Tasks before moving tasks.")
+          }
+          return@launch
+        }
+        val resolvedListId = task.remoteListId ?: "@default"
+        val resolvedListName = task.listName.ifBlank { "My Tasks" }
+        val optimistic = task.copy(
+          notes = cleanUserNotes,
+          dueDate = targetDate,
+          dueTime = newDueTime,
+          smartActions = smartActionExtractor.extractForTask(task.title, cleanUserNotes),
+        )
+        googleTasksState.update { syncState ->
+          syncState.copy(
+            tasks = syncState.tasks.map { if (it.remoteTaskId == task.remoteTaskId) optimistic else it },
+          )
+        }
+        persistGoogleTaskDueTime(optimistic)
+        googleTasksRepository.updateTask(
+          accessToken = token,
+          listId = resolvedListId,
+          taskId = task.remoteTaskId,
+          title = task.title,
+          notes = composedNotes,
+          dueDate = targetDate,
+          isCompleted = task.isCompleted,
+          listName = resolvedListName,
+        ).onFailure { error ->
+          googleTasksState.update { syncState ->
+            syncState.copy(
+              tasks = syncState.tasks.map { if (it.remoteTaskId == task.remoteTaskId) task else it },
+              errorMessage = error.message ?: "Failed to move task in Google Tasks.",
+            )
+          }
+          persistGoogleTaskDueTime(task)
+        }
+      } else {
+        taskRepository.upsertTask(
+          task.copy(
+            notes = cleanUserNotes,
+            dueDate = targetDate,
+            dueTime = newDueTime,
+          ),
+        )
+      }
     }
   }
 
