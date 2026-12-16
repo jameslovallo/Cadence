@@ -13,6 +13,7 @@ import com.example.data.local.CalendarEventDao
 import com.example.data.local.CalendarEventEntity
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
+import com.example.domain.model.resolveCancelledEventTitle
 import com.example.domain.parser.SmartActionExtractor
 import java.time.LocalDate
 import java.time.ZoneId
@@ -26,6 +27,9 @@ import kotlinx.coroutines.withContext
 interface CalendarRepository {
   fun hasCalendarPermission(): Boolean
   fun setAccessToken(accessToken: String?) = Unit
+  suspend fun loadCachedCalendars(hiddenCalendarIds: Set<Long>): List<CalendarAccountInfo> = emptyList()
+  suspend fun cacheCalendars(calendars: List<CalendarAccountInfo>) = Unit
+  suspend fun updateCachedCalendarNames(calendars: List<CalendarAccountInfo>) = Unit
   suspend fun loadCalendars(hiddenCalendarIds: Set<Long>): List<CalendarAccountInfo>
   suspend fun loadCachedEvents(
     startDate: LocalDate,
@@ -282,7 +286,7 @@ class DeviceCalendarRepository(
           val calendarId = cursor.getLong(calIdIdx)
           if (calendarId in hiddenCalendarIds) continue
 
-          val title = cursor.getString(titleIdx).orEmpty().ifBlank { "(No title)" }
+          val (title, isCancelled) = resolveCancelledEventTitle(cursor.getString(titleIdx).orEmpty())
           val description = cursor.getString(descIdx).orEmpty()
           val location = cursor.getString(locIdx).orEmpty()
           val calendarName = freshCalendarNames[calendarId] ?: cursor.getString(calNameIdx).orEmpty()
@@ -305,6 +309,7 @@ class DeviceCalendarRepository(
               allDay = cursor.getInt(allDayIdx) == 1,
               colorInt = cursor.getInt(colorIdx),
               smartActions = actions,
+              isCancelled = isCancelled,
             )
           )
         }

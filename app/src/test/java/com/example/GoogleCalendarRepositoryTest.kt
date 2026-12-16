@@ -1,7 +1,11 @@
 package com.example
 
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
 import com.example.data.calendar.GoogleCalendarAuthorizationException
 import com.example.data.calendar.RestGoogleCalendarRepository
+import com.example.data.local.CadenceDatabase
 import com.example.domain.model.CalendarEvent
 import com.example.domain.parser.SmartActionExtractor
 import com.example.domain.parser.NoOpContactMatcher
@@ -62,21 +66,23 @@ class GoogleCalendarRepositoryTest {
       hiddenCalendarIds = emptySet(),
     )
     assertEquals(
-      listOf("Timed occurrence", "Cancelled", "All-day event", "Subscribed event"),
+      listOf("Timed occurrence", "Cancelled", "Prefix cancelled", "All-day event", "Subscribed event"),
       events.map { it.title },
     )
-    assertEquals(3, events.count { it.googleCalendarId == PRIMARY_CALENDAR })
+    assertEquals(4, events.count { it.googleCalendarId == PRIMARY_CALENDAR })
     assertEquals(SUBSCRIBED_CALENDAR, events.last().googleCalendarId)
     assertEquals("instance_1", events.first().googleEventId)
     assertFalse(events.first().isCancelled)
     assertEquals("cancelled_1", events[1].googleEventId)
     assertTrue(events[1].isCancelled)
+    assertEquals("cancelled_prefix_1", events[2].googleEventId)
+    assertTrue(events[2].isCancelled)
     assertEquals("https://calendar.google.com/event/instance_1", events.first().googleHtmlLink)
     assertEquals(listOf("guest@example.com"), events.first().attendees)
-    assertTrue(events[2].allDay)
+    assertTrue(events[3].allDay)
     assertEquals(
       LocalDate.of(2026, 5, 5).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-      events[2].startMillis,
+      events[3].startMillis,
     )
 
     val calendarListRequests = requests.filter { it.url.encodedPath.endsWith("calendarList") }
@@ -343,6 +349,75 @@ class GoogleCalendarRepositoryTest {
     assertFalse(error?.message.isNullOrBlank())
   }
 
+  @Test
+  fun `loadCalendars caches accounts locally and refreshes stale cached event calendar names`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val database = Room.inMemoryDatabaseBuilder(context, CadenceDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+    try {
+      var calendarSummary = "Original Work"
+      val client = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+          val request = chain.request()
+          val path = request.url.encodedPath
+          val body = when {
+            path.endsWith("calendarList") -> """
+              {"items":[{"id":"work@example.com","summary":"$calendarSummary","backgroundColor":"#039BE5","primary":true,"accessRole":"owner"}]}
+            """.trimIndent()
+            path.endsWith("/events") -> """
+              {"items":[{"id":"evt_1","summary":"Cancelled: Architecture Sync","status":"confirmed","start":{"dateTime":"2026-05-04T09:00:00Z"},"end":{"dateTime":"2026-05-04T10:00:00Z"}}]}
+            """.trimIndent()
+            else -> "{}"
+          }
+          Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body(body.toResponseBody(JSON_MEDIA_TYPE))
+            .build()
+        }
+        .build()
+
+      val repository = RestGoogleCalendarRepository(
+        smartActionExtractor = SmartActionExtractor(NoOpContactMatcher, NoOpSystemEntityClassifier),
+        calendarEventDao = database.calendarEventDao(),
+        client = client,
+        calendarAccountDao = database.calendarAccountDao(),
+      )
+      repository.setAccessToken("calendar-token")
+
+      val initialCalendars = repository.loadCalendars(emptySet())
+      assertEquals("Original Work", initialCalendars.single().displayName)
+      val events = repository.loadEvents(
+        startDate = LocalDate.of(2026, 5, 1),
+        endDate = LocalDate.of(2026, 5, 31),
+        hiddenCalendarIds = emptySet(),
+      )
+      assertEquals("Architecture Sync", events.single().title)
+      assertTrue(events.single().isCancelled)
+      repository.cacheEvents(LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 31), events)
+
+      calendarSummary = "Renamed Work"
+      val refreshedCalendars = repository.loadCalendars(emptySet())
+      assertEquals("Renamed Work", refreshedCalendars.single().displayName)
+
+      val cachedCalendars = repository.loadCachedCalendars(emptySet())
+      assertEquals("Renamed Work", cachedCalendars.single().displayName)
+      val cachedEvents = repository.loadCachedEvents(
+        startDate = LocalDate.of(2026, 5, 1),
+        endDate = LocalDate.of(2026, 5, 31),
+        hiddenCalendarIds = emptySet(),
+      )
+      assertEquals("Renamed Work", cachedEvents.single().calendarName)
+      assertEquals("Architecture Sync", cachedEvents.single().title)
+      assertTrue(cachedEvents.single().isCancelled)
+    } finally {
+      database.close()
+    }
+  }
+
   private fun calendarResponses(requests: MutableList<Request>) = Interceptor { chain ->
     val request = chain.request()
     requests.add(request)
@@ -362,7 +437,8 @@ class GoogleCalendarRepositoryTest {
           request.url.queryParameter("pageToken") == null -> """
             {"items":[
               {"id":"instance_1","summary":"Timed occurrence","status":"confirmed","start":{"dateTime":"2026-05-04T10:00:00Z"},"end":{"dateTime":"2026-05-04T10:30:00Z"},"htmlLink":"https://calendar.google.com/event/instance_1","attendees":[{"email":"guest@example.com"}]},
-              {"id":"cancelled_1","summary":"Cancelled","status":"cancelled","start":{"dateTime":"2026-05-04T11:00:00Z"},"end":{"dateTime":"2026-05-04T11:30:00Z"}}
+              {"id":"cancelled_1","summary":"Cancelled","status":"cancelled","start":{"dateTime":"2026-05-04T11:00:00Z"},"end":{"dateTime":"2026-05-04T11:30:00Z"}},
+              {"id":"cancelled_prefix_1","summary":"Cancelled: Prefix cancelled","status":"confirmed","start":{"dateTime":"2026-05-04T12:00:00Z"},"end":{"dateTime":"2026-05-04T12:30:00Z"}}
             ],"nextPageToken":"events-page-2"}
           """.trimIndent()
         request.url.pathSegments.getOrNull(3) == PRIMARY_CALENDAR -> """

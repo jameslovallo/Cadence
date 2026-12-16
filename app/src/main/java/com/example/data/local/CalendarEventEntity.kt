@@ -3,6 +3,7 @@ package com.example.data.local
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import com.example.domain.model.CalendarEvent
+import com.example.domain.model.resolveCancelledEventTitle
 import org.json.JSONArray
 
 @Entity(tableName = "calendar_events", primaryKeys = ["id", "startMillis"])
@@ -29,12 +30,13 @@ data class CalendarEventEntity(
   @ColumnInfo(defaultValue = "NULL") val transparency: String? = null,
   @ColumnInfo(defaultValue = "0") val isCancelled: Boolean = false,
 ) {
-  fun toDomain(): CalendarEvent =
-    CalendarEvent(
+  fun toDomain(): CalendarEvent {
+    val (resolvedTitle, resolvedCancelled) = resolveCancelledEventTitle(title, isCancelled)
+    return CalendarEvent(
       id = id,
       calendarId = calendarId,
       calendarName = calendarName,
-      title = title,
+      title = resolvedTitle,
       description = description,
       location = location,
       startMillis = startMillis,
@@ -53,8 +55,9 @@ data class CalendarEventEntity(
       timeZoneId = timeZoneId,
       visibility = visibility,
       transparency = transparency,
-      isCancelled = isCancelled,
+      isCancelled = resolvedCancelled,
     )
+  }
 
   companion object {
     fun fromDomain(event: CalendarEvent, cachedAtMillis: Long): CalendarEventEntity =

@@ -68,6 +68,29 @@ class CalendarEventCacheTest {
       )
 
       assertTrue(dao.loadEventsBetween(1_000L, 5_000L).isEmpty())
+
+      val legacyPrefixed = firstOccurrence.copy(
+        title = "Cancelled: Weekly Review",
+        isCancelled = false,
+      )
+      assertEquals("Weekly Review", legacyPrefixed.toDomain().title)
+      assertTrue(legacyPrefixed.toDomain().isCancelled)
+
+      val accountDao = database.calendarAccountDao()
+      accountDao.replaceAll(
+        listOf(
+          com.example.data.local.CalendarAccountEntity(
+            id = 3L,
+            displayName = "Work",
+            accountName = "Google Calendar",
+            colorInt = 0xFF039BE5.toInt(),
+            googleCalendarId = "work@example.com",
+            isPrimary = true,
+            canEdit = true,
+          ),
+        ),
+      )
+      assertEquals("Work", accountDao.loadCalendars().single().displayName)
     } finally {
       database.close()
     }

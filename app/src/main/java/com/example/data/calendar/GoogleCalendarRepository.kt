@@ -1,11 +1,14 @@
 package com.example.data.calendar
 
 import android.graphics.Color
+import com.example.data.local.CalendarAccountDao
+import com.example.data.local.CalendarAccountEntity
 import com.example.data.local.CalendarEventDao
 import com.example.data.local.CalendarEventEntity
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.GoogleCalendarEventColors
+import com.example.domain.model.resolveCancelledEventTitle
 import com.example.domain.parser.SmartActionExtractor
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -18,6 +21,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.withContext
@@ -37,6 +43,7 @@ class RestGoogleCalendarRepository(
   private val smartActionExtractor: SmartActionExtractor,
   private val calendarEventDao: CalendarEventDao? = null,
   private val client: OkHttpClient = OkHttpClient(),
+  private val calendarAccountDao: CalendarAccountDao? = null,
 ) : CalendarRepository {
 
   @Volatile private var accessToken: String? = null
@@ -51,11 +58,40 @@ class RestGoogleCalendarRepository(
 
   override fun observeCalendarChanges(): Flow<Unit> = emptyFlow()
 
+  override suspend fun loadCachedCalendars(hiddenCalendarIds: Set<Long>): List<CalendarAccountInfo> =
+    withContext(Dispatchers.IO) {
+      val dao = calendarAccountDao ?: return@withContext emptyList()
+      dao.loadCalendars().map { entity ->
+        entity.toDomain(isVisible = entity.id !in hiddenCalendarIds)
+      }
+    }
+
+  override suspend fun cacheCalendars(calendars: List<CalendarAccountInfo>) {
+    val dao = calendarAccountDao ?: return
+    withContext(Dispatchers.IO) {
+      dao.replaceAll(calendars.map { CalendarAccountEntity.fromDomain(it) })
+    }
+  }
+
+  override suspend fun updateCachedCalendarNames(calendars: List<CalendarAccountInfo>) {
+    val dao = calendarEventDao ?: return
+    withContext(Dispatchers.IO) {
+      for (calendar in calendars) {
+        if (calendar.displayName.isNotBlank()) {
+          dao.updateCalendarName(calendar.id, calendar.displayName)
+        }
+        dao.updateDefaultCalendarColor(calendar.id, calendar.colorInt)
+      }
+    }
+  }
+
   override suspend fun loadCalendars(hiddenCalendarIds: Set<Long>): List<CalendarAccountInfo> =
     withContext(Dispatchers.IO) {
       val token = accessToken ?: return@withContext emptyList()
       val calendars = fetchCalendarList(token)
       lastLoadedCalendars = calendars
+      runCatching { calendarAccountDao?.replaceAll(calendars.map { CalendarAccountEntity.fromDomain(it) }) }
+      runCatching { updateCachedCalendarNames(calendars) }
       calendars.map { calendar ->
         calendar.copy(isVisible = calendar.id !in hiddenCalendarIds)
       }
@@ -113,89 +149,117 @@ class RestGoogleCalendarRepository(
     hiddenCalendarIds: Set<Long>,
   ): List<CalendarEvent> = withContext(Dispatchers.IO) {
     val token = accessToken ?: return@withContext emptyList()
-    val calendars = lastLoadedCalendars.ifEmpty { fetchCalendarList(token) }
+    val calendars = lastLoadedCalendars.ifEmpty {
+      fetchCalendarList(token).also { fetched ->
+        lastLoadedCalendars = fetched
+        runCatching { calendarAccountDao?.replaceAll(fetched.map { CalendarAccountEntity.fromDomain(it) }) }
+        runCatching { updateCachedCalendarNames(fetched) }
+      }
+    }
     val start = startDate.atStartOfDay(ZoneId.systemDefault()).toInstant()
     val end = endDate.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant()
     val startText = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(start.atZone(ZoneId.systemDefault()))
     val endText = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(end.atZone(ZoneId.systemDefault()))
-    val events = mutableListOf<CalendarEvent>()
-    for (calendar in calendars) {
-      if (calendar.id in hiddenCalendarIds) continue
-      val googleCalendarId = calendar.googleCalendarId ?: continue
-      var pageToken: String? = null
-      try {
-        do {
-          val json = executeGet(
-            eventsUrl(googleCalendarId, startText, endText, pageToken),
-            token,
+    val visibleCalendars = calendars.filter { it.id !in hiddenCalendarIds && it.googleCalendarId != null }
+    val events = coroutineScope {
+      visibleCalendars.map { calendar ->
+        async {
+          fetchEventsForCalendar(
+            calendar = calendar,
+            startText = startText,
+            endText = endText,
+            token = token,
           )
-          val items = json.optJSONArray("items")
-          if (items != null) {
-            for (index in 0 until items.length()) {
-              val item = items.optJSONObject(index) ?: continue
-              val isCancelled = item.optString("status").equals("cancelled", ignoreCase = true)
-              val eventId = item.optString("id").takeIf { it.isNotBlank() } ?: continue
-              val startObject = item.optJSONObject("start") ?: continue
-              val endObject = item.optJSONObject("end") ?: continue
-              val startMillis = parseTime(startObject)
-              val endMillis = parseTime(endObject)
-              val title = item.optString("summary").ifBlank { "(No title)" }
-              val description = item.optString("description")
-              val location = item.optString("location")
-              val eventColorId = item.optString("colorId").takeIf { it.isNotBlank() }
-              val resolvedColorInt = GoogleCalendarEventColors.findById(eventColorId)?.colorInt
-                ?: calendar.colorInt
-              val recurrenceRule = item.optJSONArray("recurrence")?.let { rules ->
-                (0 until rules.length()).firstNotNullOfOrNull { idx ->
-                  rules.optString(idx).takeIf { it.startsWith("RRULE:", ignoreCase = true) }
-                }
-              }
-              val startTimeZone = startObject.optString("timeZone").takeIf { it.isNotBlank() }
-              val visibility = item.optString("visibility").takeIf { it.isNotBlank() }
-              val transparency = item.optString("transparency").takeIf { it.isNotBlank() }
-              events.add(
-                CalendarEvent(
-                  id = stableId("event:${googleCalendarId}:$eventId"),
-                  calendarId = calendar.id,
-                  calendarName = calendar.displayName,
-                  title = title,
-                  description = description,
-                  location = location,
-                  startMillis = startMillis,
-                  endMillis = endMillis,
-                  allDay = startObject.has("date") && !startObject.has("dateTime"),
-                  colorInt = resolvedColorInt,
-                  smartActions = smartActionExtractor.extractForEventWithSystemAi(
-                    title = title,
-                    location = location,
-                    description = description,
-                  ),
-                  googleCalendarId = googleCalendarId,
-                  googleEventId = eventId,
-                  googleHtmlLink = item.optString("htmlLink").takeIf { it.isNotBlank() },
-                  attendees = item.optJSONArray("attendees")?.let { attendees ->
-                    (0 until attendees.length()).mapNotNull { attendeeIndex ->
-                      attendees.optJSONObject(attendeeIndex)?.optString("email")
-                        ?.takeIf { it.isNotBlank() }
-                    }.distinct()
-                  }.orEmpty(),
-                  recurrenceRule = recurrenceRule,
-                  colorId = eventColorId,
-                  timeZoneId = startTimeZone,
-                  visibility = visibility,
-                  transparency = transparency,
-                  isCancelled = isCancelled,
-                ),
-              )
-            }
-          }
-          pageToken = json.optString("nextPageToken").takeIf { it.isNotBlank() }
-        } while (pageToken != null)
-      } catch (error: GoogleCalendarRequestException) {
-        if (error.statusCode != 403 && error.statusCode != 404) throw error
-      }
+        }
+      }.awaitAll().flatten()
     }
     events.sortedBy { it.startMillis }
+  }
+
+  private suspend fun fetchEventsForCalendar(
+    calendar: CalendarAccountInfo,
+    startText: String,
+    endText: String,
+    token: String,
+  ): List<CalendarEvent> {
+    val googleCalendarId = calendar.googleCalendarId ?: return emptyList()
+    val events = mutableListOf<CalendarEvent>()
+    var pageToken: String? = null
+    try {
+      do {
+        val json = executeGet(
+          eventsUrl(googleCalendarId, startText, endText, pageToken),
+          token,
+        )
+        val items = json.optJSONArray("items")
+        if (items != null) {
+          for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            val isStatusCancelled = item.optString("status").equals("cancelled", ignoreCase = true)
+            val eventId = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+            val startObject = item.optJSONObject("start") ?: continue
+            val endObject = item.optJSONObject("end") ?: continue
+            val startMillis = parseTime(startObject)
+            val endMillis = parseTime(endObject)
+            val (title, isCancelled) = resolveCancelledEventTitle(
+              rawTitle = item.optString("summary"),
+              isStatusCancelled = isStatusCancelled,
+            )
+            val description = item.optString("description")
+            val location = item.optString("location")
+            val eventColorId = item.optString("colorId").takeIf { it.isNotBlank() }
+            val resolvedColorInt = GoogleCalendarEventColors.findById(eventColorId)?.colorInt
+              ?: calendar.colorInt
+            val recurrenceRule = item.optJSONArray("recurrence")?.let { rules ->
+              (0 until rules.length()).firstNotNullOfOrNull { idx ->
+                rules.optString(idx).takeIf { it.startsWith("RRULE:", ignoreCase = true) }
+              }
+            }
+            val startTimeZone = startObject.optString("timeZone").takeIf { it.isNotBlank() }
+            val visibility = item.optString("visibility").takeIf { it.isNotBlank() }
+            val transparency = item.optString("transparency").takeIf { it.isNotBlank() }
+            events.add(
+              CalendarEvent(
+                id = stableId("event:${googleCalendarId}:$eventId"),
+                calendarId = calendar.id,
+                calendarName = calendar.displayName,
+                title = title,
+                description = description,
+                location = location,
+                startMillis = startMillis,
+                endMillis = endMillis,
+                allDay = startObject.has("date") && !startObject.has("dateTime"),
+                colorInt = resolvedColorInt,
+                smartActions = smartActionExtractor.extractForEventWithSystemAi(
+                  title = title,
+                  location = location,
+                  description = description,
+                ),
+                googleCalendarId = googleCalendarId,
+                googleEventId = eventId,
+                googleHtmlLink = item.optString("htmlLink").takeIf { it.isNotBlank() },
+                attendees = item.optJSONArray("attendees")?.let { attendees ->
+                  (0 until attendees.length()).mapNotNull { attendeeIndex ->
+                    attendees.optJSONObject(attendeeIndex)?.optString("email")
+                      ?.takeIf { it.isNotBlank() }
+                  }.distinct()
+                }.orEmpty(),
+                recurrenceRule = recurrenceRule,
+                colorId = eventColorId,
+                timeZoneId = startTimeZone,
+                visibility = visibility,
+                transparency = transparency,
+                isCancelled = isCancelled,
+              ),
+            )
+          }
+        }
+        pageToken = json.optString("nextPageToken").takeIf { it.isNotBlank() }
+      } while (pageToken != null)
+    } catch (error: GoogleCalendarRequestException) {
+      if (error.statusCode != 403 && error.statusCode != 404) throw error
+    }
+    return events
   }
 
   override suspend fun createCalendar(title: String): CalendarAccountInfo =
@@ -229,6 +293,7 @@ class RestGoogleCalendarRepository(
           canEdit = true,
         )
         lastLoadedCalendars = (lastLoadedCalendars + created).distinctBy { it.id }
+        runCatching { calendarAccountDao?.upsert(CalendarAccountEntity.fromDomain(created)) }
         created
       }
     }

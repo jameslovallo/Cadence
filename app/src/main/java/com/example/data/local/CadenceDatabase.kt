@@ -14,8 +14,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     GoogleTaskScheduleEntity::class,
     GoogleTaskCacheEntity::class,
     GoogleTaskListCacheEntity::class,
+    CalendarAccountEntity::class,
   ],
-  version = 10,
+  version = 11,
   exportSchema = false,
 )
 abstract class CadenceDatabase : RoomDatabase() {
@@ -23,6 +24,7 @@ abstract class CadenceDatabase : RoomDatabase() {
   abstract fun calendarEventDao(): CalendarEventDao
   abstract fun googleTaskScheduleDao(): GoogleTaskScheduleDao
   abstract fun googleTaskCacheDao(): GoogleTaskCacheDao
+  abstract fun calendarAccountDao(): CalendarAccountDao
 
   companion object {
     @Volatile private var instance: CadenceDatabase? = null
@@ -43,6 +45,7 @@ abstract class CadenceDatabase : RoomDatabase() {
           MIGRATION_7_8,
           MIGRATION_8_9,
           MIGRATION_9_10,
+          MIGRATION_10_11,
         ).build().also { instance = it }
       }
     }
@@ -154,6 +157,23 @@ abstract class CadenceDatabase : RoomDatabase() {
     private val MIGRATION_9_10 = object : Migration(9, 10) {
       override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `calendar_events` ADD COLUMN `isCancelled` INTEGER NOT NULL DEFAULT 0")
+      }
+    }
+
+    private val MIGRATION_10_11 = object : Migration(10, 11) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """CREATE TABLE IF NOT EXISTS `calendar_accounts` (
+            `id` INTEGER NOT NULL,
+            `displayName` TEXT NOT NULL,
+            `accountName` TEXT NOT NULL,
+            `colorInt` INTEGER NOT NULL,
+            `googleCalendarId` TEXT,
+            `isPrimary` INTEGER NOT NULL,
+            `canEdit` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )""".trimIndent()
+        )
       }
     }
   }

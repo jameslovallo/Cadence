@@ -105,6 +105,25 @@ data class CalendarEvent(
   val isCancelled: Boolean = false,
 )
 
+private const val CANCELLED_TITLE_PREFIX = "Cancelled: "
+private const val CANCELLED_TITLE_BARE = "Cancelled:"
+
+fun resolveCancelledEventTitle(
+  rawTitle: String,
+  isStatusCancelled: Boolean = false,
+): Pair<String, Boolean> {
+  val trimmed = rawTitle.trim()
+  val hasPrefix = trimmed.startsWith(CANCELLED_TITLE_PREFIX, ignoreCase = true) ||
+    trimmed.equals(CANCELLED_TITLE_BARE, ignoreCase = true)
+  val cleanTitle = when {
+    trimmed.startsWith(CANCELLED_TITLE_PREFIX, ignoreCase = true) ->
+      trimmed.drop(CANCELLED_TITLE_PREFIX.length).trimStart()
+    trimmed.equals(CANCELLED_TITLE_BARE, ignoreCase = true) -> ""
+    else -> trimmed
+  }
+  return cleanTitle.ifBlank { "(No title)" } to (isStatusCancelled || hasPrefix)
+}
+
 enum class CreationMode {
   EVENT,
   TASK,

@@ -24,6 +24,12 @@ interface CalendarEventDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertAll(events: List<CalendarEventEntity>)
 
+  @Query("UPDATE calendar_events SET calendarName = :calendarName WHERE calendarId = :calendarId AND calendarName != :calendarName")
+  suspend fun updateCalendarName(calendarId: Long, calendarName: String)
+
+  @Query("UPDATE calendar_events SET colorInt = :colorInt WHERE calendarId = :calendarId AND colorId IS NULL AND colorInt != :colorInt")
+  suspend fun updateDefaultCalendarColor(calendarId: Long, colorInt: Int)
+
   @Transaction
   suspend fun replaceEventsBetween(
     startMillis: Long,

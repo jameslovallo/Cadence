@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.accounts.Account
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
@@ -23,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -60,6 +62,8 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -77,8 +81,9 @@ class MainActivity : ComponentActivity() {
     )
     val database = CadenceDatabase.getInstance(appContext)
     val calendarRepository = RestGoogleCalendarRepository(
-      smartActionExtractor,
-      database.calendarEventDao(),
+      smartActionExtractor = smartActionExtractor,
+      calendarEventDao = database.calendarEventDao(),
+      calendarAccountDao = database.calendarAccountDao(),
     )
     val taskRepository = RoomTaskRepository(
       database.taskDao(),
@@ -110,19 +115,30 @@ class MainActivity : ComponentActivity() {
         val snackbarHostState = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         var isSearchVisible by rememberSaveable { mutableStateOf(false) }
+        val latestUiState by rememberUpdatedState(uiState)
         var googleTasksAccessToken by remember { mutableStateOf<String?>(null) }
         var hasRetriedGoogleTasksAuthorization by remember { mutableStateOf(false) }
         var googleCalendarAccessToken by remember { mutableStateOf<String?>(null) }
         var hasRetriedGoogleCalendarAuthorization by remember { mutableStateOf(false) }
 
-        fun onGoogleTasksAccessToken(token: String) {
+        fun onGoogleTasksAccessToken(token: String, accountEmail: String? = null) {
           googleTasksAccessToken = token
+          accountEmail?.let(viewModel::onGoogleAccountEmailDiscovered)
           viewModel.onGoogleTasksTokenReceived(token)
         }
 
-        fun onGoogleCalendarAccessToken(token: String) {
+        fun onGoogleCalendarAccessToken(token: String, accountEmail: String? = null) {
           googleCalendarAccessToken = token
-          viewModel.onGoogleCalendarTokenReceived(token)
+          viewModel.onGoogleCalendarTokenReceived(token, accountEmail)
+        }
+
+        fun buildAuthRequest(scopes: List<Scope>, accountEmail: String?): AuthorizationRequest {
+          val builder = AuthorizationRequest.builder().setRequestedScopes(scopes)
+          val cleanEmail = accountEmail?.trim()?.takeIf { it.contains("@") }
+          if (cleanEmail != null) {
+            builder.setAccount(Account(cleanEmail, "com.google"))
+          }
+          return builder.build()
         }
 
         fun checkPermission(permission: String): Boolean {
@@ -144,8 +160,10 @@ class MainActivity : ComponentActivity() {
               authorizationClient.getAuthorizationResultFromIntent(result.data)
             }.onSuccess { authResult ->
               val token = authResult.accessToken
+              val email = authResult.toGoogleSignInAccount()?.email
+                ?: authResult.toGoogleSignInAccount()?.account?.name
               if (!token.isNullOrBlank()) {
-                onGoogleTasksAccessToken(token)
+                onGoogleTasksAccessToken(token, email)
               } else {
                 viewModel.onGoogleTasksAuthFailed("Google did not return a Tasks access token.")
               }
@@ -165,8 +183,10 @@ class MainActivity : ComponentActivity() {
               authorizationClient.getAuthorizationResultFromIntent(result.data)
             }.onSuccess { authResult ->
               val token = authResult.accessToken
+              val email = authResult.toGoogleSignInAccount()?.email
+                ?: authResult.toGoogleSignInAccount()?.account?.name
               if (!token.isNullOrBlank()) {
-                onGoogleCalendarAccessToken(token)
+                onGoogleCalendarAccessToken(token, email)
               } else {
                 viewModel.onGoogleCalendarAuthFailed("Google did not return a Calendar access token.")
               }
@@ -178,15 +198,28 @@ class MainActivity : ComponentActivity() {
           }
         }
 
-        fun requestGoogleTasksAuthorization(interactive: Boolean) {
-          val authRequest = AuthorizationRequest.builder()
-            .setRequestedScopes(listOf(Scope(RestGoogleTasksRepository.GOOGLE_TASKS_SCOPE)))
-            .build()
+        fun requestGoogleTasksAuthorization(
+          interactive: Boolean,
+          accountEmailOverride: String? = latestUiState.preferences.googleAccountEmail,
+          allowAccountFallback: Boolean = true,
+          allowTransientRetry: Boolean = true,
+        ) {
+          val authRequest = buildAuthRequest(
+            scopes = listOf(Scope(RestGoogleTasksRepository.GOOGLE_TASKS_SCOPE)),
+            accountEmail = accountEmailOverride,
+          )
 
           authorizationClient.authorize(authRequest)
             .addOnSuccessListener { authResult ->
               if (authResult.hasResolution()) {
-                if (interactive) {
+                if (!interactive && accountEmailOverride != null && allowAccountFallback) {
+                  requestGoogleTasksAuthorization(
+                    interactive = false,
+                    accountEmailOverride = null,
+                    allowAccountFallback = false,
+                    allowTransientRetry = allowTransientRetry,
+                  )
+                } else if (interactive) {
                   val pendingIntent = authResult.pendingIntent
                   if (pendingIntent != null) {
                     googleTasksAuthLauncher.launch(
@@ -198,13 +231,32 @@ class MainActivity : ComponentActivity() {
                 }
               } else {
                 val token = authResult.accessToken
+                val email = authResult.toGoogleSignInAccount()?.email
+                  ?: authResult.toGoogleSignInAccount()?.account?.name
                 if (!token.isNullOrBlank()) {
-                  onGoogleTasksAccessToken(token)
+                  onGoogleTasksAccessToken(token, email)
                 }
               }
             }
             .addOnFailureListener { exception ->
-              if (interactive) {
+              if (!interactive && accountEmailOverride != null && allowAccountFallback) {
+                requestGoogleTasksAuthorization(
+                  interactive = false,
+                  accountEmailOverride = null,
+                  allowAccountFallback = false,
+                  allowTransientRetry = allowTransientRetry,
+                )
+              } else if (!interactive && latestUiState.preferences.wasGoogleTasksConnected && allowTransientRetry) {
+                scope.launch {
+                  delay(1_200L)
+                  requestGoogleTasksAuthorization(
+                    interactive = false,
+                    accountEmailOverride = accountEmailOverride,
+                    allowAccountFallback = false,
+                    allowTransientRetry = false,
+                  )
+                }
+              } else if (interactive) {
                 val message = when (val apiEx = exception as? ApiException) {
                   null -> exception.localizedMessage ?: "Unable to connect Google Tasks."
                   else -> when (apiEx.statusCode) {
@@ -218,19 +270,28 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        fun requestGoogleCalendarAuthorization(interactive: Boolean) {
-          val authRequest = AuthorizationRequest.builder()
-            .setRequestedScopes(
-              listOf(
-                Scope(RestGoogleCalendarRepository.GOOGLE_CALENDAR_SCOPE),
-              ),
-            )
-            .build()
+        fun requestGoogleCalendarAuthorization(
+          interactive: Boolean,
+          accountEmailOverride: String? = latestUiState.preferences.googleAccountEmail,
+          allowAccountFallback: Boolean = true,
+          allowTransientRetry: Boolean = true,
+        ) {
+          val authRequest = buildAuthRequest(
+            scopes = listOf(Scope(RestGoogleCalendarRepository.GOOGLE_CALENDAR_SCOPE)),
+            accountEmail = accountEmailOverride,
+          )
 
           authorizationClient.authorize(authRequest)
             .addOnSuccessListener { authResult ->
               if (authResult.hasResolution()) {
-                if (interactive) {
+                if (!interactive && accountEmailOverride != null && allowAccountFallback) {
+                  requestGoogleCalendarAuthorization(
+                    interactive = false,
+                    accountEmailOverride = null,
+                    allowAccountFallback = false,
+                    allowTransientRetry = allowTransientRetry,
+                  )
+                } else if (interactive) {
                   val pendingIntent = authResult.pendingIntent
                   if (pendingIntent != null) {
                     googleCalendarAuthLauncher.launch(
@@ -242,13 +303,32 @@ class MainActivity : ComponentActivity() {
                 }
               } else {
                 val token = authResult.accessToken
+                val email = authResult.toGoogleSignInAccount()?.email
+                  ?: authResult.toGoogleSignInAccount()?.account?.name
                 if (!token.isNullOrBlank()) {
-                  onGoogleCalendarAccessToken(token)
+                  onGoogleCalendarAccessToken(token, email)
                 }
               }
             }
             .addOnFailureListener { exception ->
-              if (interactive) {
+              if (!interactive && accountEmailOverride != null && allowAccountFallback) {
+                requestGoogleCalendarAuthorization(
+                  interactive = false,
+                  accountEmailOverride = null,
+                  allowAccountFallback = false,
+                  allowTransientRetry = allowTransientRetry,
+                )
+              } else if (!interactive && latestUiState.preferences.wasGoogleCalendarConnected && allowTransientRetry) {
+                scope.launch {
+                  delay(1_200L)
+                  requestGoogleCalendarAuthorization(
+                    interactive = false,
+                    accountEmailOverride = accountEmailOverride,
+                    allowAccountFallback = false,
+                    allowTransientRetry = false,
+                  )
+                }
+              } else if (interactive) {
                 val message = when (val apiEx = exception as? ApiException) {
                   null -> exception.localizedMessage ?: "Unable to connect Google Calendar."
                   else -> when (apiEx.statusCode) {
@@ -271,13 +351,9 @@ class MainActivity : ComponentActivity() {
           hasRetriedGoogleTasksAuthorization = true
           authorizationClient.clearToken(
             ClearTokenRequest.builder().setToken(rejectedToken).build(),
-          ).addOnSuccessListener {
+          ).addOnCompleteListener {
             googleTasksAccessToken = null
             requestGoogleTasksAuthorization(interactive = true)
-          }.addOnFailureListener {
-            viewModel.onGoogleTasksAuthFailed(
-              "Google Tasks authorization expired. Select Connect to sign in again.",
-            )
           }
         }
 
@@ -304,13 +380,9 @@ class MainActivity : ComponentActivity() {
           hasRetriedGoogleCalendarAuthorization = true
           authorizationClient.clearToken(
             ClearTokenRequest.builder().setToken(rejectedToken).build(),
-          ).addOnSuccessListener {
+          ).addOnCompleteListener {
             googleCalendarAccessToken = null
             requestGoogleCalendarAuthorization(interactive = true)
-          }.addOnFailureListener {
-            viewModel.onGoogleCalendarAuthFailed(
-              "Google Calendar authorization expired. Select Connect to sign in again.",
-            )
           }
         }
 
@@ -320,23 +392,45 @@ class MainActivity : ComponentActivity() {
           }
         }
 
-        // Check silent Google Tasks authorization on startup; interactive permission/account prompts live on Settings
+        // Check silent Google Tasks and Calendar authorization on startup using saved account hint
         LaunchedEffect(Unit) {
-          requestGoogleTasksAuthorization(interactive = false)
-          requestGoogleCalendarAuthorization(interactive = false)
+          val initialPrefs = runCatching { preferencesRepository.preferences.first() }.getOrNull()
+          val savedEmail = initialPrefs?.googleAccountEmail
+          requestGoogleTasksAuthorization(
+            interactive = false,
+            accountEmailOverride = savedEmail,
+          )
+          requestGoogleCalendarAuthorization(
+            interactive = false,
+            accountEmailOverride = savedEmail,
+          )
         }
 
-        // Refresh calendar, permissions, & Google Tasks when returning from external views or Settings
+        // Refresh tokens silently, calendar, permissions, & Google Tasks when returning from background/Settings
         val lifecycleOwner = LocalLifecycleOwner.current
+        var hasCompletedInitialResume by remember { mutableStateOf(false) }
         DisposableEffect(lifecycleOwner) {
           val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
               viewModel.onPermissionsUpdated(
                 contactsGranted = checkPermission(Manifest.permission.READ_CONTACTS),
               )
-              viewModel.refreshCalendar()
-              if (uiState.isGoogleTasksConnected) {
-                viewModel.refreshGoogleTasks()
+              if (!hasCompletedInitialResume) {
+                hasCompletedInitialResume = true
+                return@LifecycleEventObserver
+              }
+              val currentState = latestUiState
+              if (currentState.hasCalendarPermission || currentState.preferences.wasGoogleCalendarConnected) {
+                requestGoogleCalendarAuthorization(interactive = false)
+                if (currentState.hasCalendarPermission) {
+                  viewModel.refreshCalendar()
+                }
+              }
+              if (currentState.isGoogleTasksConnected || currentState.preferences.wasGoogleTasksConnected) {
+                requestGoogleTasksAuthorization(interactive = false)
+                if (currentState.isGoogleTasksConnected) {
+                  viewModel.refreshGoogleTasks()
+                }
               }
             }
           }

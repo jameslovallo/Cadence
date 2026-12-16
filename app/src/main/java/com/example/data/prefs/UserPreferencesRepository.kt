@@ -1,6 +1,8 @@
 package com.example.data.prefs
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -28,11 +30,17 @@ data class UserPreferences(
   val collapsedTaskLists: Set<String> = emptySet(),
   val useOriginalCalendarColors: Boolean = false,
   val defaultCalendarId: Long? = null,
+  val wasGoogleCalendarConnected: Boolean = false,
+  val wasGoogleTasksConnected: Boolean = false,
+  val googleAccountEmail: String? = null,
 )
 
-class UserPreferencesRepository(private val context: Context) {
+class UserPreferencesRepository internal constructor(
+  private val dataStore: DataStore<Preferences>,
+) {
+  constructor(context: Context) : this(context.dataStore)
 
-  val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
+  val preferences: Flow<UserPreferences> = dataStore.data.map { prefs ->
     UserPreferences(
       showCompletedTasks = prefs[KEY_SHOW_COMPLETED_TASKS] ?: true,
       use24HourFormat = prefs[KEY_USE_24H_FORMAT] ?: false,
@@ -48,27 +56,30 @@ class UserPreferencesRepository(private val context: Context) {
       collapsedTaskLists = prefs[KEY_COLLAPSED_TASK_LISTS] ?: emptySet(),
       useOriginalCalendarColors = prefs[KEY_USE_ORIGINAL_CALENDAR_COLORS] ?: false,
       defaultCalendarId = prefs[KEY_DEFAULT_CALENDAR_ID],
+      wasGoogleCalendarConnected = prefs[KEY_WAS_GOOGLE_CALENDAR_CONNECTED] ?: false,
+      wasGoogleTasksConnected = prefs[KEY_WAS_GOOGLE_TASKS_CONNECTED] ?: false,
+      googleAccountEmail = prefs[KEY_GOOGLE_ACCOUNT_EMAIL]?.takeIf { it.isNotBlank() },
     )
   }
 
   suspend fun setShowCompletedTasks(show: Boolean) {
-    context.dataStore.edit { it[KEY_SHOW_COMPLETED_TASKS] = show }
+    dataStore.edit { it[KEY_SHOW_COMPLETED_TASKS] = show }
   }
 
   suspend fun setUse24HourFormat(use24h: Boolean) {
-    context.dataStore.edit { it[KEY_USE_24H_FORMAT] = use24h }
+    dataStore.edit { it[KEY_USE_24H_FORMAT] = use24h }
   }
 
   suspend fun setShowWeekNumbers(show: Boolean) {
-    context.dataStore.edit { it[KEY_SHOW_WEEK_NUMBERS] = show }
+    dataStore.edit { it[KEY_SHOW_WEEK_NUMBERS] = show }
   }
 
   suspend fun setUseOriginalCalendarColors(useOriginal: Boolean) {
-    context.dataStore.edit { it[KEY_USE_ORIGINAL_CALENDAR_COLORS] = useOriginal }
+    dataStore.edit { it[KEY_USE_ORIGINAL_CALENDAR_COLORS] = useOriginal }
   }
 
   suspend fun setDefaultCalendarId(calendarId: Long?) {
-    context.dataStore.edit { prefs ->
+    dataStore.edit { prefs ->
       if (calendarId == null) {
         prefs.remove(KEY_DEFAULT_CALENDAR_ID)
       } else {
@@ -78,7 +89,7 @@ class UserPreferencesRepository(private val context: Context) {
   }
 
   suspend fun toggleCalendarVisibility(calendarId: Long) {
-    context.dataStore.edit { prefs ->
+    dataStore.edit { prefs ->
       val current = prefs[KEY_HIDDEN_CALENDAR_IDS]?.toMutableSet() ?: mutableSetOf()
       val key = calendarId.toString()
       if (!current.add(key)) {
@@ -89,12 +100,12 @@ class UserPreferencesRepository(private val context: Context) {
   }
 
   suspend fun dismissContactsPrompt() {
-    context.dataStore.edit { it[KEY_DISMISSED_CONTACTS_PROMPT] = true }
+    dataStore.edit { it[KEY_DISMISSED_CONTACTS_PROMPT] = true }
   }
 
   suspend fun addCalendarEventFilter(calendarId: Long, text: String = ""): String {
     val newId = UUID.randomUUID().toString()
-    context.dataStore.edit { prefs ->
+    dataStore.edit { prefs ->
       val current = decodeEventFilters(prefs[KEY_EVENT_FILTERS]).toMutableList()
       current.add(CalendarEventFilter(id = newId, calendarId = calendarId, text = text))
       prefs[KEY_EVENT_FILTERS] = encodeEventFilters(current)
@@ -103,7 +114,7 @@ class UserPreferencesRepository(private val context: Context) {
   }
 
   suspend fun updateCalendarEventFilter(filterId: String, calendarId: Long, text: String) {
-    context.dataStore.edit { prefs ->
+    dataStore.edit { prefs ->
       val current = decodeEventFilters(prefs[KEY_EVENT_FILTERS])
       var updatedAny = false
       val next = current.map { existing ->
@@ -121,7 +132,7 @@ class UserPreferencesRepository(private val context: Context) {
   }
 
   suspend fun removeCalendarEventFilter(filterId: String) {
-    context.dataStore.edit { prefs ->
+    dataStore.edit { prefs ->
       val current = decodeEventFilters(prefs[KEY_EVENT_FILTERS])
       val next = current.filterNot { it.id == filterId }
       prefs[KEY_EVENT_FILTERS] = encodeEventFilters(next)
@@ -131,7 +142,7 @@ class UserPreferencesRepository(private val context: Context) {
   suspend fun addCustomTaskList(name: String) {
     val trimmed = name.trim()
     if (trimmed.isEmpty()) return
-    context.dataStore.edit { prefs ->
+    dataStore.edit { prefs ->
       val current = decodeStringList(prefs[KEY_CUSTOM_TASK_LISTS])
       if (current.none { it.equals(trimmed, ignoreCase = true) }) {
         prefs[KEY_CUSTOM_TASK_LISTS] = encodeStringList(current + trimmed)
@@ -141,7 +152,7 @@ class UserPreferencesRepository(private val context: Context) {
 
   suspend fun setTaskListOrder(orderedKeys: List<String>) {
     val clean = orderedKeys.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
-    context.dataStore.edit { prefs ->
+    dataStore.edit { prefs ->
       prefs[KEY_TASK_LIST_ORDER] = encodeStringList(clean)
     }
   }
@@ -149,12 +160,28 @@ class UserPreferencesRepository(private val context: Context) {
   suspend fun toggleTaskListCollapsed(listKey: String) {
     val key = listKey.trim().lowercase()
     if (key.isEmpty()) return
-    context.dataStore.edit { prefs ->
+    dataStore.edit { prefs ->
       val current = prefs[KEY_COLLAPSED_TASK_LISTS]?.toMutableSet() ?: mutableSetOf()
       if (!current.add(key)) {
         current.remove(key)
       }
       prefs[KEY_COLLAPSED_TASK_LISTS] = current
+    }
+  }
+
+  suspend fun setGoogleCalendarAuthState(connected: Boolean, accountEmail: String? = null) {
+    dataStore.edit { prefs ->
+      prefs[KEY_WAS_GOOGLE_CALENDAR_CONNECTED] = connected
+      val cleanEmail = accountEmail?.trim()?.takeIf { it.contains("@") }
+      if (cleanEmail != null) {
+        prefs[KEY_GOOGLE_ACCOUNT_EMAIL] = cleanEmail
+      }
+    }
+  }
+
+  suspend fun setGoogleTasksAuthState(connected: Boolean) {
+    dataStore.edit { prefs ->
+      prefs[KEY_WAS_GOOGLE_TASKS_CONNECTED] = connected
     }
   }
 
@@ -170,6 +197,9 @@ class UserPreferencesRepository(private val context: Context) {
     private val KEY_COLLAPSED_TASK_LISTS = stringSetPreferencesKey("collapsed_task_lists")
     private val KEY_USE_ORIGINAL_CALENDAR_COLORS = booleanPreferencesKey("use_original_calendar_colors")
     private val KEY_DEFAULT_CALENDAR_ID = longPreferencesKey("default_calendar_id")
+    private val KEY_WAS_GOOGLE_CALENDAR_CONNECTED = booleanPreferencesKey("was_google_calendar_connected")
+    private val KEY_WAS_GOOGLE_TASKS_CONNECTED = booleanPreferencesKey("was_google_tasks_connected")
+    private val KEY_GOOGLE_ACCOUNT_EMAIL = stringPreferencesKey("google_account_email")
 
     internal fun encodeStringList(items: List<String>): String {
       val array = JSONArray()

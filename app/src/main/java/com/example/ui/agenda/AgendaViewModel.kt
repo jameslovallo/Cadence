@@ -26,12 +26,15 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -136,6 +139,9 @@ class AgendaViewModel(
   private var googleTasksAccessToken: String? = null
   private var googleCalendarAccessToken: String? = null
   private val refreshTrigger = MutableStateFlow(0)
+  private var lastHandledRefreshTrigger = 0
+  private var prepopulateJob: Job? = null
+  private var lastPrepopulatedKey: Pair<LocalDate, Set<Long>>? = null
   @Volatile private var latestTaskLists: List<TaskListInfo> = listOf(TaskListInfo(name = "My Tasks"))
 
   val uiState: StateFlow<AgendaUiState> = combine(
@@ -187,9 +193,17 @@ class AgendaViewModel(
           .thenByDescending { it.createdAtMillis }
       )
 
+    val calendarNamesById = state.calendars.associate { it.id to it.displayName }
     val filteredEventsByDate = state.eventsByDate
       .mapValues { (_, list) ->
-        list.filter { event ->
+        list.map { event ->
+          val freshName = calendarNamesById[event.calendarId]?.takeIf { it.isNotBlank() }
+          if (freshName != null && freshName != event.calendarName) {
+            event.copy(calendarName = freshName)
+          } else {
+            event
+          }
+        }.filter { event ->
           !shouldIgnoreCalendarEvent(event, prefs.eventFilters) &&
             (query.isEmpty() ||
               event.title.lowercase().contains(query) ||
@@ -201,7 +215,17 @@ class AgendaViewModel(
 
     val visibleInspectedItem = when (val inspected = state.inspectedItem) {
       is InspectableItem.Event -> {
-        if (shouldIgnoreCalendarEvent(inspected.event, prefs.eventFilters)) null else inspected
+        val freshName = calendarNamesById[inspected.event.calendarId]?.takeIf { it.isNotBlank() }
+        val resolvedEvent = if (freshName != null && freshName != inspected.event.calendarName) {
+          inspected.event.copy(calendarName = freshName)
+        } else {
+          inspected.event
+        }
+        if (shouldIgnoreCalendarEvent(resolvedEvent, prefs.eventFilters)) {
+          null
+        } else {
+          InspectableItem.Event(resolvedEvent)
+        }
       }
       else -> inspected
     }
@@ -266,19 +290,54 @@ class AgendaViewModel(
     }
 
     viewModelScope.launch {
+      val hiddenIds = runCatching { preferencesRepository.preferences.first().hiddenCalendarIds }
+        .getOrDefault(emptySet())
+      val today = LocalDate.now()
+      val initialMonth = internalState.value.visibleMonth
+      val cacheStart = minOf(
+        initialMonth.minusMonths(1).atDay(1),
+        YearMonth.from(today).minusMonths(1).atDay(1),
+      )
+      val cacheEnd = maxOf(initialMonth.plusMonths(1).atEndOfMonth(), prepopulateHorizonEnd(today))
+      val cachedCalendars = runCatching {
+        calendarRepository.loadCachedCalendars(hiddenIds)
+      }.getOrDefault(emptyList())
+      val cachedEvents = runCatching {
+        calendarRepository.loadCachedEvents(cacheStart, cacheEnd, hiddenIds)
+      }.getOrDefault(emptyList())
+      if (cachedCalendars.isNotEmpty() || cachedEvents.isNotEmpty()) {
+        internalState.update { state ->
+          val resolvedCalendars = state.calendars.ifEmpty { cachedCalendars }
+          val namesById = resolvedCalendars.associate { it.id to it.displayName }
+          val resolvedEvents = if (state.eventsByDate.isEmpty()) {
+            groupEventsByDate(cachedEvents.withFreshCalendarNames(namesById), cacheStart, cacheEnd)
+          } else {
+            refreshEventsCalendarNames(state.eventsByDate, namesById)
+          }
+          state.copy(
+            calendars = resolvedCalendars,
+            eventsByDate = resolvedEvents,
+          )
+        }
+      }
+    }
+
+    viewModelScope.launch {
       combine(
         internalState.map { Pair(it.visibleMonth, it.hasCalendarPermission) }.distinctUntilChanged(),
         preferencesRepository.preferences.map { it.hiddenCalendarIds }.distinctUntilChanged(),
         refreshTrigger,
-      ) { (month, hasPerm), hiddenIds, _ ->
-        Triple(month, hasPerm, hiddenIds)
-      }.collect { (month, hasPerm, hiddenIds) ->
+      ) { (month, hasPerm), hiddenIds, trigger ->
+        Triple(month, hasPerm, hiddenIds to trigger)
+      }.collect { (month, hasPerm, hiddenAndTrigger) ->
+        val (hiddenIds, trigger) = hiddenAndTrigger
         if (hasPerm) {
-          fetchCalendarData(month, hiddenIds)
+          val isExplicitRefresh = trigger != lastHandledRefreshTrigger
+          lastHandledRefreshTrigger = trigger
+          fetchCalendarData(month, hiddenIds, forcePrepopulate = isExplicitRefresh)
         } else {
-          internalState.update {
-            it.copy(calendars = emptyList(), eventsByDate = emptyMap(), isLoadingEvents = false)
-          }
+          prepopulateJob?.cancel()
+          loadCachedWindowForOffline(month, hiddenIds)
         }
       }
     }
@@ -300,65 +359,144 @@ class AgendaViewModel(
     }
   }
 
-  private suspend fun fetchCalendarData(month: YearMonth, hiddenCalendarIds: Set<Long>) {
+  private fun prepopulateHorizonEnd(today: LocalDate = LocalDate.now()): LocalDate =
+    YearMonth.from(today).plusMonths(12).atEndOfMonth()
+
+  private suspend fun loadCachedWindowForOffline(
+    month: YearMonth,
+    hiddenCalendarIds: Set<Long>,
+  ) {
+    val today = LocalDate.now()
+    val cacheStart = minOf(
+      month.minusMonths(1).atDay(1),
+      YearMonth.from(today).minusMonths(1).atDay(1),
+    )
+    val cacheEnd = maxOf(month.plusMonths(1).atEndOfMonth(), prepopulateHorizonEnd(today))
+    val cachedCalendars = runCatching {
+      calendarRepository.loadCachedCalendars(hiddenCalendarIds)
+    }.getOrDefault(emptyList())
+    val cachedEvents = runCatching {
+      calendarRepository.loadCachedEvents(cacheStart, cacheEnd, hiddenCalendarIds)
+    }.getOrDefault(emptyList())
+    val namesById = cachedCalendars.associate { it.id to it.displayName }
+    internalState.update { state ->
+      val calendars = if (cachedCalendars.isNotEmpty()) {
+        cachedCalendars
+      } else {
+        state.calendars.map { it.copy(isVisible = it.id !in hiddenCalendarIds) }
+      }
+      val eventsByDate = if (cachedEvents.isNotEmpty()) {
+        groupEventsByDate(cachedEvents.withFreshCalendarNames(namesById), cacheStart, cacheEnd)
+      } else {
+        state.eventsByDate
+          .mapValues { (_, list) -> list.filterNot { it.calendarId in hiddenCalendarIds } }
+          .filterValues { it.isNotEmpty() }
+      }
+      state.copy(
+        calendars = calendars,
+        eventsByDate = eventsByDate,
+        isLoadingEvents = false,
+      )
+    }
+  }
+
+  private suspend fun fetchCalendarData(
+    month: YearMonth,
+    hiddenCalendarIds: Set<Long>,
+    forcePrepopulate: Boolean = false,
+  ) {
     internalState.update { it.copy(isLoadingEvents = true) }
+    val today = LocalDate.now()
     val startDate = month.minusMonths(1).atDay(1)
     val endDate = month.plusMonths(1).atEndOfMonth()
-    val cachedEvents = runCatching {
-      calendarRepository.loadCachedEvents(startDate, endDate, hiddenCalendarIds)
+    val prepopulateEnd = prepopulateHorizonEnd(today)
+    val cacheStart = minOf(startDate, YearMonth.from(today).minusMonths(1).atDay(1))
+    val cacheEnd = maxOf(endDate, prepopulateEnd)
+
+    val cachedCalendars = runCatching {
+      calendarRepository.loadCachedCalendars(hiddenCalendarIds)
     }.getOrDefault(emptyList())
-    internalState.update { state ->
-      state.copy(eventsByDate = groupEventsByDate(cachedEvents, startDate, endDate))
+    val cachedEvents = runCatching {
+      calendarRepository.loadCachedEvents(cacheStart, cacheEnd, hiddenCalendarIds)
+    }.getOrDefault(emptyList())
+    if (cachedCalendars.isNotEmpty() || cachedEvents.isNotEmpty()) {
+      internalState.update { state ->
+        val activeCalendars = state.calendars.ifEmpty { cachedCalendars }
+        val namesById = activeCalendars.associate { it.id to it.displayName }
+        val mergedCached = if (state.eventsByDate.isEmpty()) {
+          groupEventsByDate(cachedEvents.withFreshCalendarNames(namesById), cacheStart, cacheEnd)
+        } else {
+          val monthCached = cachedEvents.withFreshCalendarNames(namesById)
+          mergeEventsByDateRange(
+            existing = refreshEventsCalendarNames(state.eventsByDate, namesById),
+            replacement = groupEventsByDate(monthCached, startDate, endDate),
+            rangeStart = startDate,
+            rangeEnd = endDate,
+          )
+        }
+        state.copy(
+          calendars = activeCalendars,
+          eventsByDate = mergedCached,
+        )
+      }
     }
+
     try {
       val calendars = calendarRepository.loadCalendars(hiddenCalendarIds)
       val calendarNamesById = calendars.associate { it.id to it.displayName }
-      val namedCachedEvents = cachedEvents.map { event ->
-        val freshName = calendarNamesById[event.calendarId]?.takeIf { it.isNotBlank() }
-        if (freshName != null && freshName != event.calendarName) {
-          event.copy(calendarName = freshName)
-        } else {
-          event
-        }
-      }
-      internalState.update { state ->
-        state.copy(eventsByDate = groupEventsByDate(namedCachedEvents, startDate, endDate))
+      val primaryEmail = calendars.firstOrNull { it.isPrimary }
+        ?.googleCalendarId
+        ?.takeIf { it.contains("@") }
+      viewModelScope.launch {
+        preferencesRepository.setGoogleCalendarAuthState(
+          connected = true,
+          accountEmail = primaryEmail,
+        )
       }
 
-      val events = calendarRepository.loadEvents(startDate, endDate, hiddenCalendarIds).map { event ->
-        val freshName = calendarNamesById[event.calendarId]?.takeIf { it.isNotBlank() }
-        if (freshName != null && freshName != event.calendarName) {
-          event.copy(calendarName = freshName)
-        } else {
-          event
-        }
-      }
-      runCatching { calendarRepository.cacheEvents(startDate, endDate, events) }
-      val grouped = groupEventsByDate(events, startDate, endDate)
       internalState.update { state ->
-        val updatedInspected = when (val inspected = state.inspectedItem) {
-          is InspectableItem.Event -> {
-            val refreshedName = calendarNamesById[inspected.event.calendarId]?.takeIf { it.isNotBlank() }
-            if (refreshedName != null && refreshedName != inspected.event.calendarName) {
-              InspectableItem.Event(inspected.event.copy(calendarName = refreshedName))
-            } else {
-              inspected
-            }
-          }
-          else -> inspected
-        }
         state.copy(
           calendars = calendars,
-          eventsByDate = grouped,
+          eventsByDate = refreshEventsCalendarNames(state.eventsByDate, calendarNamesById),
+          inspectedItem = refreshInspectedEventCalendarName(state.inspectedItem, calendarNamesById),
+        )
+      }
+
+      val events = calendarRepository.loadEvents(startDate, endDate, hiddenCalendarIds)
+        .withFreshCalendarNames(calendarNamesById)
+      runCatching { calendarRepository.cacheEvents(startDate, endDate, events) }
+      val groupedWindow = groupEventsByDate(events, startDate, endDate)
+      internalState.update { state ->
+        val updatedEventsByDate = mergeEventsByDateRange(
+          existing = refreshEventsCalendarNames(state.eventsByDate, calendarNamesById),
+          replacement = groupedWindow,
+          rangeStart = startDate,
+          rangeEnd = endDate,
+        )
+        state.copy(
+          calendars = calendars,
+          eventsByDate = updatedEventsByDate,
           isLoadingEvents = false,
           calendarError = null,
           googleCalendarNeedsReauthorization = false,
-          inspectedItem = updatedInspected,
+          inspectedItem = refreshInspectedEventCalendarName(state.inspectedItem, calendarNamesById),
         )
       }
+
+      scheduleAdvancePrepopulation(
+        today = today,
+        loadedWindowStart = startDate,
+        loadedWindowEnd = endDate,
+        prepopulateEnd = prepopulateEnd,
+        hiddenCalendarIds = hiddenCalendarIds,
+        calendarNamesById = calendarNamesById,
+        force = forcePrepopulate,
+      )
     } catch (error: Exception) {
+      if (error is CancellationException) throw error
       val needsReauthorization = error is GoogleCalendarAuthorizationException
       if (needsReauthorization) {
+        prepopulateJob?.cancel()
         googleCalendarAccessToken = null
         calendarRepository.setAccessToken(null)
       }
@@ -371,6 +509,129 @@ class AgendaViewModel(
         )
       }
     }
+  }
+
+  private fun scheduleAdvancePrepopulation(
+    today: LocalDate,
+    loadedWindowStart: LocalDate,
+    loadedWindowEnd: LocalDate,
+    prepopulateEnd: LocalDate,
+    hiddenCalendarIds: Set<Long>,
+    calendarNamesById: Map<Long, String>,
+    force: Boolean,
+  ) {
+    val prepopulateKey = prepopulateEnd to hiddenCalendarIds
+    if (!force && lastPrepopulatedKey == prepopulateKey) return
+    val ranges = buildList {
+      val todayMonthStart = YearMonth.from(today).atDay(1)
+      if (todayMonthStart.isBefore(loadedWindowStart)) {
+        add(todayMonthStart to loadedWindowStart.minusDays(1))
+      }
+      var cursorStart = loadedWindowEnd.plusDays(1)
+      while (!cursorStart.isAfter(prepopulateEnd)) {
+        val chunkEnd = minOf(
+          YearMonth.from(cursorStart).plusMonths(3).atEndOfMonth(),
+          prepopulateEnd,
+        )
+        add(cursorStart to chunkEnd)
+        cursorStart = chunkEnd.plusDays(1)
+      }
+    }
+    if (ranges.isEmpty()) {
+      lastPrepopulatedKey = prepopulateKey
+      return
+    }
+    prepopulateJob?.cancel()
+    prepopulateJob = viewModelScope.launch {
+      try {
+        for ((rangeStart, rangeEnd) in ranges) {
+          val chunkEvents = calendarRepository.loadEvents(rangeStart, rangeEnd, hiddenCalendarIds)
+            .withFreshCalendarNames(calendarNamesById)
+          runCatching { calendarRepository.cacheEvents(rangeStart, rangeEnd, chunkEvents) }
+          val groupedChunk = groupEventsByDate(chunkEvents, rangeStart, rangeEnd)
+          internalState.update { state ->
+            val currentNamesById = state.calendars.associate { it.id to it.displayName }
+              .ifEmpty { calendarNamesById }
+            state.copy(
+              eventsByDate = mergeEventsByDateRange(
+                existing = refreshEventsCalendarNames(state.eventsByDate, currentNamesById),
+                replacement = groupedChunk,
+                rangeStart = rangeStart,
+                rangeEnd = rangeEnd,
+              ),
+            )
+          }
+        }
+        lastPrepopulatedKey = prepopulateKey
+      } catch (error: Exception) {
+        if (error is CancellationException) throw error
+        if (error is GoogleCalendarAuthorizationException) {
+          googleCalendarAccessToken = null
+          calendarRepository.setAccessToken(null)
+          internalState.update {
+            it.copy(
+              hasCalendarPermission = false,
+              calendarError = error.message,
+              googleCalendarNeedsReauthorization = true,
+            )
+          }
+        }
+      }
+    }
+  }
+
+  private fun List<CalendarEvent>.withFreshCalendarNames(
+    calendarNamesById: Map<Long, String>,
+  ): List<CalendarEvent> = map { event ->
+    val freshName = calendarNamesById[event.calendarId]?.takeIf { it.isNotBlank() }
+    if (freshName != null && freshName != event.calendarName) {
+      event.copy(calendarName = freshName)
+    } else {
+      event
+    }
+  }
+
+  private fun refreshEventsCalendarNames(
+    eventsByDate: Map<LocalDate, List<CalendarEvent>>,
+    calendarNamesById: Map<Long, String>,
+  ): Map<LocalDate, List<CalendarEvent>> {
+    if (calendarNamesById.isEmpty() || eventsByDate.isEmpty()) return eventsByDate
+    return eventsByDate.mapValues { (_, list) -> list.withFreshCalendarNames(calendarNamesById) }
+  }
+
+  private fun refreshInspectedEventCalendarName(
+    inspectedItem: InspectableItem?,
+    calendarNamesById: Map<Long, String>,
+  ): InspectableItem? = when (inspectedItem) {
+    is InspectableItem.Event -> {
+      val refreshedName = calendarNamesById[inspectedItem.event.calendarId]?.takeIf { it.isNotBlank() }
+      if (refreshedName != null && refreshedName != inspectedItem.event.calendarName) {
+        InspectableItem.Event(inspectedItem.event.copy(calendarName = refreshedName))
+      } else {
+        inspectedItem
+      }
+    }
+    else -> inspectedItem
+  }
+
+  private fun mergeEventsByDateRange(
+    existing: Map<LocalDate, List<CalendarEvent>>,
+    replacement: Map<LocalDate, List<CalendarEvent>>,
+    rangeStart: LocalDate,
+    rangeEnd: LocalDate,
+  ): Map<LocalDate, List<CalendarEvent>> {
+    val merged = LinkedHashMap<LocalDate, List<CalendarEvent>>()
+    for ((date, list) in existing) {
+      if (date.isBefore(rangeStart) || date.isAfter(rangeEnd)) {
+        merged[date] = list
+      }
+    }
+    for ((date, list) in replacement) {
+      if (list.isNotEmpty()) {
+        merged[date] = list
+      }
+    }
+    return merged
   }
 
   private fun groupEventsByDate(
@@ -395,21 +656,28 @@ class AgendaViewModel(
   }
 
   fun onGoogleTasksTokenReceived(accessToken: String) {
+    val tokenChanged = googleTasksAccessToken != accessToken
+    val wasAlreadyConnected = googleTasksState.value.isConnected
     googleTasksAccessToken = accessToken
     googleTasksState.update {
       it.copy(
         isConnected = true,
-        isSyncing = true,
+        isSyncing = !wasAlreadyConnected || tokenChanged,
         errorMessage = null,
         needsReauthorization = false,
       )
     }
     viewModelScope.launch {
-      syncGoogleTasksInternal(accessToken)
+      preferencesRepository.setGoogleTasksAuthState(connected = true)
+      if (!wasAlreadyConnected || tokenChanged) {
+        syncGoogleTasksInternal(accessToken)
+      }
     }
   }
 
-  fun onGoogleCalendarTokenReceived(accessToken: String) {
+  fun onGoogleCalendarTokenReceived(accessToken: String, accountEmail: String? = null) {
+    val tokenChanged = googleCalendarAccessToken != accessToken
+    val wasAlreadyConnected = internalState.value.hasCalendarPermission
     googleCalendarAccessToken = accessToken
     calendarRepository.setAccessToken(accessToken)
     internalState.update {
@@ -418,6 +686,25 @@ class AgendaViewModel(
         calendarError = null,
         googleCalendarNeedsReauthorization = false,
         eventEditError = null,
+      )
+    }
+    viewModelScope.launch {
+      preferencesRepository.setGoogleCalendarAuthState(
+        connected = true,
+        accountEmail = accountEmail,
+      )
+    }
+    if (wasAlreadyConnected && tokenChanged) {
+      refreshTrigger.update { it + 1 }
+    }
+  }
+
+  fun onGoogleAccountEmailDiscovered(accountEmail: String) {
+    val cleanEmail = accountEmail.trim().takeIf { it.contains("@") } ?: return
+    viewModelScope.launch {
+      preferencesRepository.setGoogleCalendarAuthState(
+        connected = true,
+        accountEmail = cleanEmail,
       )
     }
   }
