@@ -5,7 +5,9 @@ import com.example.domain.model.SmartAction
 import com.example.domain.parser.ContactMatcher
 import com.example.domain.parser.ResolvedContact
 import com.example.domain.parser.SmartActionExtractor
+import com.example.ui.components.actionVisualSpec
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,6 +27,50 @@ class SmartActionExtractorTest {
     val meet = actions.first() as SmartAction.JoinMeeting
     assertEquals(MeetingProvider.GOOGLE_MEET, meet.provider)
     assertEquals("https://meet.google.com/abc-defg-hij", meet.url)
+  }
+
+  @Test
+  fun `deduplicates Teams invite links and keeps the primary join link`() {
+    val joinUrl = "https://teams.microsoft.com/meet/275269943450380?p=qhkZ1JyvX66LyAnjvS"
+    val actions = extractor.extractForEvent(
+      title = "Microsoft Teams meeting",
+      location = "",
+      description = """
+        Join: $joinUrl
+        System reference <https://teams.microsoft.com/l/meetup-join/19%3ameeting_ZDk4NjUwOGItOTQxNy00ZGQyLTg3MzMtMDdlYjJjYTgwNDFl%40thread.v2?context=example>
+        For organizers: Meeting options <https://teams.microsoft.com/meetingOptions/?organizerId=example>
+      """.trimIndent(),
+    )
+
+    val meetings = actions.filterIsInstance<SmartAction.JoinMeeting>()
+    assertEquals(1, meetings.size)
+    assertEquals(MeetingProvider.TEAMS, meetings.single().provider)
+    assertEquals(joinUrl, meetings.single().url)
+  }
+
+  @Test
+  fun `deduplicates meeting links in task notes without exposing duplicates as web links`() {
+    val actions = extractor.extractForTask(
+      title = "Review meeting",
+      notes = """
+        Join: https://teams.microsoft.com/meet/123
+        System reference: https://teams.microsoft.com/l/meetup-join/19%3ameeting_example
+      """.trimIndent(),
+    )
+
+    assertEquals(1, actions.filterIsInstance<SmartAction.JoinMeeting>().size)
+    assertTrue(actions.none { it is SmartAction.OpenWebLink })
+  }
+
+  @Test
+  fun `video call action uses an icon without a service label`() {
+    val action = SmartAction.JoinMeeting(
+      id = "meet_teams",
+      url = "https://teams.microsoft.com/meet/123",
+      provider = MeetingProvider.TEAMS,
+    )
+
+    assertNull(actionVisualSpec(action).compactLabel)
   }
 
   @Test

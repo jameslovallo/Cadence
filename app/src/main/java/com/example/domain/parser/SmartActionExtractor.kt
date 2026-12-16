@@ -39,6 +39,7 @@ class SmartActionExtractor(
   ): List<SmartAction> {
     val actions = mutableListOf<SmartAction>()
     val seenIds = mutableSetOf<String>()
+    val seenMeetingProviders = mutableSetOf<MeetingProvider>()
 
     fun addUnique(action: SmartAction) {
       if (seenIds.add(action.id)) {
@@ -55,7 +56,7 @@ class SmartActionExtractor(
     var primaryMeetingUrl: String? = null
     for (url in urls) {
       val provider = classifyMeetingProvider(url)
-      if (provider != null) {
+      if (provider != null && seenMeetingProviders.add(provider)) {
         if (primaryMeetingUrl == null) primaryMeetingUrl = url
         addUnique(
           SmartAction.JoinMeeting(
@@ -125,6 +126,7 @@ class SmartActionExtractor(
   ): List<SmartAction> {
     val actions = mutableListOf<SmartAction>()
     val seenIds = mutableSetOf<String>()
+    val seenMeetingProviders = mutableSetOf<MeetingProvider>()
 
     fun addUnique(action: SmartAction) {
       if (seenIds.add(action.id)) {
@@ -169,13 +171,15 @@ class SmartActionExtractor(
     extractUrls(combined).forEach { url ->
       val provider = classifyMeetingProvider(url)
       if (provider != null) {
-        addUnique(
-          SmartAction.JoinMeeting(
-            id = "meet_${url.lowercase()}",
-            url = url,
-            provider = provider,
+        if (seenMeetingProviders.add(provider)) {
+          addUnique(
+            SmartAction.JoinMeeting(
+              id = "meet_${url.lowercase()}",
+              url = url,
+              provider = provider,
+            )
           )
-        )
+        }
       } else {
         addUnique(
           SmartAction.OpenWebLink(

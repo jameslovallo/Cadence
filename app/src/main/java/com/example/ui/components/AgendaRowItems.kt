@@ -560,7 +560,7 @@ fun actionVisualSpec(action: SmartAction): ActionVisualSpec = when (action) {
   is SmartAction.JoinMeeting -> ActionVisualSpec(
     icon = Icons.Outlined.Videocam,
     tooltip = "Join ${action.provider.displayName}",
-    compactLabel = action.provider.displayName,
+    compactLabel = null,
   )
   is SmartAction.NavigateLocation -> ActionVisualSpec(
     icon = Icons.Outlined.Directions,
