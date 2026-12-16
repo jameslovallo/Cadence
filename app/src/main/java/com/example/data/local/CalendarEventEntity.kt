@@ -22,6 +22,11 @@ data class CalendarEventEntity(
   val googleEventId: String? = null,
   val googleHtmlLink: String? = null,
   @ColumnInfo(defaultValue = "'[]'") val attendeesJson: String = "[]",
+  @ColumnInfo(defaultValue = "NULL") val recurrenceRule: String? = null,
+  @ColumnInfo(defaultValue = "NULL") val colorId: String? = null,
+  @ColumnInfo(defaultValue = "NULL") val timeZoneId: String? = null,
+  @ColumnInfo(defaultValue = "NULL") val visibility: String? = null,
+  @ColumnInfo(defaultValue = "NULL") val transparency: String? = null,
 ) {
   fun toDomain(): CalendarEvent =
     CalendarEvent(
@@ -42,6 +47,11 @@ data class CalendarEventEntity(
         val json = JSONArray(attendeesJson)
         List(json.length()) { index -> json.optString(index) }.filter { it.isNotBlank() }
       }.getOrDefault(emptyList()),
+      recurrenceRule = recurrenceRule,
+      colorId = colorId,
+      timeZoneId = timeZoneId,
+      visibility = visibility,
+      transparency = transparency,
     )
 
   companion object {
@@ -62,6 +72,11 @@ data class CalendarEventEntity(
         googleEventId = event.googleEventId,
         googleHtmlLink = event.googleHtmlLink,
         attendeesJson = JSONArray(event.attendees).toString(),
+        recurrenceRule = event.recurrenceRule,
+        colorId = event.colorId,
+        timeZoneId = event.timeZoneId,
+        visibility = event.visibility,
+        transparency = event.transparency,
       )
   }
 }

@@ -82,7 +82,45 @@ data class CalendarEvent(
   val googleEventId: String? = null,
   val googleHtmlLink: String? = null,
   val attendees: List<String> = emptyList(),
+  val recurrenceRule: String? = null,
+  val colorId: String? = null,
+  val timeZoneId: String? = null,
+  val visibility: String? = null,
+  val transparency: String? = null,
 )
+
+enum class CreationMode {
+  EVENT,
+  TASK,
+  BIRTHDAY,
+}
+
+data class CalendarEventColorOption(
+  val id: String,
+  val name: String,
+  val colorInt: Int,
+)
+
+object GoogleCalendarEventColors {
+  val options = listOf(
+    CalendarEventColorOption("1", "Lavender", 0xFF7986CB.toInt()),
+    CalendarEventColorOption("2", "Sage", 0xFF33B679.toInt()),
+    CalendarEventColorOption("3", "Grape", 0xFF8E24AA.toInt()),
+    CalendarEventColorOption("4", "Flamingo", 0xFFE67C73.toInt()),
+    CalendarEventColorOption("5", "Banana", 0xFFF6BF26.toInt()),
+    CalendarEventColorOption("6", "Tangerine", 0xFFF4511E.toInt()),
+    CalendarEventColorOption("7", "Peacock", 0xFF039BE5.toInt()),
+    CalendarEventColorOption("8", "Graphite", 0xFF616161.toInt()),
+    CalendarEventColorOption("9", "Blueberry", 0xFF3F51B5.toInt()),
+    CalendarEventColorOption("10", "Basil", 0xFF0B8043.toInt()),
+    CalendarEventColorOption("11", "Tomato", 0xFFD50000.toInt()),
+  )
+
+  fun findById(colorId: String?): CalendarEventColorOption? {
+    val clean = colorId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return options.firstOrNull { it.id == clean }
+  }
+}
 
 data class CalendarEventFilter(
   val id: String,

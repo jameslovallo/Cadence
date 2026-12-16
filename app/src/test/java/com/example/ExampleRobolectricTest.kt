@@ -9,7 +9,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
@@ -35,20 +34,18 @@ import com.example.data.prefs.UserPreferences
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.CalendarEventFilter
+import com.example.domain.model.CreationMode
 import com.example.domain.model.MeetingProvider
-import com.example.domain.model.NaturalLanguageDraft
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
 import com.example.domain.model.TaskListInfo
 import com.example.domain.model.shouldIgnoreCalendarEvent
-import com.example.domain.parser.NaturalLanguageParser
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.agenda.AgendaUiState
 import com.example.ui.agenda.AppSection
 import com.example.ui.components.MultiDayPosition
-import com.example.ui.components.QuickAddBottomSheet
+import com.example.ui.components.ScheduleEditorBottomSheet
 import com.example.ui.components.TaskAgendaRow
-import com.example.ui.components.TaskEditorBottomSheet
 import com.example.ui.components.agendaSortTimeOn
 import com.example.ui.components.formatEventTimeSummary
 import com.example.ui.components.multiDayPositionOn
@@ -83,34 +80,61 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `quick add opens with its input focused`() {
+  fun `floating action button opens Google Calendar style modal for current section`() {
+    val today = LocalDate.of(2026, 12, 13)
+    var currentSection by mutableStateOf(AppSection.AGENDA)
+    var openedMode: CreationMode? = null
+
     composeTestRule.setContent {
       CadenceTheme(dynamicColor = false) {
-        QuickAddBottomSheet(
-          input = "",
-          forceTask = null,
-          draft = NaturalLanguageDraft(
-            title = "",
-            isTask = false,
-            date = LocalDate.of(2026, 12, 13),
-            startTime = null,
-            endTime = null,
-            location = null,
-            smartActions = emptyList(),
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            currentSection = currentSection,
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+            creationMode = openedMode,
           ),
-          use24HourFormat = false,
-          onInputChange = {},
-          onForceTaskChange = {},
-          onDismiss = {},
-          onCreateInGoogleCalendar = {},
-          onSaveTask = {},
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = { currentSection = it },
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onEditEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenCreationModal = { openedMode = it },
+          onOpenTaskEditor = {},
+          onCloseEditor = { openedMode = null },
+          onDeleteTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
         )
       }
     }
 
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("quick_add_input").assertIsFocused()
+    composeTestRule.onNodeWithTag("create_fab").performClick()
+    assertEquals(CreationMode.EVENT, openedMode)
+
+    composeTestRule.runOnUiThread {
+      openedMode = null
+      currentSection = AppSection.TASKS
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("create_fab").performClick()
+    assertEquals(CreationMode.TASK, openedMode)
   }
 
   @Test
@@ -203,22 +227,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = { lastAction = it },
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -326,22 +340,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -358,7 +362,7 @@ class ExampleRobolectricTest {
     val navigationCapsule = composeTestRule.onNodeWithTag("navigation_capsule").getUnclippedBoundsInRoot()
     composeTestRule.onNodeWithTag("navigation_capsule").assertIsDisplayed()
     composeTestRule.onNodeWithTag("floating_controls_scrim").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("quick_add_fab").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("create_fab").assertIsDisplayed()
     assertTrue(
       "Agenda scroll viewport should end at the navigation capsule's bottom edge",
       agendaStream.bottom.value <= navigationCapsule.bottom.value + 0.5f,
@@ -367,12 +371,12 @@ class ExampleRobolectricTest {
     composeTestRule.runOnIdle { currentSection.value = AppSection.TASKS }
     val tasksTitle = composeTestRule.onNodeWithTag("screen_title_box").getUnclippedBoundsInRoot()
     composeTestRule.onNodeWithTag("navigation_capsule").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("quick_add_fab").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("create_fab").assertIsDisplayed()
     composeTestRule.runOnIdle { currentSection.value = AppSection.SETTINGS }
     val settingsTitle = composeTestRule.onNodeWithTag("screen_title_box").getUnclippedBoundsInRoot()
     composeTestRule.onNodeWithTag("navigation_capsule").assertIsDisplayed()
     composeTestRule.onNodeWithTag("navigation_settings").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("quick_add_fab").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("create_fab").assertIsDisplayed()
 
     assertEquals(dayHeader.left.value, agendaTitle.left.value, 0.5f)
     assertEquals(agendaTitle.left.value, tasksTitle.left.value, 0.5f)
@@ -571,22 +575,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -651,22 +645,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -723,23 +707,13 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = { openedGoogleTasks = true },
           onSyncGoogleAccounts = { syncedGoogleAccounts = true },
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -786,24 +760,14 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
           onOpenGoogleCalendar = { openedGoogleCalendar = true },
           onSyncGoogleAccounts = { syncedGoogleAccounts = true },
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -848,22 +812,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -933,22 +887,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -1025,22 +969,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -1099,22 +1033,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -1193,23 +1117,13 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = { calendarRequests++ },
           onRequestContactsPermission = { contactsRequests++ },
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
           onConnectGoogleTasks = { googleTasksConnects++ },
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -1298,22 +1212,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -1412,14 +1316,15 @@ class ExampleRobolectricTest {
     )
     composeTestRule.setContent {
       CadenceTheme(dynamicColor = false) {
-        TaskEditorBottomSheet(
+        ScheduleEditorBottomSheet(
+          initialMode = CreationMode.TASK,
+          isCreatingNew = false,
+          selectedDate = LocalDate.of(2026, 12, 14),
           task = parent,
           smartActionExtractor = SmartActionExtractor(),
           onDismiss = {},
-          onSave = { _, _, _, _, _ -> },
-          onDelete = {},
-          onOpenGoogleTasks = {},
-          onExecuteSmartAction = {},
+          onSaveTask = { _, _, _, _, _, _, _ -> },
+          onSaveNewTaskWithSubtasks = { _, _, _, _, _, _, _ -> },
           subtasks = emptyList(),
           onAddSubtask = { _, title -> addedSubtaskTitle = title },
         )
@@ -1461,91 +1366,93 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `quick add shows icon group aligned next to calendar or list selector driven by natural language`() {
+  fun `schedule editor modal switches between Event, Task, and Birthday modes and creates events`() {
     val calendars = listOf(
-      CalendarAccountInfo(id = 1L, displayName = "Personal", accountName = "user@gmail.com", colorInt = 0xFF1B5E7A.toInt()),
-      CalendarAccountInfo(id = 2L, displayName = "Work", accountName = "user@work.com", colorInt = 0xFF6A1B9A.toInt()),
+      CalendarAccountInfo(
+        id = 1L,
+        displayName = "My calendar",
+        accountName = "user@gmail.com",
+        colorInt = 0xFF039BE5.toInt(),
+        googleCalendarId = "primary",
+      ),
+      CalendarAccountInfo(
+        id = 2L,
+        displayName = "Work",
+        accountName = "user@work.com",
+        colorInt = 0xFF7986CB.toInt(),
+        googleCalendarId = "work@group.calendar.google.com",
+      ),
     )
     val taskLists = listOf(
       TaskListInfo(id = "gt_default", name = "My Tasks"),
       TaskListInfo(id = "gt_shop", name = "Shopping"),
     )
-    val parser = NaturalLanguageParser()
-    val refDate = LocalDate.of(2026, 12, 14)
-
-    var input by mutableStateOf("")
-    var forceTask by mutableStateOf<Boolean?>(null)
-    var manualCalendarId by mutableStateOf<Long?>(null)
-    var manualTaskList by mutableStateOf<TaskListInfo?>(null)
+    val refDate = LocalDate.of(2026, 12, 16)
+    var createdCalendar: CalendarAccountInfo? = null
+    var createdEvent: CalendarEvent? = null
 
     composeTestRule.setContent {
       CadenceTheme(dynamicColor = false) {
-        val draft = parser.parse(
-          input = input,
-          referenceDate = refDate,
-          forceIsTask = forceTask,
-          availableCalendars = calendars,
-          availableTaskLists = taskLists,
-        )
-        val activeCalId = manualCalendarId ?: draft.calendarId ?: calendars.first().id
-        val activeList = manualTaskList ?: draft.taskListName?.let { name ->
-          taskLists.firstOrNull { it.name.equals(name, ignoreCase = true) }
-        } ?: taskLists.first()
-
-        QuickAddBottomSheet(
-          input = input,
-          forceTask = forceTask,
-          draft = draft,
-          use24HourFormat = false,
-          onInputChange = { next ->
-            input = next
-            val parsed = parser.parse(next, refDate, forceTask, calendars, taskLists)
-            if (parsed.calendarId != null) manualCalendarId = null
-            if (parsed.taskListName != null) manualTaskList = null
-          },
-          onForceTaskChange = { forceTask = it },
-          onDismiss = {},
-          onCreateInGoogleCalendar = {},
-          onSaveTask = {},
-          onOpenGoogleTasks = {},
+        ScheduleEditorBottomSheet(
+          initialMode = CreationMode.EVENT,
+          isCreatingNew = true,
+          selectedDate = refDate,
           calendars = calendars,
           taskLists = taskLists,
-          selectedCalendarId = activeCalId,
-          selectedTaskList = activeList,
-          onSelectCalendar = { manualCalendarId = it },
-          onSelectTaskList = { manualTaskList = it },
+          hasCalendarPermission = true,
+          smartActionExtractor = SmartActionExtractor(),
+          onDismiss = {},
+          onCreateEvent = { cal, event ->
+            createdCalendar = cal
+            createdEvent = event
+          },
+          onSaveTask = { _, _, _, _, _, _, _ -> },
+          onSaveNewTaskWithSubtasks = { _, _, _, _, _, _, _ -> },
         )
       }
     }
 
     composeTestRule.waitForIdle()
-    val modeGroupBounds = composeTestRule.onNodeWithTag("quick_add_mode_group").getUnclippedBoundsInRoot()
-    val calendarSelectorBounds = composeTestRule.onNodeWithTag("quick_add_calendar_selector").getUnclippedBoundsInRoot()
+    // Event mode displays type chips, calendar selector chips, all-day switch, start/end rows, timezone, repeat
+    composeTestRule.onNodeWithTag("editor_type_event").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("editor_type_task").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("editor_type_birthday").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("editor_calendar_chips_row").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("editor_calendar_chip_2").performClick()
+    composeTestRule.onNodeWithTag("editor_all_day_switch").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("editor_start_date_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("editor_end_date_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("editor_timezone_row").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("editor_repeat_row").assertIsDisplayed()
 
-    // Selector is aligned horizontally to the right of the Auto/Calendar/Task icon group
-    assertTrue(calendarSelectorBounds.left.value > modeGroupBounds.right.value)
-    assertEquals(modeGroupBounds.top.value, calendarSelectorBounds.top.value, 6f)
+    // Switch to Task mode and back to Event mode
+    composeTestRule.onNodeWithTag("editor_type_task").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("editor_calendar_chips_row").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("task_editor_list_selector").performScrollTo().assertIsDisplayed()
 
-    // Natural language "/Work" switches the calendar selector to Work
-    composeTestRule.onNodeWithTag("quick_add_input").performTextInput("Team sync tomorrow /Work")
+    // Switch to Birthday mode (sets Yearly repeat and hides time rows)
+    composeTestRule.onNodeWithTag("editor_type_birthday").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("quick_add_calendar_selector")
-      .assert(androidx.compose.ui.test.hasText("Work"))
+    composeTestRule.onNodeWithText("Yearly").assertIsDisplayed()
 
-    // Switching input to "#Shopping" switches to the Task List selector showing Shopping
-    composeTestRule.runOnIdle { input = "Buy milk #Shopping" }
+    // Switch back to Event mode, enter title + location, toggle availability to Free, and save
+    composeTestRule.onNodeWithTag("editor_type_event").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("quick_add_list_selector")
-      .assertIsDisplayed()
-      .assert(androidx.compose.ui.test.hasText("Shopping"))
+    composeTestRule.onNodeWithTag("task_editor_title_input").performTextInput("Design sync")
+    composeTestRule.onNodeWithTag("event_editor_location_input").performScrollTo().performTextInput("Room 4A")
+    composeTestRule.onNodeWithTag("editor_availability_row").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithText("Free").assertIsDisplayed()
 
-    // Manual list picker dropdown works
-    composeTestRule.onNodeWithTag("quick_add_list_selector").performClick()
+    composeTestRule.onNodeWithTag("event_save_button").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("quick_add_list_option_My Tasks").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("quick_add_list_selector")
-      .assert(androidx.compose.ui.test.hasText("My Tasks"))
+
+    assertEquals("Work", createdCalendar?.displayName)
+    assertEquals("Design sync", createdEvent?.title)
+    assertEquals("Room 4A", createdEvent?.location)
+    assertEquals("transparent", createdEvent?.transparency)
+    assertFalse(createdEvent?.allDay ?: true)
   }
 
   @Test
@@ -1587,22 +1494,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -1689,22 +1586,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -1833,22 +1720,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -1900,22 +1777,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -1987,22 +1854,13 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = { editedTask = it },
-          onCloseTaskEditor = { editedTask = null },
-          onSaveTask = { _, _, _, _, _, _ -> },
+          onCloseEditor = { editedTask = null },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -2076,22 +1934,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -2169,22 +2017,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -2239,22 +2077,12 @@ class ExampleRobolectricTest {
           onSearchQueryChange = {},
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
-          onOpenEventInGoogleCalendar = {},
           onEditEventInGoogleCalendar = {},
-          onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
-          onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onCloseTaskEditor = {},
-          onSaveTask = { _, _, _, _, _, _ -> },
           onDeleteTask = {},
-          onOpenQuickAdd = {},
-          onCloseQuickAdd = {},
-          onQuickAddInputChange = {},
-          onQuickAddForceTaskChange = {},
-          onSaveQuickAddTask = {},
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -2295,10 +2123,11 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `task editor splits row between Date picker and Frequency dropdown with Start time picker below`() {
+  fun `schedule editor modal supports date, time, repeat, and all-day switch for tasks`() {
     var savedDueDate: LocalDate? = null
     var savedDueTime: LocalTime? = null
     var savedRecurrence: String? = null
+    val selectedDate = LocalDate.of(2026, 12, 16)
     val task = TaskItem(
       id = 77L,
       title = "Plan sprint",
@@ -2312,67 +2141,73 @@ class ExampleRobolectricTest {
 
     composeTestRule.setContent {
       CadenceTheme(dynamicColor = false) {
-        TaskEditorBottomSheet(
+        ScheduleEditorBottomSheet(
+          initialMode = CreationMode.TASK,
+          isCreatingNew = false,
+          selectedDate = selectedDate,
           task = task,
+          taskLists = listOf(TaskListInfo(id = "work", name = "Work")),
           smartActionExtractor = SmartActionExtractor(),
           onDismiss = {},
-          onSave = { _, _, _, _, _ -> },
-          onDelete = {},
-          onOpenGoogleTasks = {},
-          onExecuteSmartAction = {},
-          onSaveWithDetails = { _, _, _, dueDate, dueTime, _, recurrence ->
+          onSaveTask = { _, _, _, dueDate, dueTime, _, recurrence ->
             savedDueDate = dueDate
             savedDueTime = dueTime
             savedRecurrence = recurrence
           },
+          onSaveNewTaskWithSubtasks = { _, _, _, _, _, _, _ -> },
         )
       }
     }
 
     composeTestRule.waitForIdle()
+    // Initially an existing task with null dueTime starts with All-day ON
+    composeTestRule.onNodeWithTag("editor_all_day_switch").performClick()
+    composeTestRule.waitForIdle()
 
-    val dateField = composeTestRule.onNodeWithTag("task_editor_date_field", useUnmergedTree = true)
-    val freqDropdown = composeTestRule.onNodeWithTag("task_editor_frequency_dropdown", useUnmergedTree = true)
-    val startTimeField = composeTestRule.onNodeWithTag("task_editor_start_time_field", useUnmergedTree = true)
+    val startDateButton = composeTestRule.onNodeWithTag("editor_start_date_button")
+    val startTimeButton = composeTestRule.onNodeWithTag("editor_start_time_button")
+    val repeatRow = composeTestRule.onNodeWithTag("editor_repeat_row")
 
-    dateField.assertIsDisplayed()
-    freqDropdown.assertIsDisplayed()
-    startTimeField.assertIsDisplayed()
-    composeTestRule.onNodeWithText("Date", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule.onNodeWithText("Frequency", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule.onNodeWithText("Start time", useUnmergedTree = true).assertIsDisplayed()
+    startDateButton.assertIsDisplayed()
+    startTimeButton.assertIsDisplayed()
+    repeatRow.assertIsDisplayed()
 
-    val dateBounds = dateField.getUnclippedBoundsInRoot()
-    val freqBounds = freqDropdown.getUnclippedBoundsInRoot()
-    val startTimeBounds = startTimeField.getUnclippedBoundsInRoot()
-    assertEquals(dateBounds.top.value, freqBounds.top.value, 2f)
-    assertTrue("Frequency dropdown should sit to the right of Date picker", freqBounds.left.value > dateBounds.right.value)
-    assertTrue("Start time picker should sit on the row below Date and Frequency", startTimeBounds.top.value >= dateBounds.bottom.value)
+    val dateBounds = startDateButton.getUnclippedBoundsInRoot()
+    val timeBounds = startTimeButton.getUnclippedBoundsInRoot()
+    assertEquals(dateBounds.top.value, timeBounds.top.value, 2f)
+    assertTrue("Start time should sit to the right of Start date", timeBounds.left.value > dateBounds.right.value)
 
     // Pick date via DatePickerDialog
-    dateField.performClick()
+    startDateButton.performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("task_date_picker_confirm").performClick()
+    composeTestRule.onNodeWithTag("editor_date_picker_confirm").performClick()
     composeTestRule.waitForIdle()
 
-    // Pick Weekly from Frequency dropdown
-    freqDropdown.performClick()
+    // Pick Weekly via Repeat dialog
+    repeatRow.performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("task_repeat_weekly").performClick()
+    composeTestRule.onNodeWithTag("editor_repeat_weekly").performClick()
     composeTestRule.waitForIdle()
 
     // Pick Start time via TimePicker dialog
-    startTimeField.performClick()
+    startTimeButton.performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("task_time_picker_confirm").performClick()
+    composeTestRule.onNodeWithTag("editor_time_picker_confirm").performClick()
     composeTestRule.waitForIdle()
 
     // Save and verify all three values
     composeTestRule.onNodeWithTag("task_save_button").performClick()
     composeTestRule.waitForIdle()
-    assertEquals(LocalDate.now(), savedDueDate)
+    assertEquals(selectedDate, savedDueDate)
     assertEquals(LocalTime.of(9, 0), savedDueTime)
     assertEquals("Weekly", savedRecurrence)
+
+    // Toggling All-day back ON clears saved dueTime
+    composeTestRule.onNodeWithTag("editor_all_day_switch").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("task_save_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(null, savedDueTime)
   }
 
   @Test
@@ -2405,22 +2240,12 @@ class ExampleRobolectricTest {
             onSearchQueryChange = {},
             onRequestCalendarPermission = {},
             onRequestContactsPermission = {},
-            onOpenEventInGoogleCalendar = {},
             onEditEventInGoogleCalendar = {},
-            onCreateEventInGoogleCalendar = {},
             onOpenGoogleTasks = {},
-            onInspectItem = {},
             onExecuteSmartAction = {},
             onToggleTaskCompleted = {},
             onOpenTaskEditor = {},
-            onCloseTaskEditor = {},
-            onSaveTask = { _, _, _, _, _, _ -> },
             onDeleteTask = {},
-            onOpenQuickAdd = {},
-            onCloseQuickAdd = {},
-            onQuickAddInputChange = {},
-            onQuickAddForceTaskChange = {},
-            onSaveQuickAddTask = {},
             onToggleCalendarVisibility = {},
             onSetShowCompletedTasks = {},
             onSetUse24HourFormat = {},

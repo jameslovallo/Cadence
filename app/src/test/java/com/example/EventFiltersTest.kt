@@ -11,7 +11,6 @@ import com.example.domain.model.CalendarEvent
 import com.example.domain.model.CalendarEventFilter
 import com.example.domain.model.TaskItem
 import com.example.domain.model.shouldIgnoreCalendarEvent
-import com.example.domain.parser.NaturalLanguageParser
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.agenda.AgendaViewModel
 import java.time.LocalDate
@@ -210,7 +209,6 @@ class EventFiltersTest {
             taskRepository = fakeTaskRepo,
             googleTasksRepository = fakeGoogleTasksRepo,
             preferencesRepository = prefsRepo,
-            naturalLanguageParser = NaturalLanguageParser(smartExtractor),
             smartActionExtractor = smartExtractor,
             initialContactsPermission = false,
           )
@@ -317,7 +315,6 @@ class EventFiltersTest {
             taskRepository = fakeTaskRepo,
             googleTasksRepository = fakeGoogleTasksRepo,
             preferencesRepository = prefsRepo,
-            naturalLanguageParser = NaturalLanguageParser(smartExtractor),
             smartActionExtractor = smartExtractor,
             initialContactsPermission = false,
           )

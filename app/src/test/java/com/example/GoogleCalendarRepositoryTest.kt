@@ -146,6 +146,89 @@ class GoogleCalendarRepositoryTest {
   }
 
   @Test
+  fun `creates and deletes event with extended fields through the Google Calendar API`() = runBlocking {
+    val requests = Collections.synchronizedList(mutableListOf<Request>())
+    val client = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val request = chain.request()
+        requests.add(request)
+        val responseBody = if (request.method == "POST") {
+          """
+          {"id":"created-42","summary":"Launch Review","status":"confirmed",
+          "start":{"dateTime":"2026-05-04T09:00:00Z","timeZone":"America/New_York"},
+          "end":{"dateTime":"2026-05-04T10:00:00Z","timeZone":"America/New_York"},
+          "htmlLink":"https://calendar.google.com/event/created-42"}
+          """.trimIndent()
+        } else {
+          ""
+        }
+        Response.Builder()
+          .request(request)
+          .protocol(Protocol.HTTP_1_1)
+          .code(if (request.method == "DELETE") 204 else 200)
+          .message("OK")
+          .body(responseBody.toResponseBody(JSON_MEDIA_TYPE))
+          .build()
+      }
+      .build()
+    val repository = RestGoogleCalendarRepository(
+      smartActionExtractor = SmartActionExtractor(NoOpContactMatcher, NoOpSystemEntityClassifier),
+      client = client,
+    )
+    repository.setAccessToken("calendar-token")
+
+    val newEvent = CalendarEvent(
+      id = 0L,
+      calendarId = 200L,
+      calendarName = "Work",
+      title = "Launch Review",
+      description = "Final checklist",
+      location = "Conf B",
+      startMillis = 1_777_885_200_000L,
+      endMillis = 1_777_888_800_000L,
+      allDay = false,
+      colorInt = 0,
+      attendees = listOf("alice@example.com"),
+      googleCalendarId = "work@example.com",
+      recurrenceRule = "Weekly",
+      colorId = "9",
+      timeZoneId = "America/New_York",
+      visibility = "private",
+      transparency = "transparent",
+    )
+
+    val created = repository.createEvent("work@example.com", newEvent)
+    assertEquals("created-42", created.googleEventId)
+    assertEquals("work@example.com", created.googleCalendarId)
+    assertEquals("Weekly", created.recurrenceRule)
+    assertEquals("9", created.colorId)
+    assertEquals("America/New_York", created.timeZoneId)
+    assertEquals("private", created.visibility)
+    assertEquals("transparent", created.transparency)
+
+    val postRequest = requests[0]
+    assertEquals("POST", postRequest.method)
+    assertEquals("work@example.com", postRequest.url.pathSegments[3])
+    assertEquals("events", postRequest.url.pathSegments.last())
+    assertEquals("all", postRequest.url.queryParameter("sendUpdates"))
+    val buffer = Buffer()
+    postRequest.body!!.writeTo(buffer)
+    val body = JSONObject(buffer.readUtf8())
+    assertEquals("Launch Review", body.getString("summary"))
+    assertEquals("RRULE:FREQ=WEEKLY", body.getJSONArray("recurrence").getString(0))
+    assertEquals("9", body.getString("colorId"))
+    assertEquals("private", body.getString("visibility"))
+    assertEquals("transparent", body.getString("transparency"))
+    assertEquals("America/New_York", body.getJSONObject("start").getString("timeZone"))
+
+    repository.deleteEvent(created)
+    val deleteRequest = requests[1]
+    assertEquals("DELETE", deleteRequest.method)
+    assertEquals("work@example.com", deleteRequest.url.pathSegments[3])
+    assertEquals("created-42", deleteRequest.url.pathSegments.last())
+  }
+
+  @Test
   fun `event scope failures request Google Calendar reauthorization`() = runBlocking {
     val client = OkHttpClient.Builder()
       .addInterceptor { chain ->

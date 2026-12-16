@@ -12,7 +12,7 @@ import com.example.data.tasks.GoogleTasksAuthorizationException
 import com.example.data.tasks.GoogleTasksRepository
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
-import com.example.domain.model.NaturalLanguageDraft
+import com.example.domain.model.CreationMode
 import com.example.domain.model.TaskItem
 import com.example.domain.model.TaskListInfo
 import com.example.domain.model.TaskNotesCodec
@@ -20,7 +20,6 @@ import com.example.domain.model.TaskNotesMetadata
 import com.example.domain.model.isDailyRecurrence
 import com.example.domain.model.shouldIgnoreCalendarEvent
 import com.example.domain.model.updateDailyStreakDates
-import com.example.domain.parser.NaturalLanguageParser
 import com.example.domain.parser.SmartActionExtractor
 import java.time.Instant
 import java.time.LocalDate
@@ -73,20 +72,7 @@ data class AgendaUiState(
   val preferences: UserPreferences = UserPreferences(),
   val isLoadingEvents: Boolean = false,
   val inspectedItem: InspectableItem? = null,
-  val isQuickAddOpen: Boolean = false,
-  val quickAddInput: String = "",
-  val quickAddForceTask: Boolean? = null,
-  val quickAddSelectedCalendarId: Long? = null,
-  val quickAddSelectedTaskList: TaskListInfo? = null,
-  val quickAddDraft: NaturalLanguageDraft = NaturalLanguageDraft(
-    title = "",
-    isTask = false,
-    date = LocalDate.now(),
-    startTime = null,
-    endTime = null,
-    location = null,
-    smartActions = emptyList(),
-  ),
+  val creationMode: CreationMode? = null,
   val editingTask: TaskItem? = null,
   val editingEvent: CalendarEvent? = null,
   val eventEditError: String? = null,
@@ -100,7 +86,6 @@ class AgendaViewModel(
   private val taskRepository: TaskRepository,
   private val googleTasksRepository: GoogleTasksRepository,
   private val preferencesRepository: UserPreferencesRepository,
-  private val naturalLanguageParser: NaturalLanguageParser,
   private val smartActionExtractor: SmartActionExtractor,
   private val initialContactsPermission: Boolean,
   private val onInvalidateContactsCache: () -> Unit = {},
@@ -120,11 +105,7 @@ class AgendaViewModel(
     val eventsByDate: Map<LocalDate, List<CalendarEvent>> = emptyMap(),
     val isLoadingEvents: Boolean = false,
     val inspectedItem: InspectableItem? = null,
-    val isQuickAddOpen: Boolean = false,
-    val quickAddInput: String = "",
-    val quickAddForceTask: Boolean? = null,
-    val quickAddManualCalendarId: Long? = null,
-    val quickAddManualTaskList: TaskListInfo? = null,
+    val creationMode: CreationMode? = null,
     val editingTask: TaskItem? = null,
     val editingEvent: CalendarEvent? = null,
     val eventEditError: String? = null,
@@ -232,36 +213,6 @@ class AgendaViewModel(
     )
     latestTaskLists = availableTaskLists
 
-    val rawDraft = naturalLanguageParser.parse(
-      input = state.quickAddInput,
-      referenceDate = state.selectedDate,
-      forceIsTask = state.quickAddForceTask,
-      availableCalendars = state.calendars,
-      availableTaskLists = availableTaskLists,
-    )
-
-    val resolvedCalendar = state.calendars.firstOrNull { it.id == state.quickAddManualCalendarId }
-      ?: state.calendars.firstOrNull { it.id == rawDraft.calendarId }
-      ?: state.calendars.firstOrNull { it.isVisible }
-      ?: state.calendars.firstOrNull()
-
-    val resolvedTaskList = state.quickAddManualTaskList
-      ?: rawDraft.taskListName?.let { parsedName ->
-        availableTaskLists.firstOrNull { it.id != null && it.id == rawDraft.taskListId }
-          ?: availableTaskLists.firstOrNull { it.name.equals(parsedName, ignoreCase = true) }
-          ?: TaskListInfo(id = rawDraft.taskListId, name = parsedName, isGoogleList = false)
-      }
-      ?: availableTaskLists.firstOrNull { it.name.equals("My Tasks", ignoreCase = true) }
-      ?: availableTaskLists.firstOrNull()
-      ?: TaskListInfo(name = "My Tasks")
-
-    val draft = rawDraft.copy(
-      calendarId = resolvedCalendar?.id ?: rawDraft.calendarId,
-      calendarName = resolvedCalendar?.displayName ?: rawDraft.calendarName,
-      taskListId = resolvedTaskList.id ?: rawDraft.taskListId,
-      taskListName = resolvedTaskList.name,
-    )
-
     AgendaUiState(
       currentSection = state.currentSection,
       today = LocalDate.now(),
@@ -284,12 +235,7 @@ class AgendaViewModel(
       preferences = prefs,
       isLoadingEvents = state.isLoadingEvents,
       inspectedItem = visibleInspectedItem,
-      isQuickAddOpen = state.isQuickAddOpen,
-      quickAddInput = state.quickAddInput,
-      quickAddForceTask = state.quickAddForceTask,
-      quickAddSelectedCalendarId = resolvedCalendar?.id,
-      quickAddSelectedTaskList = resolvedTaskList,
-      quickAddDraft = draft,
+      creationMode = state.creationMode,
       editingTask = state.editingTask,
       editingEvent = state.editingEvent,
       eventEditError = state.eventEditError,
@@ -637,168 +583,72 @@ class AgendaViewModel(
     internalState.update { it.copy(inspectedItem = item) }
   }
 
-  fun openQuickAdd(defaultForceTask: Boolean? = null) {
-    internalState.update {
-      it.copy(
-        isQuickAddOpen = true,
-        quickAddInput = "",
-        quickAddForceTask = defaultForceTask,
-        quickAddManualCalendarId = null,
-        quickAddManualTaskList = null,
-      )
-    }
-  }
-
-  fun closeQuickAdd() {
-    internalState.update {
-      it.copy(
-        isQuickAddOpen = false,
-        quickAddInput = "",
-        quickAddForceTask = null,
-        quickAddManualCalendarId = null,
-        quickAddManualTaskList = null,
-      )
-    }
-  }
-
-  fun updateQuickAddInput(input: String) {
-    val state = internalState.value
-    val availableLists = latestTaskLists
-    val prevDraft = naturalLanguageParser.parse(
-      input = state.quickAddInput,
-      referenceDate = state.selectedDate,
-      forceIsTask = state.quickAddForceTask,
-      availableCalendars = state.calendars,
-      availableTaskLists = availableLists,
+  fun openCreationModal(
+    defaultMode: CreationMode = CreationMode.EVENT,
+    initialTaskList: TaskListInfo? = null,
+  ) {
+    val defaultList = initialTaskList ?: latestTaskLists.firstOrNull()
+    val seedTask = TaskItem(
+      id = 0,
+      title = "",
+      notes = "",
+      dueDate = if (initialTaskList != null) null else internalState.value.selectedDate,
+      dueTime = null,
+      isCompleted = false,
+      listName = defaultList?.name?.ifBlank { "My Tasks" } ?: "My Tasks",
+      createdAtMillis = System.currentTimeMillis(),
+      remoteListId = defaultList?.id,
     )
-    val nextDraft = naturalLanguageParser.parse(
-      input = input,
-      referenceDate = state.selectedDate,
-      forceIsTask = state.quickAddForceTask,
-      availableCalendars = state.calendars,
-      availableTaskLists = availableLists,
-    )
-    val calendarChangedInNl = (nextDraft.calendarId != null && nextDraft.calendarId != prevDraft.calendarId) ||
-      (nextDraft.calendarName != null && nextDraft.calendarName != prevDraft.calendarName)
-    val listChangedInNl = nextDraft.taskListName != null && nextDraft.taskListName != prevDraft.taskListName
-
     internalState.update {
       it.copy(
-        quickAddInput = input,
-        quickAddManualCalendarId = if (calendarChangedInNl) null else it.quickAddManualCalendarId,
-        quickAddManualTaskList = if (listChangedInNl) null else it.quickAddManualTaskList,
+        creationMode = defaultMode,
+        editingTask = if (defaultMode == CreationMode.TASK) seedTask else null,
+        editingEvent = null,
+        eventEditError = null,
+        isSavingEvent = false,
       )
-    }
-  }
-
-  fun setQuickAddForceTask(forceTask: Boolean?) {
-    internalState.update { it.copy(quickAddForceTask = forceTask) }
-  }
-
-  fun selectQuickAddCalendar(calendarId: Long) {
-    internalState.update { it.copy(quickAddManualCalendarId = calendarId) }
-  }
-
-  fun selectQuickAddTaskList(taskList: TaskListInfo) {
-    internalState.update { it.copy(quickAddManualTaskList = taskList) }
-  }
-
-  fun saveQuickAddTask(onSaved: () -> Unit = {}) {
-    val state = uiState.value
-    val draft = state.quickAddDraft
-    if (draft.title.isBlank()) return
-    val targetList = state.quickAddSelectedTaskList
-      ?: draft.taskListName?.let { TaskListInfo(id = draft.taskListId, name = it) }
-      ?: TaskListInfo(name = "My Tasks")
-    viewModelScope.launch {
-      val token = googleTasksAccessToken
-      val metadata = TaskNotesMetadata(
-        dueTime = draft.startTime,
-        recurrenceRule = draft.recurrenceRule,
-      )
-      val composedNotes = TaskNotesCodec.compose("", metadata)
-      if (token != null && (targetList.isGoogleList || googleTasksState.value.isConnected)) {
-        val remoteResult = googleTasksRepository.createTask(
-          accessToken = token,
-          title = draft.title,
-          notes = composedNotes,
-          dueDate = draft.date,
-          listId = targetList.id ?: "@default",
-          listName = targetList.name,
-        )
-        remoteResult.onSuccess { created ->
-          val createdWithMeta = created.copy(
-            dueTime = draft.startTime ?: created.dueTime,
-            recurrenceRule = draft.recurrenceRule ?: created.recurrenceRule,
-          )
-          persistGoogleTaskDueTime(createdWithMeta)
-          googleTasksState.update { syncState ->
-            syncState.copy(tasks = listOf(createdWithMeta) + syncState.tasks)
-          }
-          closeQuickAdd()
-          onSaved()
-          return@launch
-        }
-      }
-
-      taskRepository.upsertTask(
-        TaskItem(
-          id = 0,
-          title = draft.title,
-          notes = "",
-          dueDate = draft.date,
-          dueTime = draft.startTime,
-          isCompleted = false,
-          listName = targetList.name.ifBlank { "My Tasks" },
-          createdAtMillis = System.currentTimeMillis(),
-          recurrenceRule = draft.recurrenceRule,
-        )
-      )
-      closeQuickAdd()
-      onSaved()
     }
   }
 
   fun openTaskEditor(task: TaskItem? = null) {
-    val target = task ?: TaskItem(
-      id = 0,
-      title = "",
-      notes = "",
-      dueDate = internalState.value.selectedDate,
-      dueTime = null,
-      isCompleted = false,
-      listName = latestTaskLists.firstOrNull()?.name ?: "My Tasks",
-      createdAtMillis = System.currentTimeMillis(),
-      remoteListId = latestTaskLists.firstOrNull()?.id,
-    )
-    internalState.update { it.copy(editingTask = target) }
-  }
-
-  fun openNewTaskInList(taskList: TaskListInfo) {
+    if (task == null) {
+      openCreationModal(CreationMode.TASK)
+      return
+    }
     internalState.update {
       it.copy(
-        editingTask = TaskItem(
-          id = 0,
-          title = "",
-          notes = "",
-          dueDate = null,
-          dueTime = null,
-          isCompleted = false,
-          listName = taskList.name.ifBlank { "My Tasks" },
-          createdAtMillis = System.currentTimeMillis(),
-          remoteListId = taskList.id,
-        )
+        creationMode = if (task.id == 0L) CreationMode.TASK else null,
+        editingTask = task,
+        editingEvent = null,
+        eventEditError = null,
+        isSavingEvent = false,
       )
     }
   }
 
+  fun openNewTaskInList(taskList: TaskListInfo) {
+    openCreationModal(
+      defaultMode = CreationMode.TASK,
+      initialTaskList = taskList,
+    )
+  }
+
   fun closeTaskEditor() {
-    internalState.update { it.copy(editingTask = null) }
+    internalState.update {
+      it.copy(
+        creationMode = null,
+        editingTask = null,
+        editingEvent = null,
+        eventEditError = null,
+        isSavingEvent = false,
+      )
+    }
   }
 
   fun openEventEditor(event: CalendarEvent) {
     internalState.update {
       it.copy(
+        creationMode = null,
         editingTask = null,
         editingEvent = event,
         eventEditError = null,
@@ -808,8 +658,55 @@ class AgendaViewModel(
   }
 
   fun closeEventEditor() {
-    internalState.update {
-      it.copy(editingEvent = null, eventEditError = null, isSavingEvent = false)
+    closeTaskEditor()
+  }
+
+  fun createEvent(calendar: CalendarAccountInfo, newEvent: CalendarEvent) {
+    val token = googleCalendarAccessToken
+    if (token.isNullOrBlank()) {
+      internalState.update {
+        it.copy(eventEditError = "Connect Google Calendar before creating events.")
+      }
+      return
+    }
+    val googleCalendarId = calendar.googleCalendarId
+    if (googleCalendarId.isNullOrBlank()) {
+      internalState.update {
+        it.copy(eventEditError = "Select a writable Google Calendar to save this event.")
+      }
+      return
+    }
+    internalState.update { it.copy(isSavingEvent = true, eventEditError = null) }
+    viewModelScope.launch {
+      runCatching { calendarRepository.createEvent(googleCalendarId, newEvent) }
+        .onSuccess {
+          internalState.update {
+            it.copy(
+              creationMode = null,
+              editingTask = null,
+              editingEvent = null,
+              eventEditError = null,
+              isSavingEvent = false,
+              calendarError = null,
+            )
+          }
+          refreshTrigger.update { it + 1 }
+        }
+        .onFailure { error ->
+          val needsReauthorization = error is GoogleCalendarAuthorizationException
+          if (needsReauthorization) {
+            googleCalendarAccessToken = null
+            calendarRepository.setAccessToken(null)
+          }
+          internalState.update {
+            it.copy(
+              hasCalendarPermission = it.hasCalendarPermission && !needsReauthorization,
+              eventEditError = error.message ?: "Unable to create this Google Calendar event.",
+              isSavingEvent = false,
+              googleCalendarNeedsReauthorization = needsReauthorization,
+            )
+          }
+        }
     }
   }
 
@@ -827,6 +724,7 @@ class AgendaViewModel(
         .onSuccess {
           internalState.update {
             it.copy(
+              creationMode = null,
               editingEvent = null,
               eventEditError = null,
               isSavingEvent = false,
@@ -845,6 +743,48 @@ class AgendaViewModel(
             it.copy(
               hasCalendarPermission = it.hasCalendarPermission && !needsReauthorization,
               eventEditError = error.message ?: "Unable to save this Google Calendar event.",
+              isSavingEvent = false,
+              googleCalendarNeedsReauthorization = needsReauthorization,
+            )
+          }
+        }
+    }
+  }
+
+  fun deleteEvent(event: CalendarEvent) {
+    val token = googleCalendarAccessToken
+    if (token.isNullOrBlank()) {
+      internalState.update {
+        it.copy(eventEditError = "Connect Google Calendar before deleting events.")
+      }
+      return
+    }
+    internalState.update { it.copy(isSavingEvent = true, eventEditError = null) }
+    viewModelScope.launch {
+      runCatching { calendarRepository.deleteEvent(event) }
+        .onSuccess {
+          internalState.update {
+            it.copy(
+              creationMode = null,
+              editingEvent = null,
+              eventEditError = null,
+              isSavingEvent = false,
+              calendarError = null,
+              inspectedItem = if ((it.inspectedItem as? InspectableItem.Event)?.event?.id == event.id) null else it.inspectedItem,
+            )
+          }
+          refreshTrigger.update { it + 1 }
+        }
+        .onFailure { error ->
+          val needsReauthorization = error is GoogleCalendarAuthorizationException
+          if (needsReauthorization) {
+            googleCalendarAccessToken = null
+            calendarRepository.setAccessToken(null)
+          }
+          internalState.update {
+            it.copy(
+              hasCalendarPermission = it.hasCalendarPermission && !needsReauthorization,
+              eventEditError = error.message ?: "Unable to delete this Google Calendar event.",
               isSavingEvent = false,
               googleCalendarNeedsReauthorization = needsReauthorization,
             )
@@ -1358,7 +1298,6 @@ class AgendaViewModel(
     private val taskRepository: TaskRepository,
     private val googleTasksRepository: GoogleTasksRepository,
     private val preferencesRepository: UserPreferencesRepository,
-    private val naturalLanguageParser: NaturalLanguageParser,
     private val smartActionExtractor: SmartActionExtractor,
     private val initialContactsPermission: Boolean,
     private val onInvalidateContactsCache: () -> Unit,
@@ -1370,7 +1309,6 @@ class AgendaViewModel(
         taskRepository = taskRepository,
         googleTasksRepository = googleTasksRepository,
         preferencesRepository = preferencesRepository,
-        naturalLanguageParser = naturalLanguageParser,
         smartActionExtractor = smartActionExtractor,
         initialContactsPermission = initialContactsPermission,
         onInvalidateContactsCache = onInvalidateContactsCache,

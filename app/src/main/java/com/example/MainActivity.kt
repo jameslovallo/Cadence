@@ -48,9 +48,10 @@ import com.example.data.local.CadenceDatabase
 import com.example.data.local.RoomTaskRepository
 import com.example.data.prefs.UserPreferencesRepository
 import com.example.data.tasks.RestGoogleTasksRepository
-import com.example.domain.parser.NaturalLanguageParser
+import com.example.domain.model.CreationMode
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.agenda.AgendaViewModel
+import com.example.ui.agenda.AppSection
 import com.example.ui.screens.CadenceRootScreen
 import com.example.ui.theme.CadenceTheme
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -74,7 +75,6 @@ class MainActivity : ComponentActivity() {
       contactMatcher = contactMatcher,
       systemEntityClassifier = textClassifierAdapter,
     )
-    val naturalLanguageParser = NaturalLanguageParser(smartActionExtractor)
     val database = CadenceDatabase.getInstance(appContext)
     val calendarRepository = RestGoogleCalendarRepository(
       smartActionExtractor,
@@ -98,7 +98,6 @@ class MainActivity : ComponentActivity() {
       taskRepository = taskRepository,
       googleTasksRepository = googleTasksRepository,
       preferencesRepository = preferencesRepository,
-      naturalLanguageParser = naturalLanguageParser,
       smartActionExtractor = smartActionExtractor,
       initialContactsPermission = contactMatcher.hasContactsPermission(),
       onInvalidateContactsCache = { contactMatcher.invalidateCache() },
@@ -354,7 +353,7 @@ class MainActivity : ComponentActivity() {
           }
         }
 
-        val hasOverlayOpen = uiState.isQuickAddOpen ||
+        val hasOverlayOpen = uiState.creationMode != null ||
           uiState.editingTask != null ||
           uiState.editingEvent != null ||
           uiState.isCreateTaskListOpen ||
@@ -368,7 +367,9 @@ class MainActivity : ComponentActivity() {
               val isShortcutModifier = event.isCtrlPressed || event.isMetaPressed
               when {
                 isShortcutModifier && event.key == Key.N -> {
-                  viewModel.openQuickAdd()
+                  viewModel.openCreationModal(
+                    if (uiState.currentSection == AppSection.TASKS) CreationMode.TASK else CreationMode.EVENT,
+                  )
                   true
                 }
                 isShortcutModifier && event.key == Key.F -> {
@@ -411,25 +412,8 @@ class MainActivity : ComponentActivity() {
             onRequestContactsPermission = {
               contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
             },
-            onOpenEventInGoogleCalendar = { event ->
-              viewModel.openEventEditor(event)
-            },
             onEditEventInGoogleCalendar = { event ->
               viewModel.openEventEditor(event)
-            },
-            onCreateEventInGoogleCalendar = { draft ->
-              val outcome = if (draft != null) {
-                actionLauncher.openGoogleCalendarInsert(
-                  title = draft.title,
-                  date = draft.date,
-                  startTime = draft.startTime,
-                  endTime = draft.endTime,
-                  location = draft.location,
-                )
-              } else {
-                actionLauncher.openGoogleCalendarInsert(date = uiState.selectedDate)
-              }
-              handleOutcome(outcome)
             },
             onOpenGoogleTasks = { task ->
               handleOutcome(actionLauncher.openGoogleTask(task))
@@ -450,29 +434,21 @@ class MainActivity : ComponentActivity() {
               }
             },
             onDismissGoogleTasksError = viewModel::dismissGoogleTasksError,
-            onInspectItem = viewModel::inspectItem,
             onExecuteSmartAction = { action ->
               handleOutcome(actionLauncher.executeSmartAction(action))
             },
             onToggleTaskCompleted = viewModel::toggleTaskCompleted,
             onDeleteCompletedTask = viewModel::deleteCompletedTask,
+            onOpenCreationModal = { mode -> viewModel.openCreationModal(mode) },
             onOpenTaskEditor = viewModel::openTaskEditor,
-            onCloseTaskEditor = viewModel::closeTaskEditor,
-            onCloseEventEditor = viewModel::closeEventEditor,
+            onCloseEditor = viewModel::closeTaskEditor,
             onSaveTask = viewModel::saveTask,
-            onSaveEvent = viewModel::saveEvent,
-            onDeleteTask = viewModel::deleteTask,
-            onAddSubtask = viewModel::addSubtask,
             onSaveNewTaskWithSubtasks = viewModel::saveTaskWithSubtasks,
-            onSelectQuickAddCalendar = viewModel::selectQuickAddCalendar,
-            onSelectQuickAddTaskList = viewModel::selectQuickAddTaskList,
-            onSaveTaskWithDetails = viewModel::saveTask,
-            onSaveNewTaskWithDetails = viewModel::saveTaskWithSubtasks,
-            onOpenQuickAdd = viewModel::openQuickAdd,
-            onCloseQuickAdd = viewModel::closeQuickAdd,
-            onQuickAddInputChange = viewModel::updateQuickAddInput,
-            onQuickAddForceTaskChange = viewModel::setQuickAddForceTask,
-            onSaveQuickAddTask = { viewModel.saveQuickAddTask() },
+            onDeleteTask = viewModel::deleteTask,
+            onCreateEvent = viewModel::createEvent,
+            onSaveEvent = viewModel::saveEvent,
+            onDeleteEvent = viewModel::deleteEvent,
+            onAddSubtask = viewModel::addSubtask,
             onToggleCalendarVisibility = viewModel::toggleCalendarVisibility,
             onSetShowCompletedTasks = viewModel::setShowCompletedTasks,
             onSetUse24HourFormat = viewModel::setUse24HourFormat,
@@ -501,7 +477,7 @@ class MainActivity : ComponentActivity() {
     super.onProvideKeyboardShortcuts(data, menu, deviceId)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && data != null) {
       val shortcuts = listOf(
-        KeyboardShortcutInfo("Quick Add Event or Task", android.view.KeyEvent.KEYCODE_N, android.view.KeyEvent.META_CTRL_ON),
+        KeyboardShortcutInfo("Create Event or Task", android.view.KeyEvent.KEYCODE_N, android.view.KeyEvent.META_CTRL_ON),
         KeyboardShortcutInfo("Search Schedule", android.view.KeyEvent.KEYCODE_F, android.view.KeyEvent.META_CTRL_ON),
         KeyboardShortcutInfo("Jump to Today", android.view.KeyEvent.KEYCODE_T, 0),
       )

@@ -87,8 +87,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowWidthSizeClass
+import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
-import com.example.domain.model.NaturalLanguageDraft
+import com.example.domain.model.CreationMode
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
 import com.example.domain.model.TaskListInfo
@@ -96,24 +97,20 @@ import com.example.domain.model.organizeTasksWithSubtasks
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.agenda.AgendaUiState
 import com.example.ui.agenda.AppSection
-import com.example.ui.agenda.InspectableItem
 import com.example.ui.components.CreateTaskListBottomSheet
 import com.example.ui.components.EventAgendaRow
 import com.example.ui.components.FantasticalMonthGrid
 import com.example.ui.components.FantasticalWeekStrip
 import com.example.ui.components.FullMonthCalendarPane
-import com.example.ui.components.QuickAddBottomSheet
+import com.example.ui.components.ScheduleEditorBottomSheet
 import com.example.ui.components.ScreenHeader
 import com.example.ui.components.ScreenHeaderTitle
 import com.example.ui.components.TaskAgendaRow
-import com.example.ui.components.TaskEditorBottomSheet
 import com.example.ui.components.TouchDrivenCalendarTransition
 import com.example.ui.components.agendaSortTimeOn
 import com.example.ui.theme.LocalUseOriginalCalendarColors
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val HEADER_MONTH_FORMATTER = DateTimeFormatter.ofPattern("MMMM yyyy")
@@ -136,9 +133,7 @@ fun CadenceRootScreen(
   onSearchQueryChange: (String) -> Unit,
   onRequestCalendarPermission: () -> Unit,
   onRequestContactsPermission: () -> Unit,
-  @Suppress("UNUSED_PARAMETER") onOpenEventInGoogleCalendar: (CalendarEvent) -> Unit,
   onEditEventInGoogleCalendar: (CalendarEvent) -> Unit,
-  onCreateEventInGoogleCalendar: (NaturalLanguageDraft?) -> Unit,
   onOpenGoogleTasks: (TaskItem?) -> Unit,
   onOpenGoogleCalendar: () -> Unit = {},
   onConnectGoogleTasks: () -> Unit = {},
@@ -146,18 +141,17 @@ fun CadenceRootScreen(
   onSyncGoogleAccounts: () -> Unit = onRefreshGoogleTasks,
   onDismissGoogleTasksError: () -> Unit = {},
   onDismissGoogleCalendarError: () -> Unit = {},
-  @Suppress("UNUSED_PARAMETER") onInspectItem: (InspectableItem?) -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
   onToggleTaskCompleted: (TaskItem) -> Unit,
+  onOpenCreationModal: (CreationMode) -> Unit = {},
   onOpenTaskEditor: (TaskItem?) -> Unit,
-  onCloseTaskEditor: () -> Unit,
-  onSaveTask: (Long, String, String, LocalDate?, LocalTime?, String) -> Unit,
+  onCloseEditor: () -> Unit = {},
+  onSaveTask: (Long, String, String, LocalDate?, LocalTime?, String, String?) -> Unit = { _, _, _, _, _, _, _ -> },
+  onSaveNewTaskWithSubtasks: (String, String, LocalDate?, LocalTime?, String, List<String>, String?) -> Unit = { _, _, _, _, _, _, _ -> },
   onDeleteTask: (Long) -> Unit,
-  onOpenQuickAdd: (Boolean?) -> Unit,
-  onCloseQuickAdd: () -> Unit,
-  onQuickAddInputChange: (String) -> Unit,
-  onQuickAddForceTaskChange: (Boolean?) -> Unit,
-  onSaveQuickAddTask: () -> Unit,
+  onCreateEvent: (CalendarAccountInfo, CalendarEvent) -> Unit = { _, _ -> },
+  onSaveEvent: (CalendarEvent, CalendarEvent) -> Unit = { _, _ -> },
+  onDeleteEvent: (CalendarEvent) -> Unit = {},
   onToggleCalendarVisibility: (Long) -> Unit,
   onSetShowCompletedTasks: (Boolean) -> Unit,
   onSetUse24HourFormat: (Boolean) -> Unit,
@@ -165,11 +159,6 @@ fun CadenceRootScreen(
   onSetUseOriginalCalendarColors: (Boolean) -> Unit = {},
   onDeleteCompletedTask: (TaskItem) -> Unit = {},
   onAddSubtask: (TaskItem, String) -> Unit = { _, _ -> },
-  onSaveNewTaskWithSubtasks: ((String, String, LocalDate?, LocalTime?, String, List<String>) -> Unit)? = null,
-  onSelectQuickAddCalendar: (Long) -> Unit = {},
-  onSelectQuickAddTaskList: (TaskListInfo) -> Unit = {},
-  onSaveTaskWithDetails: ((Long, String, String, LocalDate?, LocalTime?, String, String?) -> Unit)? = null,
-  onSaveNewTaskWithDetails: ((String, String, LocalDate?, LocalTime?, String, List<String>, String?) -> Unit)? = null,
   onAddCalendarEventFilter: (Long, String) -> Unit = { _, _ -> },
   onUpdateCalendarEventFilter: (String, Long, String) -> Unit = { _, _, _ -> },
   onRemoveCalendarEventFilter: (String) -> Unit = {},
@@ -193,8 +182,6 @@ fun CadenceRootScreen(
   },
   onToggleTaskListCollapsed: (String) -> Unit = {},
   onReorderTaskLists: (List<String>) -> Unit = {},
-  onCloseEventEditor: () -> Unit = {},
-  onSaveEvent: (CalendarEvent, CalendarEvent) -> Unit = { _, _ -> },
   adaptiveInfo: androidx.compose.material3.adaptive.WindowAdaptiveInfo = currentWindowAdaptiveInfo(),
 ) {
   val isLargeScreen = adaptiveInfo.windowSizeClass.windowWidthSizeClass != WindowWidthSizeClass.COMPACT
@@ -218,8 +205,7 @@ fun CadenceRootScreen(
         onSearchQueryChange = onSearchQueryChange,
         onConnectGoogleCalendar = onRequestCalendarPermission,
         onRequestContactsPermission = onRequestContactsPermission,
-        onOpenEventInGoogleCalendar = onEditEventInGoogleCalendar,
-        onCreateEventInGoogleCalendar = { onCreateEventInGoogleCalendar(null) },
+        onOpenEvent = onEditEventInGoogleCalendar,
         onOpenGoogleTasks = onOpenGoogleTasks,
         onOpenGoogleCalendar = onOpenGoogleCalendar,
         onConnectGoogleTasks = onConnectGoogleTasks,
@@ -229,8 +215,8 @@ fun CadenceRootScreen(
         onDismissGoogleCalendarError = onDismissGoogleCalendarError,
         onExecuteSmartAction = onExecuteSmartAction,
         onToggleTaskCompleted = onToggleTaskCompleted,
+        onOpenCreationModal = onOpenCreationModal,
         onOpenTaskEditor = onOpenTaskEditor,
-        onOpenQuickAdd = onOpenQuickAdd,
         onToggleCalendarVisibility = onToggleCalendarVisibility,
         onSetShowCompletedTasks = onSetShowCompletedTasks,
         onSetUse24HourFormat = onSetUse24HourFormat,
@@ -279,8 +265,7 @@ fun CadenceRootScreen(
       onSearchQueryChange = onSearchQueryChange,
       onConnectGoogleCalendar = onRequestCalendarPermission,
       onRequestContactsPermission = onRequestContactsPermission,
-      onOpenEventInGoogleCalendar = onEditEventInGoogleCalendar,
-      onCreateEventInGoogleCalendar = { onCreateEventInGoogleCalendar(null) },
+      onOpenEvent = onEditEventInGoogleCalendar,
       onOpenGoogleTasks = onOpenGoogleTasks,
       onOpenGoogleCalendar = onOpenGoogleCalendar,
       onConnectGoogleTasks = onConnectGoogleTasks,
@@ -290,8 +275,8 @@ fun CadenceRootScreen(
       onDismissGoogleCalendarError = onDismissGoogleCalendarError,
       onExecuteSmartAction = onExecuteSmartAction,
       onToggleTaskCompleted = onToggleTaskCompleted,
+      onOpenCreationModal = onOpenCreationModal,
       onOpenTaskEditor = onOpenTaskEditor,
-      onOpenQuickAdd = onOpenQuickAdd,
       onToggleCalendarVisibility = onToggleCalendarVisibility,
       onSetShowCompletedTasks = onSetShowCompletedTasks,
       onSetUse24HourFormat = onSetUse24HourFormat,
@@ -309,96 +294,53 @@ fun CadenceRootScreen(
     )
   }
 
-  if (uiState.isQuickAddOpen) {
-    QuickAddBottomSheet(
-      input = uiState.quickAddInput,
-      forceTask = uiState.quickAddForceTask,
-      draft = uiState.quickAddDraft,
-      use24HourFormat = uiState.preferences.use24HourFormat,
-      onInputChange = onQuickAddInputChange,
-      onForceTaskChange = onQuickAddForceTaskChange,
-      onDismiss = onCloseQuickAdd,
-      onCreateInGoogleCalendar = { draft ->
-        onCloseQuickAdd()
-        onCreateEventInGoogleCalendar(draft)
-      },
-      onSaveTask = onSaveQuickAddTask,
-      onOpenGoogleTasks = {
-        onCloseQuickAdd()
-        onOpenGoogleTasks(null)
-      },
+  val isEditorVisible = uiState.creationMode != null || uiState.editingTask != null || uiState.editingEvent != null
+  if (isEditorVisible) {
+    val editingTask = uiState.editingTask
+    val editingEvent = uiState.editingEvent
+    val initialMode = when {
+      editingEvent != null -> CreationMode.EVENT
+      uiState.creationMode != null -> uiState.creationMode
+      else -> CreationMode.TASK
+    }
+    val isCreatingNew = editingEvent == null && (editingTask == null || editingTask.id == 0L)
+    val editorSubtasks = remember(uiState.tasks, editingTask) {
+      if (editingTask == null || editingTask.id == 0L) {
+        emptyList()
+      } else {
+        uiState.tasks.filter { it.isChildOf(editingTask) }
+          .sortedWith(
+            compareBy<TaskItem> { it.isCompleted }
+              .thenBy { it.remotePosition ?: "" }
+              .thenBy { it.createdAtMillis }
+          )
+      }
+    }
+
+    ScheduleEditorBottomSheet(
+      initialMode = initialMode,
+      isCreatingNew = isCreatingNew,
+      selectedDate = uiState.selectedDate,
+      task = editingTask,
+      event = editingEvent,
       calendars = uiState.calendars,
       taskLists = uiState.taskLists,
-      selectedCalendarId = uiState.quickAddSelectedCalendarId,
-      selectedTaskList = uiState.quickAddSelectedTaskList,
-      onSelectCalendar = onSelectQuickAddCalendar,
-      onSelectTaskList = onSelectQuickAddTaskList,
-    )
-  }
-
-  uiState.editingTask?.let { editing ->
-    val editorSubtasks = remember(uiState.tasks, editing) {
-      uiState.tasks.filter { it.isChildOf(editing) }
-        .sortedWith(
-          compareBy<TaskItem> { it.isCompleted }
-            .thenBy { it.remotePosition ?: "" }
-            .thenBy { it.createdAtMillis }
-        )
-    }
-    TaskEditorBottomSheet(
-      task = editing,
+      hasCalendarPermission = uiState.hasCalendarPermission,
       smartActionExtractor = smartActionExtractor,
-      onDismiss = onCloseTaskEditor,
-      onSave = { id, title, notes, dueDate, listName ->
-        onSaveTask(id, title, notes, dueDate, editing.dueTime, listName)
-      },
-      onDelete = onDeleteTask,
-      onOpenGoogleTasks = {
-        onCloseTaskEditor()
-        onOpenGoogleTasks(editing)
-      },
+      use24HourFormat = uiState.preferences.use24HourFormat,
+      onDismiss = onCloseEditor,
+      onCreateEvent = onCreateEvent,
+      onSaveEvent = onSaveEvent,
+      onDeleteEvent = onDeleteEvent,
+      onRequestCalendarPermission = onRequestCalendarPermission,
+      onSaveTask = onSaveTask,
+      onSaveNewTaskWithSubtasks = onSaveNewTaskWithSubtasks,
+      onDeleteTask = onDeleteTask,
       onExecuteSmartAction = onExecuteSmartAction,
       subtasks = editorSubtasks,
       onAddSubtask = onAddSubtask,
       onToggleSubtaskCompleted = onToggleTaskCompleted,
       onDeleteSubtask = { sub -> onDeleteTask(sub.id) },
-      onSaveNewWithSubtasks = if (onSaveNewTaskWithSubtasks != null) {
-        { title, notes, dueDate, listName, pendingSubtasks ->
-          onSaveNewTaskWithSubtasks(title, notes, dueDate, editing.dueTime, listName, pendingSubtasks)
-        }
-      } else {
-        null
-      },
-      use24HourFormat = uiState.preferences.use24HourFormat,
-      onSaveWithDetails = onSaveTaskWithDetails,
-      onSaveNewWithDetails = onSaveNewTaskWithDetails,
-      taskLists = uiState.taskLists,
-    )
-  }
-
-  uiState.editingEvent?.let { event ->
-    val zone = ZoneId.systemDefault()
-    val start = Instant.ofEpochMilli(event.startMillis).atZone(zone)
-    val editorTask = TaskItem(
-      id = event.id,
-      title = event.title,
-      notes = event.description,
-      dueDate = start.toLocalDate(),
-      dueTime = if (event.allDay) null else start.toLocalTime(),
-      isCompleted = false,
-      listName = event.calendarName,
-      createdAtMillis = event.startMillis,
-    )
-    TaskEditorBottomSheet(
-      task = editorTask,
-      event = event,
-      smartActionExtractor = smartActionExtractor,
-      onDismiss = onCloseEventEditor,
-      onSave = { _, _, _, _, _ -> },
-      onDelete = {},
-      onExecuteSmartAction = onExecuteSmartAction,
-      use24HourFormat = uiState.preferences.use24HourFormat,
-      onSaveEvent = onSaveEvent,
       eventEditError = uiState.eventEditError,
       isSavingEvent = uiState.isSavingEvent,
     )
@@ -428,8 +370,7 @@ private fun CadenceSidebarShell(
   onSearchQueryChange: (String) -> Unit,
   onConnectGoogleCalendar: () -> Unit,
   onRequestContactsPermission: () -> Unit,
-  onOpenEventInGoogleCalendar: (CalendarEvent) -> Unit,
-  onCreateEventInGoogleCalendar: () -> Unit,
+  onOpenEvent: (CalendarEvent) -> Unit,
   onOpenGoogleTasks: (TaskItem?) -> Unit,
   onOpenGoogleCalendar: () -> Unit,
   onConnectGoogleTasks: () -> Unit,
@@ -439,8 +380,8 @@ private fun CadenceSidebarShell(
   onDismissGoogleCalendarError: () -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
   onToggleTaskCompleted: (TaskItem) -> Unit,
+  onOpenCreationModal: (CreationMode) -> Unit,
   onOpenTaskEditor: (TaskItem?) -> Unit,
-  onOpenQuickAdd: (Boolean?) -> Unit,
   onToggleCalendarVisibility: (Long) -> Unit,
   onSetShowCompletedTasks: (Boolean) -> Unit,
   onSetUse24HourFormat: (Boolean) -> Unit,
@@ -482,11 +423,11 @@ private fun CadenceSidebarShell(
               onNextMonth = onNextMonth,
               onToggleMonthExpanded = onToggleMonthExpanded,
               onSearchQueryChange = onSearchQueryChange,
-              onEventClick = onOpenEventInGoogleCalendar,
-              onCreateEventInGoogleCalendar = onCreateEventInGoogleCalendar,
+              onEventClick = onOpenEvent,
+              onCreateEvent = { onOpenCreationModal(CreationMode.EVENT) },
+              onCreateTask = { onOpenCreationModal(CreationMode.TASK) },
               onTaskClick = { task -> onOpenTaskEditor(task) },
               onToggleTaskCompleted = onToggleTaskCompleted,
-              onOpenTaskEditor = onOpenTaskEditor,
               onExecuteSmartAction = onExecuteSmartAction,
             )
           }
@@ -565,7 +506,9 @@ private fun CadenceSidebarShell(
       )
       FloatingActionButton(
         onClick = {
-          onOpenQuickAdd(if (uiState.currentSection == AppSection.TASKS) true else null)
+          onOpenCreationModal(
+            if (uiState.currentSection == AppSection.TASKS) CreationMode.TASK else CreationMode.EVENT,
+          )
         },
         shape = CircleShape,
         containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -573,14 +516,14 @@ private fun CadenceSidebarShell(
         elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
         modifier = Modifier
           .size(56.dp)
-          .testTag("quick_add_fab"),
+          .testTag("create_fab"),
       ) {
         Icon(
           imageVector = Icons.Rounded.Add,
           contentDescription = if (uiState.currentSection == AppSection.TASKS) {
-            "Add task"
+            "Create task"
           } else {
-            "Quick add"
+            "Create event or task"
           },
           modifier = Modifier.size(24.dp),
         )
@@ -699,10 +642,10 @@ private fun AgendaPrimaryPane(
   onToggleMonthExpanded: () -> Unit,
   onSearchQueryChange: (String) -> Unit,
   onEventClick: (CalendarEvent) -> Unit,
-  onCreateEventInGoogleCalendar: () -> Unit,
+  onCreateEvent: () -> Unit,
+  onCreateTask: () -> Unit,
   onTaskClick: (TaskItem) -> Unit,
   onToggleTaskCompleted: (TaskItem) -> Unit,
-  onOpenTaskEditor: (TaskItem?) -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
 ) {
   var scrollRequestId by remember { mutableStateOf(0) }
@@ -783,8 +726,8 @@ private fun AgendaPrimaryPane(
       onTaskClick = onTaskClick,
       onToggleTaskCompleted = onToggleTaskCompleted,
       onExecuteSmartAction = onExecuteSmartAction,
-      onCreateEventInGoogleCalendar = onCreateEventInGoogleCalendar,
-      onOpenTaskEditor = { onOpenTaskEditor(null) },
+      onCreateEvent = onCreateEvent,
+      onCreateTask = onCreateTask,
       modifier = Modifier
         .weight(1f)
         .padding(horizontal = 16.dp),
@@ -935,8 +878,8 @@ private fun AgendaStreamList(
   onTaskClick: (TaskItem) -> Unit,
   onToggleTaskCompleted: (TaskItem) -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
-  onCreateEventInGoogleCalendar: () -> Unit,
-  onOpenTaskEditor: () -> Unit,
+  onCreateEvent: () -> Unit,
+  onCreateTask: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val listState = rememberLazyListState()
@@ -996,8 +939,8 @@ private fun AgendaStreamList(
         EmptyAgendaState(
           selectedDate = uiState.selectedDate,
           today = uiState.today,
-          onCreateEvent = onCreateEventInGoogleCalendar,
-          onCreateTask = onOpenTaskEditor,
+          onCreateEvent = onCreateEvent,
+          onCreateTask = onCreateTask,
         )
       }
     }

@@ -5,6 +5,7 @@ import com.example.data.local.CalendarEventDao
 import com.example.data.local.CalendarEventEntity
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
+import com.example.domain.model.GoogleCalendarEventColors
 import com.example.domain.parser.SmartActionExtractor
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -141,6 +142,17 @@ class RestGoogleCalendarRepository(
               val title = item.optString("summary").ifBlank { "(No title)" }
               val description = item.optString("description")
               val location = item.optString("location")
+              val eventColorId = item.optString("colorId").takeIf { it.isNotBlank() }
+              val resolvedColorInt = GoogleCalendarEventColors.findById(eventColorId)?.colorInt
+                ?: calendar.colorInt
+              val recurrenceRule = item.optJSONArray("recurrence")?.let { rules ->
+                (0 until rules.length()).firstNotNullOfOrNull { idx ->
+                  rules.optString(idx).takeIf { it.startsWith("RRULE:", ignoreCase = true) }
+                }
+              }
+              val startTimeZone = startObject.optString("timeZone").takeIf { it.isNotBlank() }
+              val visibility = item.optString("visibility").takeIf { it.isNotBlank() }
+              val transparency = item.optString("transparency").takeIf { it.isNotBlank() }
               events.add(
                 CalendarEvent(
                   id = stableId("event:${googleCalendarId}:$eventId"),
@@ -152,7 +164,7 @@ class RestGoogleCalendarRepository(
                   startMillis = startMillis,
                   endMillis = endMillis,
                   allDay = startObject.has("date") && !startObject.has("dateTime"),
-                  colorInt = calendar.colorInt,
+                  colorInt = resolvedColorInt,
                   smartActions = smartActionExtractor.extractForEventWithSystemAi(
                     title = title,
                     location = location,
@@ -167,6 +179,11 @@ class RestGoogleCalendarRepository(
                         ?.takeIf { it.isNotBlank() }
                     }.distinct()
                   }.orEmpty(),
+                  recurrenceRule = recurrenceRule,
+                  colorId = eventColorId,
+                  timeZoneId = startTimeZone,
+                  visibility = visibility,
+                  transparency = transparency,
                 ),
               )
             }
@@ -180,6 +197,39 @@ class RestGoogleCalendarRepository(
     events.sortedBy { it.startMillis }
   }
 
+  override suspend fun createEvent(
+    googleCalendarId: String,
+    newEvent: CalendarEvent,
+  ): CalendarEvent = withContext(Dispatchers.IO) {
+    val token = accessToken ?: throw GoogleCalendarAuthorizationException(
+      "Connect Google Calendar to create events.",
+    )
+    val body = buildEventJsonBody(newEvent)
+    val url = EVENTS_BASE_URL.toHttpUrl().newBuilder()
+      .addPathSegment(googleCalendarId)
+      .addPathSegment("events")
+      .addQueryParameter("sendUpdates", "all")
+      .build()
+    val request = Request.Builder()
+      .url(url)
+      .header("Authorization", "Bearer $token")
+      .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+      .build()
+    client.newCall(request).execute().use { response ->
+      handleMutationError("create event", response)
+      val responseJson = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
+      val createdId = responseJson?.optString("id")?.takeIf { it.isNotBlank() }
+        ?: "local_${System.currentTimeMillis()}"
+      val htmlLink = responseJson?.optString("htmlLink")?.takeIf { it.isNotBlank() }
+      newEvent.copy(
+        id = stableId("event:$googleCalendarId:$createdId"),
+        googleCalendarId = googleCalendarId,
+        googleEventId = createdId,
+        googleHtmlLink = htmlLink,
+      )
+    }
+  }
+
   override suspend fun updateEvent(event: CalendarEvent, updatedEvent: CalendarEvent) =
     withContext(Dispatchers.IO) {
       val token = accessToken ?: throw GoogleCalendarAuthorizationException(
@@ -189,45 +239,7 @@ class RestGoogleCalendarRepository(
         ?: throw IllegalArgumentException("This event does not have a Google Calendar ID.")
       val eventId = event.googleEventId
         ?: throw IllegalArgumentException("This event does not have a Google event ID.")
-      val zone = ZoneId.systemDefault()
-
-      fun eventTime(millis: Long): JSONObject = JSONObject()
-        .put(
-          "dateTime",
-          DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(Instant.ofEpochMilli(millis).atZone(zone)),
-        )
-        .put("timeZone", zone.id)
-
-      val start = if (updatedEvent.allDay) {
-        JSONObject().put(
-          "date",
-          Instant.ofEpochMilli(updatedEvent.startMillis).atZone(zone).toLocalDate().toString(),
-        )
-      } else {
-        eventTime(updatedEvent.startMillis)
-      }
-      val end = if (updatedEvent.allDay) {
-        JSONObject().put(
-          "date",
-          Instant.ofEpochMilli(updatedEvent.endMillis).atZone(zone).toLocalDate().toString(),
-        )
-      } else {
-        eventTime(updatedEvent.endMillis)
-      }
-      val body = JSONObject()
-        .put("summary", updatedEvent.title)
-        .put("description", updatedEvent.description)
-        .put("location", updatedEvent.location)
-        .put("start", start)
-        .put("end", end)
-        .put(
-          "attendees",
-          JSONArray().apply {
-            updatedEvent.attendees.distinctBy { it.lowercase() }.forEach { email ->
-              put(JSONObject().put("email", email))
-            }
-          },
-        )
+      val body = buildEventJsonBody(updatedEvent)
       val url = EVENTS_BASE_URL.toHttpUrl().newBuilder()
         .addPathSegment(calendarId)
         .addPathSegment("events")
@@ -240,29 +252,125 @@ class RestGoogleCalendarRepository(
         .patch(body.toString().toRequestBody(JSON_MEDIA_TYPE))
         .build()
       client.newCall(request).execute().use { response ->
-        if (response.code == 401) throw requestError("update event", response.code)
-        if (response.code == 403) {
-          val errorBody = response.body?.string().orEmpty()
-          val errorReason = runCatching {
-            JSONObject(errorBody)
-              .getJSONObject("error")
-              .getJSONArray("errors")
-              .getJSONObject(0)
-              .optString("reason")
-          }.getOrNull()
-          if (errorReason == "insufficientPermissions") {
-            throw GoogleCalendarAuthorizationException(
-              "Google Calendar edit access is required. Reconnect your Google account to continue.",
-            )
-          }
-          throw GoogleCalendarRequestException(
-            statusCode = response.code,
-            message = "Google Calendar cannot edit this event${errorReason?.let { " ($it)" } ?: ""}.",
-          )
-        }
-        if (!response.isSuccessful) throw requestError("update event", response.code)
+        handleMutationError("update event", response)
       }
     }
+
+  override suspend fun deleteEvent(event: CalendarEvent) =
+    withContext(Dispatchers.IO) {
+      val token = accessToken ?: throw GoogleCalendarAuthorizationException(
+        "Connect Google Calendar to delete events.",
+      )
+      val calendarId = event.googleCalendarId
+        ?: throw IllegalArgumentException("This event does not have a Google Calendar ID.")
+      val eventId = event.googleEventId
+        ?: throw IllegalArgumentException("This event does not have a Google event ID.")
+      val url = EVENTS_BASE_URL.toHttpUrl().newBuilder()
+        .addPathSegment(calendarId)
+        .addPathSegment("events")
+        .addPathSegment(eventId)
+        .addQueryParameter("sendUpdates", "all")
+        .build()
+      val request = Request.Builder()
+        .url(url)
+        .header("Authorization", "Bearer $token")
+        .delete()
+        .build()
+      client.newCall(request).execute().use { response ->
+        if (response.code != 404 && response.code != 410) {
+          handleMutationError("delete event", response)
+        }
+      }
+    }
+
+  private fun buildEventJsonBody(event: CalendarEvent): JSONObject {
+    val zone = event.timeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+      ?: ZoneId.systemDefault()
+
+    fun eventTime(millis: Long): JSONObject = JSONObject()
+      .put(
+        "dateTime",
+        DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(Instant.ofEpochMilli(millis).atZone(zone)),
+      )
+      .put("timeZone", zone.id)
+
+    val start = if (event.allDay) {
+      JSONObject().put(
+        "date",
+        Instant.ofEpochMilli(event.startMillis).atZone(zone).toLocalDate().toString(),
+      )
+    } else {
+      eventTime(event.startMillis)
+    }
+    val end = if (event.allDay) {
+      JSONObject().put(
+        "date",
+        Instant.ofEpochMilli(event.endMillis).atZone(zone).toLocalDate().toString(),
+      )
+    } else {
+      eventTime(event.endMillis)
+    }
+    return JSONObject()
+      .put("summary", event.title)
+      .put("description", event.description)
+      .put("location", event.location)
+      .put("start", start)
+      .put("end", end)
+      .put(
+        "attendees",
+        JSONArray().apply {
+          event.attendees.distinctBy { it.lowercase() }.forEach { email ->
+            put(JSONObject().put("email", email))
+          }
+        },
+      )
+      .apply {
+        val rrule = normalizeEventRrule(event.recurrenceRule)
+        if (rrule != null) {
+          put("recurrence", JSONArray().put(rrule))
+        }
+        event.colorId?.takeIf { it.isNotBlank() }?.let { put("colorId", it) }
+        event.visibility?.takeIf { it.isNotBlank() && it != "default" }?.let { put("visibility", it) }
+        event.transparency?.takeIf { it.isNotBlank() }?.let { put("transparency", it) }
+      }
+  }
+
+  private fun normalizeEventRrule(rule: String?): String? {
+    val raw = rule?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (raw.uppercase().startsWith("RRULE:")) return raw.uppercase()
+    return when (raw.lowercase()) {
+      "daily" -> "RRULE:FREQ=DAILY"
+      "weekdays" -> "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"
+      "weekly" -> "RRULE:FREQ=WEEKLY"
+      "monthly" -> "RRULE:FREQ=MONTHLY"
+      "yearly" -> "RRULE:FREQ=YEARLY"
+      else -> if (raw.uppercase().contains("FREQ=")) "RRULE:${raw.uppercase()}" else null
+    }
+  }
+
+  private fun handleMutationError(operation: String, response: okhttp3.Response) {
+    if (response.code == 401) throw requestError(operation, response.code)
+    if (response.code == 403) {
+      val errorBody = response.body?.string().orEmpty()
+      val errorReason = runCatching {
+        JSONObject(errorBody)
+          .getJSONObject("error")
+          .getJSONArray("errors")
+          .getJSONObject(0)
+          .optString("reason")
+      }.getOrNull()
+      if (errorReason == "insufficientPermissions") {
+        throw GoogleCalendarAuthorizationException(
+          "Google Calendar edit access is required. Reconnect your Google account to continue.",
+        )
+      }
+      throw GoogleCalendarRequestException(
+        statusCode = response.code,
+        message = "Google Calendar cannot $operation${errorReason?.let { " ($it)" } ?: ""}.",
+      )
+    }
+    if (!response.isSuccessful) throw requestError(operation, response.code)
+  }
 
   private fun fetchCalendarList(token: String): List<CalendarAccountInfo> {
     val calendars = mutableListOf<CalendarAccountInfo>()

@@ -42,8 +42,14 @@ interface CalendarRepository {
     endDate: LocalDate,
     hiddenCalendarIds: Set<Long>,
   ): List<CalendarEvent>
+  suspend fun createEvent(googleCalendarId: String, newEvent: CalendarEvent): CalendarEvent {
+    throw UnsupportedOperationException("Calendar event creation is not supported by this provider.")
+  }
   suspend fun updateEvent(event: CalendarEvent, updatedEvent: CalendarEvent): Unit {
     throw UnsupportedOperationException("Calendar event editing is not supported by this provider.")
+  }
+  suspend fun deleteEvent(event: CalendarEvent): Unit {
+    throw UnsupportedOperationException("Calendar event deletion is not supported by this provider.")
   }
   fun observeCalendarChanges(): Flow<Unit>
 }
