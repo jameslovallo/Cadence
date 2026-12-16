@@ -415,7 +415,7 @@ class RestGoogleTasksRepository(
       client.newCall(request).execute().use { response ->
         val body = response.body?.string().orEmpty()
         if (!response.isSuccessful) {
-          throw requestError("rename list", response.code)
+          throw requestError("rename list", response.code, body)
         }
         val obj = JSONObject(body)
         TaskListInfo(
@@ -476,14 +476,19 @@ class RestGoogleTasksRepository(
     }
   }
 
-  private fun requestError(operation: String, statusCode: Int): IOException =
+  private fun requestError(operation: String, statusCode: Int, responseBody: String? = null): IOException {
     if (statusCode == 401) {
-      GoogleTasksAuthorizationException(
+      return GoogleTasksAuthorizationException(
         "Google Tasks access expired or was revoked. Reconnecting to Google…",
       )
-    } else {
-      IOException("Google Tasks $operation failed ($statusCode).")
     }
+    val apiMessage = responseBody?.let { body ->
+      runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }
+        .getOrNull()
+        ?.takeIf { it.isNotBlank() }
+    }
+    return IOException("Google Tasks $operation failed ($statusCode)${apiMessage?.let { ": $it" } ?: "."}")
+  }
 
   private fun withPageToken(url: String, pageToken: String?): String =
     url.toHttpUrl().newBuilder().apply {

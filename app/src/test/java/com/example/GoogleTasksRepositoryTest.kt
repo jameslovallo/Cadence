@@ -237,6 +237,29 @@ class GoogleTasksRepositoryTest {
   }
 
   @Test
+  fun `renameTaskList surfaces the Google API error message`() = runBlocking {
+    val fakeClient = OkHttpClient.Builder()
+      .addInterceptor(Interceptor { chain ->
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(403)
+          .message("Forbidden")
+          .body(
+            """{"error":{"message":"This task list cannot be renamed"}}"""
+              .toResponseBody("application/json".toMediaType()),
+          )
+          .build()
+      })
+      .build()
+    val repo = RestGoogleTasksRepository(SmartActionExtractor(), fakeClient)
+
+    val error = repo.renameTaskList("fake-token", "list_work", "Projects").exceptionOrNull()
+
+    assertTrue(error?.message?.contains("This task list cannot be renamed") == true)
+  }
+
+  @Test
   fun `fetchTasks parses subtask parent and position and createTask sends parent query param`() = runBlocking {
     var createdUrl = ""
     val fakeClient = OkHttpClient.Builder()

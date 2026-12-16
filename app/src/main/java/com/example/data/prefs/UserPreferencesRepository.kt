@@ -26,6 +26,7 @@ data class UserPreferences(
   val hasDismissedContactsPrompt: Boolean = false,
   val eventFilters: List<CalendarEventFilter> = emptyList(),
   val customTaskLists: List<String> = emptyList(),
+  val defaultTaskListName: String = "My Tasks",
   val taskListOrder: List<String> = emptyList(),
   val collapsedTaskLists: Set<String> = emptySet(),
   val useOriginalCalendarColors: Boolean = false,
@@ -52,6 +53,10 @@ class UserPreferencesRepository internal constructor(
       hasDismissedContactsPrompt = prefs[KEY_DISMISSED_CONTACTS_PROMPT] ?: false,
       eventFilters = decodeEventFilters(prefs[KEY_EVENT_FILTERS]),
       customTaskLists = decodeStringList(prefs[KEY_CUSTOM_TASK_LISTS]),
+      defaultTaskListName = prefs[KEY_DEFAULT_TASK_LIST_NAME]
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?: "My Tasks",
       taskListOrder = decodeStringList(prefs[KEY_TASK_LIST_ORDER]),
       collapsedTaskLists = prefs[KEY_COLLAPSED_TASK_LISTS] ?: emptySet(),
       useOriginalCalendarColors = prefs[KEY_USE_ORIGINAL_CALENDAR_COLORS] ?: false,
@@ -156,6 +161,10 @@ class UserPreferencesRepository internal constructor(
     if (oldKey.isEmpty() || newKey.isEmpty()) return
     dataStore.edit { prefs ->
       if (renameCustomList) {
+        val defaultTaskListName = prefs[KEY_DEFAULT_TASK_LIST_NAME] ?: "My Tasks"
+        if (oldKey == defaultTaskListName.trim().lowercase()) {
+          prefs[KEY_DEFAULT_TASK_LIST_NAME] = newName.trim()
+        }
         val customLists = decodeStringList(prefs[KEY_CUSTOM_TASK_LISTS])
         prefs[KEY_CUSTOM_TASK_LISTS] = encodeStringList(
           customLists.map { name ->
@@ -220,6 +229,7 @@ class UserPreferencesRepository internal constructor(
     private val KEY_DISMISSED_CONTACTS_PROMPT = booleanPreferencesKey("dismissed_contacts_prompt")
     private val KEY_EVENT_FILTERS = stringPreferencesKey("calendar_event_filters")
     private val KEY_CUSTOM_TASK_LISTS = stringPreferencesKey("custom_task_lists")
+    private val KEY_DEFAULT_TASK_LIST_NAME = stringPreferencesKey("default_task_list_name")
     private val KEY_TASK_LIST_ORDER = stringPreferencesKey("task_list_order")
     private val KEY_COLLAPSED_TASK_LISTS = stringSetPreferencesKey("collapsed_task_lists")
     private val KEY_USE_ORIGINAL_CALENDAR_COLORS = booleanPreferencesKey("use_original_calendar_colors")

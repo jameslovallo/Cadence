@@ -486,27 +486,29 @@ class RestGoogleCalendarRepository(
   }
 
   private fun handleMutationError(operation: String, response: okhttp3.Response) {
+    if (response.isSuccessful) return
     if (response.code == 401) throw requestError(operation, response.code)
+    val errorBody = response.body?.string().orEmpty()
+    val apiError = runCatching { JSONObject(errorBody).optJSONObject("error") }.getOrNull()
+    val apiMessage = apiError?.optString("message")?.takeIf { it.isNotBlank() }
     if (response.code == 403) {
-      val errorBody = response.body?.string().orEmpty()
       val errorReason = runCatching {
-        JSONObject(errorBody)
-          .getJSONObject("error")
-          .getJSONArray("errors")
-          .getJSONObject(0)
-          .optString("reason")
-      }.getOrNull()
+        apiError?.optJSONArray("errors")?.optJSONObject(0)?.optString("reason")
+      }.getOrNull()?.takeIf { it.isNotBlank() }
       if (errorReason == "insufficientPermissions") {
         throw GoogleCalendarAuthorizationException(
-          "Google Calendar edit access is required. Reconnect your Google account to continue.",
+          apiMessage ?: "Google Calendar edit access is required. Reconnect your Google account to continue.",
         )
       }
       throw GoogleCalendarRequestException(
         statusCode = response.code,
-        message = "Google Calendar cannot $operation${errorReason?.let { " ($it)" } ?: ""}.",
+        message = "Google Calendar cannot $operation (403)${(apiMessage ?: errorReason)?.let { ": $it" } ?: "."}",
       )
     }
-    if (!response.isSuccessful) throw requestError(operation, response.code)
+    throw GoogleCalendarRequestException(
+      statusCode = response.code,
+      message = "Google Calendar $operation failed (${response.code})${apiMessage?.let { ": $it" } ?: "."}",
+    )
   }
 
   private fun fetchCalendarList(token: String): List<CalendarAccountInfo> {

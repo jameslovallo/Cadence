@@ -335,7 +335,7 @@ class GoogleCalendarRepositoryTest {
           .code(403)
           .message("Forbidden")
           .body(
-            """{"error":{"errors":[{"reason":"insufficientPermissions"}]}}"""
+            """{"error":{"message":"User does not have edit access","errors":[{"reason":"insufficientPermissions"}]}}"""
               .toResponseBody(JSON_MEDIA_TYPE),
           )
           .build()
@@ -364,6 +364,7 @@ class GoogleCalendarRepositoryTest {
     val error = runCatching { repository.updateEvent(event, event) }.exceptionOrNull()
 
     assertTrue(error is GoogleCalendarAuthorizationException)
+    assertTrue(error?.message?.contains("User does not have edit access") == true)
   }
 
   @Test

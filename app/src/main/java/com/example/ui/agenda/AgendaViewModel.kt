@@ -234,6 +234,7 @@ class AgendaViewModel(
     val availableTaskLists = buildAvailableTaskLists(
       remoteLists = gtState.lists,
       customLists = prefs.customTaskLists,
+      defaultTaskListName = prefs.defaultTaskListName,
       preferredOrder = prefs.taskListOrder,
       allTasks = gtState.tasks + rawLocalTasks,
       isGoogleTasksConnected = gtState.isConnected,
@@ -772,6 +773,7 @@ class AgendaViewModel(
   private fun buildAvailableTaskLists(
     remoteLists: List<TaskListInfo>,
     customLists: List<String>,
+    defaultTaskListName: String,
     preferredOrder: List<String>,
     allTasks: List<TaskItem>,
     isGoogleTasksConnected: Boolean,
@@ -785,8 +787,9 @@ class AgendaViewModel(
       }
     }
     if (!isGoogleTasksConnected || combined.isEmpty()) {
-      if (seenNames.add("my tasks")) {
-        combined.add(TaskListInfo(name = "My Tasks", isGoogleList = false))
+      val cleanDefaultName = defaultTaskListName.trim().ifBlank { "My Tasks" }
+      if (seenNames.add(cleanDefaultName.lowercase())) {
+        combined.add(TaskListInfo(name = cleanDefaultName, isGoogleList = false))
       }
     }
     for (custom in customLists) {
