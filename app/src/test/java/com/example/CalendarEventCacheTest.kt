@@ -60,6 +60,13 @@ class CalendarEventCacheTest {
       assertEquals(firstOccurrence, CalendarEventEntity.fromDomain(firstOccurrence.toDomain(), 10L))
       assertTrue(secondOccurrence.toDomain().isCancelled)
 
+      val canceledPrefix = firstOccurrence.copy(
+        title = "Canceled: Weekly Review",
+        isCancelled = false,
+      )
+      assertEquals("Weekly Review", canceledPrefix.toDomain().title)
+      assertTrue(canceledPrefix.toDomain().isCancelled)
+
       dao.replaceEventsBetween(
         startMillis = 1_000L,
         endMillis = 5_000L,

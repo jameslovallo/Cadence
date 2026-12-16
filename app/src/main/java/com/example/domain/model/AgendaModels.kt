@@ -105,20 +105,22 @@ data class CalendarEvent(
   val isCancelled: Boolean = false,
 )
 
-private const val CANCELLED_TITLE_PREFIX = "Cancelled: "
-private const val CANCELLED_TITLE_BARE = "Cancelled:"
+private val CANCELLED_TITLE_PREFIXES = listOf("Canceled: ", "Cancelled: ")
+private val CANCELLED_TITLE_BARE = listOf("Canceled:", "Cancelled:")
 
 fun resolveCancelledEventTitle(
   rawTitle: String,
   isStatusCancelled: Boolean = false,
 ): Pair<String, Boolean> {
   val trimmed = rawTitle.trim()
-  val hasPrefix = trimmed.startsWith(CANCELLED_TITLE_PREFIX, ignoreCase = true) ||
-    trimmed.equals(CANCELLED_TITLE_BARE, ignoreCase = true)
+  val titlePrefix = CANCELLED_TITLE_PREFIXES.firstOrNull {
+    trimmed.startsWith(it, ignoreCase = true)
+  }
+  val hasBarePrefix = CANCELLED_TITLE_BARE.any { trimmed.equals(it, ignoreCase = true) }
+  val hasPrefix = titlePrefix != null || hasBarePrefix
   val cleanTitle = when {
-    trimmed.startsWith(CANCELLED_TITLE_PREFIX, ignoreCase = true) ->
-      trimmed.drop(CANCELLED_TITLE_PREFIX.length).trimStart()
-    trimmed.equals(CANCELLED_TITLE_BARE, ignoreCase = true) -> ""
+    titlePrefix != null -> trimmed.drop(titlePrefix.length).trimStart()
+    hasBarePrefix -> ""
     else -> trimmed
   }
   return cleanTitle.ifBlank { "(No title)" } to (isStatusCancelled || hasPrefix)
