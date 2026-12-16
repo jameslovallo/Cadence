@@ -9,11 +9,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Collections
 import kotlinx.coroutines.runBlocking
-import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
@@ -31,7 +31,7 @@ class GoogleCalendarRepositoryTest {
 
   @Test
   fun `loads hidden subscribed calendars and paginated recurring event instances`() = runBlocking {
-    val requests = Collections.synchronizedList(mutableListOf<HttpUrl>())
+    val requests = Collections.synchronizedList(mutableListOf<Request>())
     val client = OkHttpClient.Builder()
       .addInterceptor(calendarResponses(requests))
       .build()
@@ -63,18 +63,18 @@ class GoogleCalendarRepositoryTest {
       events[1].startMillis,
     )
 
-    val calendarListRequests = requests.filter { it.encodedPath.endsWith("calendarList") }
+    val calendarListRequests = requests.filter { it.url.encodedPath.endsWith("calendarList") }
     assertEquals(2, calendarListRequests.size)
-    assertEquals("true", calendarListRequests.first().queryParameter("showHidden"))
-    assertEquals("calendar-page-2", calendarListRequests.last().queryParameter("pageToken"))
+    assertEquals("true", calendarListRequests.first().url.queryParameter("showHidden"))
+    assertEquals("calendar-page-2", calendarListRequests.last().url.queryParameter("pageToken"))
     val primaryEventRequests = requests.filter {
-      it.pathSegments.getOrNull(3) == PRIMARY_CALENDAR && it.pathSegments.lastOrNull() == "events"
+      it.url.pathSegments.getOrNull(3) == PRIMARY_CALENDAR && it.url.pathSegments.lastOrNull() == "events"
     }
     assertEquals(2, primaryEventRequests.size)
-    assertEquals("true", primaryEventRequests.first().queryParameter("singleEvents"))
-    assertEquals("startTime", primaryEventRequests.first().queryParameter("orderBy"))
-    assertNotNull(primaryEventRequests.first().queryParameter("timeMin"))
-    assertEquals("events-page-2", primaryEventRequests.last().queryParameter("pageToken"))
+    assertEquals("true", primaryEventRequests.first().url.queryParameter("singleEvents"))
+    assertEquals("startTime", primaryEventRequests.first().url.queryParameter("orderBy"))
+    assertNotNull(primaryEventRequests.first().url.queryParameter("timeMin"))
+    assertEquals("events-page-2", primaryEventRequests.last().url.queryParameter("pageToken"))
     assertTrue(requests.all { it.header("Authorization") == "Bearer calendar-token" })
   }
 
@@ -102,9 +102,9 @@ class GoogleCalendarRepositoryTest {
     assertFalse(error?.message.isNullOrBlank())
   }
 
-  private fun calendarResponses(requests: MutableList<HttpUrl>) = Interceptor { chain ->
+  private fun calendarResponses(requests: MutableList<Request>) = Interceptor { chain ->
     val request = chain.request()
-    requests.add(request.url)
+    requests.add(request)
     val path = request.url.encodedPath
     val body = when {
       path.endsWith("calendarList") && request.url.queryParameter("pageToken") == null -> """
