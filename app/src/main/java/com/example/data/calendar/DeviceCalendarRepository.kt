@@ -42,6 +42,9 @@ interface CalendarRepository {
     endDate: LocalDate,
     hiddenCalendarIds: Set<Long>,
   ): List<CalendarEvent>
+  suspend fun updateEvent(event: CalendarEvent, updatedEvent: CalendarEvent): Unit {
+    throw UnsupportedOperationException("Calendar event editing is not supported by this provider.")
+  }
   fun observeCalendarChanges(): Flow<Unit>
 }
 

@@ -63,6 +63,37 @@ class SmartActionExtractorTest {
   }
 
   @Test
+  fun `does not offer directions for blacklisted meeting and virtual locations`() {
+    listOf(" Microsoft Teams Meeting. ", "Conference Room 4B", "Online").forEach { location ->
+      val actions = extractor.extractForEvent(
+        title = "Team sync",
+        location = location,
+        description = "Join: https://teams.microsoft.com/meet/123",
+      )
+
+      assertTrue(
+        "Unexpected directions action for '$location'",
+        actions.none { it is SmartAction.NavigateLocation },
+      )
+      assertEquals(1, actions.filterIsInstance<SmartAction.JoinMeeting>().size)
+    }
+  }
+
+  @Test
+  fun `offers directions for a useful location without requiring street address format`() {
+    val location = "North entrance beside the river"
+    val actions = extractor.extractForEvent(
+      title = "Meet at the entrance",
+      location = location,
+      description = "",
+    )
+
+    assertTrue(
+      actions.any { it is SmartAction.NavigateLocation && it.address == location },
+    )
+  }
+
+  @Test
   fun `video call action uses an icon without a service label`() {
     val action = SmartAction.JoinMeeting(
       id = "meet_teams",

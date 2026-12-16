@@ -63,6 +63,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -95,6 +96,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.CalendarAccountInfo
+import com.example.domain.model.CalendarEvent
 import com.example.domain.model.NaturalLanguageDraft
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
@@ -106,10 +108,12 @@ import com.example.ui.theme.rememberEventAccentColor
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 private val DATE_CHIP_FORMATTER = DateTimeFormatter.ofPattern("EEE, MMM d")
+private val INVITEE_EMAIL_REGEX = Regex("^[^@\\s,;]+@[^@\\s,;]+\\.[^@\\s,;]+$")
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -552,6 +556,7 @@ fun QuickAddBottomSheet(
 @Composable
 fun TaskEditorBottomSheet(
   task: TaskItem,
+  event: CalendarEvent? = null,
   smartActionExtractor: SmartActionExtractor,
   onDismiss: () -> Unit,
   onSave: (id: Long, title: String, notes: String, dueDate: LocalDate?, listName: String) -> Unit,
@@ -567,12 +572,31 @@ fun TaskEditorBottomSheet(
   onSaveWithDetails: ((id: Long, title: String, notes: String, dueDate: LocalDate?, dueTime: LocalTime?, listName: String, recurrenceRule: String?) -> Unit)? = null,
   onSaveNewWithDetails: ((title: String, notes: String, dueDate: LocalDate?, dueTime: LocalTime?, listName: String, pendingSubtasks: List<String>, recurrenceRule: String?) -> Unit)? = null,
   taskLists: List<TaskListInfo> = emptyList(),
+  onSaveEvent: ((CalendarEvent, CalendarEvent) -> Unit)? = null,
+  eventEditError: String? = null,
+  isSavingEvent: Boolean = false,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var title by remember(task.id) { mutableStateOf(task.title) }
-  var notes by remember(task.id) { mutableStateOf(TaskNotesCodec.parse(task.notes).userNotes) }
-  var dueDate by remember(task.id) { mutableStateOf(task.dueDate) }
+  var notes by remember(task.id, event?.id) {
+    mutableStateOf(event?.description ?: TaskNotesCodec.parse(task.notes).userNotes)
+  }
+  var location by remember(event?.id) { mutableStateOf(event?.location.orEmpty()) }
+  var dueDate by remember(task.id, event?.id) {
+    mutableStateOf(
+      event?.let { Instant.ofEpochMilli(it.startMillis).atZone(ZoneId.systemDefault()).toLocalDate() }
+        ?: task.dueDate,
+    )
+  }
   var dueTime by remember(task.id) { mutableStateOf(task.dueTime) }
+  var eventEndTime by remember(event?.id) {
+    mutableStateOf(
+      event?.takeUnless { it.allDay }?.let {
+        Instant.ofEpochMilli(it.endMillis).atZone(ZoneId.systemDefault()).toLocalTime()
+      },
+    )
+  }
+  var isAllDay by remember(event?.id) { mutableStateOf(event?.allDay ?: false) }
   var recurrenceRule by remember(task.id) { mutableStateOf(task.recurrenceRule) }
   var selectedListName by remember(task.id, task.listName) {
     mutableStateOf(task.listName.ifBlank { taskLists.firstOrNull()?.name ?: "My Tasks" })
@@ -581,8 +605,21 @@ fun TaskEditorBottomSheet(
   var isFrequencyMenuExpanded by remember { mutableStateOf(false) }
   var showDatePicker by remember { mutableStateOf(false) }
   var showTimePicker by remember { mutableStateOf(false) }
+  var showEndTimePicker by remember { mutableStateOf(false) }
   var newSubtaskTitle by remember(task.id) { mutableStateOf("") }
   var pendingSubtasks by remember(task.id) { mutableStateOf(emptyList<String>()) }
+  var attendees by remember(event?.id) { mutableStateOf(event?.attendees.orEmpty()) }
+  var inviteeInput by remember(event?.id) { mutableStateOf("") }
+  var inviteeError by remember(event?.id) { mutableStateOf<String?>(null) }
+  val originalEndDayOffset = remember(event?.id) {
+    event?.let {
+      val zone = ZoneId.systemDefault()
+      val startDate = Instant.ofEpochMilli(it.startMillis).atZone(zone).toLocalDate()
+      val endDate = Instant.ofEpochMilli(it.endMillis).atZone(zone).toLocalDate()
+      java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate).toInt()
+        .coerceAtLeast(if (it.allDay) 1 else 0)
+    } ?: 0
+  }
 
   val liveActions = remember(title, notes) {
     smartActionExtractor.extractForTask(title, notes)
@@ -597,6 +634,19 @@ fun TaskEditorBottomSheet(
       onAddSubtask(task, trimmed)
     }
     newSubtaskTitle = ""
+  }
+
+  fun submitInvitees() {
+    val entered = inviteeInput.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
+    if (entered.isEmpty()) return
+    val invalid = entered.firstOrNull { !INVITEE_EMAIL_REGEX.matches(it) }
+    if (invalid != null) {
+      inviteeError = "Enter a valid email address."
+      return
+    }
+    attendees = (attendees + entered).distinctBy { it.lowercase() }
+    inviteeInput = ""
+    inviteeError = null
   }
 
   if (showDatePicker) {
@@ -623,11 +673,13 @@ fun TaskEditorBottomSheet(
       },
       dismissButton = {
         Row {
-          if (dueDate != null) {
+          if (dueDate != null && event == null) {
             TextButton(
               onClick = {
-                dueDate = null
-                dueTime = null
+                if (event == null) {
+                  dueDate = null
+                  dueTime = null
+                }
                 showDatePicker = false
               },
               modifier = Modifier.testTag("task_date_picker_clear"),
@@ -689,6 +741,37 @@ fun TaskEditorBottomSheet(
     )
   }
 
+  if (showEndTimePicker) {
+    val initialTime = eventEndTime ?: dueTime?.plusHours(1) ?: LocalTime.of(10, 0)
+    val timePickerState = rememberTimePickerState(
+      initialHour = initialTime.hour,
+      initialMinute = initialTime.minute,
+      is24Hour = use24HourFormat,
+    )
+    AlertDialog(
+      onDismissRequest = { showEndTimePicker = false },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            eventEndTime = LocalTime.of(timePickerState.hour, timePickerState.minute)
+            showEndTimePicker = false
+          },
+          modifier = Modifier.testTag("event_end_time_picker_confirm"),
+        ) {
+          Text("Set")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showEndTimePicker = false }) {
+          Text("Cancel")
+        }
+      },
+      text = {
+        TimePicker(state = timePickerState)
+      },
+    )
+  }
+
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
@@ -709,83 +792,86 @@ fun TaskEditorBottomSheet(
       ) {
         Text(
           text = when {
+            event != null -> "Edit Event"
             task.id == 0L -> "New Task"
             task.isSubtask -> "Edit Subtask"
             else -> "Edit Task"
           },
           style = MaterialTheme.typography.titleLarge,
         )
-        val selectableLists = remember(taskLists, selectedListName) {
-          val base = if (taskLists.isEmpty()) {
-            listOf(TaskListInfo(name = selectedListName.ifBlank { "My Tasks" }))
-          } else {
-            taskLists
+        if (event == null) {
+          val selectableLists = remember(taskLists, selectedListName) {
+            val base = if (taskLists.isEmpty()) {
+              listOf(TaskListInfo(name = selectedListName.ifBlank { "My Tasks" }))
+            } else {
+              taskLists
+            }
+            if (base.any { it.name.equals(selectedListName, ignoreCase = true) }) {
+              base
+            } else {
+              base + TaskListInfo(name = selectedListName)
+            }
           }
-          if (base.any { it.name.equals(selectedListName, ignoreCase = true) }) {
-            base
-          } else {
-            base + TaskListInfo(name = selectedListName)
-          }
-        }
-        Box {
-          Surface(
-            onClick = { if (selectableLists.size > 1 && !task.isSubtask) isListMenuExpanded = true },
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.testTag("task_editor_list_selector"),
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
+          Box {
+            Surface(
+              onClick = { if (selectableLists.size > 1 && !task.isSubtask) isListMenuExpanded = true },
+              shape = CircleShape,
+              color = MaterialTheme.colorScheme.surfaceContainerHigh,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+              modifier = Modifier.testTag("task_editor_list_selector"),
             ) {
-              Icon(
-                imageVector = Icons.AutoMirrored.Outlined.FormatListBulleted,
-                contentDescription = "Task list",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp),
-              )
-              Text(
-                text = selectedListName,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-              if (selectableLists.size > 1 && !task.isSubtask) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
                 Icon(
-                  imageVector = Icons.Outlined.KeyboardArrowDown,
-                  contentDescription = "Choose task list",
+                  imageVector = Icons.AutoMirrored.Outlined.FormatListBulleted,
+                  contentDescription = "Task list",
                   tint = MaterialTheme.colorScheme.onSurfaceVariant,
                   modifier = Modifier.size(16.dp),
                 )
+                Text(
+                  text = selectedListName,
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                if (selectableLists.size > 1 && !task.isSubtask) {
+                  Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = "Choose task list",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
               }
             }
-          }
-          DropdownMenu(
-            expanded = isListMenuExpanded,
-            onDismissRequest = { isListMenuExpanded = false },
-          ) {
-            selectableLists.forEach { listOption ->
-              DropdownMenuItem(
-                text = { Text(listOption.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                trailingIcon = if (listOption.name.equals(selectedListName, ignoreCase = true)) {
-                  {
-                    Icon(
-                      imageVector = Icons.Filled.Check,
-                      contentDescription = "Selected",
-                      modifier = Modifier.size(18.dp),
-                    )
-                  }
-                } else {
-                  null
-                },
-                onClick = {
-                  selectedListName = listOption.name
-                  isListMenuExpanded = false
-                },
-              )
+            DropdownMenu(
+              expanded = isListMenuExpanded,
+              onDismissRequest = { isListMenuExpanded = false },
+            ) {
+              selectableLists.forEach { listOption ->
+                DropdownMenuItem(
+                  text = { Text(listOption.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                  trailingIcon = if (listOption.name.equals(selectedListName, ignoreCase = true)) {
+                    {
+                      Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "Selected",
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
+                  } else {
+                    null
+                  },
+                  onClick = {
+                    selectedListName = listOption.name
+                    isListMenuExpanded = false
+                  },
+                )
+              }
             }
           }
         }
@@ -794,8 +880,16 @@ fun TaskEditorBottomSheet(
       OutlinedTextField(
         value = title,
         onValueChange = { title = it },
-        label = { Text(if (task.isSubtask) "Subtask title" else "Task title") },
-        placeholder = { Text("e.g. Email jordan@acme.com or Call Sam") },
+        label = {
+          Text(
+            when {
+              event != null -> "Event title"
+              task.isSubtask -> "Subtask title"
+              else -> "Task title"
+            },
+          )
+        },
+        placeholder = { Text(if (event != null) "Event title" else "e.g. Email jordan@acme.com or Call Sam") },
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier
           .fillMaxWidth()
@@ -805,7 +899,7 @@ fun TaskEditorBottomSheet(
       OutlinedTextField(
         value = notes,
         onValueChange = { notes = it },
-        label = { Text("Notes (phones, emails, links)") },
+        label = { Text(if (event != null) "Description" else "Notes (phones, emails, links)") },
         minLines = 2,
         maxLines = 4,
         shape = RoundedCornerShape(14.dp),
@@ -814,7 +908,19 @@ fun TaskEditorBottomSheet(
           .testTag("task_editor_notes_input"),
       )
 
-      // Date picker + Frequency dropdown split row, with Start time picker on the row below
+      if (event != null) {
+        OutlinedTextField(
+          value = location,
+          onValueChange = { location = it },
+          label = { Text("Location") },
+          singleLine = true,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("event_editor_location_input"),
+        )
+      }
+
       val today = LocalDate.now()
       val selectedDateValue = dueDate
       val dateLabel = when (selectedDateValue) {
@@ -851,76 +957,193 @@ fun TaskEditorBottomSheet(
             .testTag("task_editor_date_field"),
         )
 
-        ExposedDropdownMenuBox(
-          expanded = isFrequencyMenuExpanded,
-          onExpandedChange = { isFrequencyMenuExpanded = it },
-          modifier = Modifier.weight(1f),
-        ) {
-          OutlinedTextField(
-            value = currentFrequencyLabel,
-            onValueChange = {},
-            readOnly = true,
-            singleLine = true,
-            label = { Text("Frequency") },
-            trailingIcon = {
-              ExposedDropdownMenuDefaults.TrailingIcon(expanded = isFrequencyMenuExpanded)
-            },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-              .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-              .fillMaxWidth()
-              .testTag("task_editor_frequency_dropdown"),
-          )
-          ExposedDropdownMenu(
+        if (event == null) {
+          ExposedDropdownMenuBox(
             expanded = isFrequencyMenuExpanded,
-            onDismissRequest = { isFrequencyMenuExpanded = false },
+            onExpandedChange = { isFrequencyMenuExpanded = it },
+            modifier = Modifier.weight(1f),
           ) {
-            repeatOptions.forEach { (ruleValue, label) ->
-              val currentLabel = formatRecurrenceLabel(recurrenceRule)
-              val isSelected = (ruleValue == null && currentLabel == null) ||
-                (ruleValue != null && ruleValue.equals(currentLabel, ignoreCase = true))
-              DropdownMenuItem(
-                text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                trailingIcon = if (isSelected) {
-                  {
-                    Icon(
-                      imageVector = Icons.Filled.Check,
-                      contentDescription = "Selected",
-                      modifier = Modifier.size(18.dp),
-                    )
-                  }
-                } else {
-                  null
-                },
-                onClick = {
-                  recurrenceRule = ruleValue
-                  isFrequencyMenuExpanded = false
-                },
-                modifier = Modifier.testTag("task_repeat_${label.lowercase()}"),
-              )
+            OutlinedTextField(
+              value = currentFrequencyLabel,
+              onValueChange = {},
+              readOnly = true,
+              singleLine = true,
+              label = { Text("Frequency") },
+              trailingIcon = {
+                ExposedDropdownMenuDefaults.TrailingIcon(expanded = isFrequencyMenuExpanded)
+              },
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                .fillMaxWidth()
+                .testTag("task_editor_frequency_dropdown"),
+            )
+            ExposedDropdownMenu(
+              expanded = isFrequencyMenuExpanded,
+              onDismissRequest = { isFrequencyMenuExpanded = false },
+            ) {
+              repeatOptions.forEach { (ruleValue, label) ->
+                val currentLabel = formatRecurrenceLabel(recurrenceRule)
+                val isSelected = (ruleValue == null && currentLabel == null) ||
+                  (ruleValue != null && ruleValue.equals(currentLabel, ignoreCase = true))
+                DropdownMenuItem(
+                  text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                  trailingIcon = if (isSelected) {
+                    {
+                      Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "Selected",
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
+                  } else {
+                    null
+                  },
+                  onClick = {
+                    recurrenceRule = ruleValue
+                    isFrequencyMenuExpanded = false
+                  },
+                  modifier = Modifier.testTag("task_repeat_${label.lowercase()}"),
+                )
+              }
             }
           }
         }
       }
 
-      PickerField(
-        value = dueTime?.let { formatLocalTime(it, use24HourFormat) } ?: "None",
-        label = "Start time",
-        leadingIcon = Icons.Outlined.Schedule,
-        onClick = { showTimePicker = true },
-        onClear = if (dueTime != null) {
-          { dueTime = null }
-        } else {
-          null
-        },
-        clearContentDescription = "Clear start time",
-        clearTestTag = "task_editor_start_time_clear",
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag("task_editor_start_time_field"),
-      )
+      if (event != null) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text("All day", style = MaterialTheme.typography.bodyMedium)
+          Switch(
+            checked = isAllDay,
+            onCheckedChange = { isAllDay = it },
+            modifier = Modifier.testTag("event_editor_all_day_switch"),
+          )
+        }
+      }
 
-      if (!task.isSubtask) {
+      if (event != null && !isAllDay) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          PickerField(
+            value = formatLocalTime(dueTime ?: LocalTime.of(9, 0), use24HourFormat),
+            label = "Start time",
+            leadingIcon = Icons.Outlined.Schedule,
+            onClick = { showTimePicker = true },
+            modifier = Modifier
+              .weight(1f)
+              .testTag("event_editor_start_time_field"),
+          )
+          PickerField(
+            value = eventEndTime?.let { formatLocalTime(it, use24HourFormat) }
+              ?: formatLocalTime(dueTime?.plusHours(1) ?: LocalTime.of(10, 0), use24HourFormat),
+            label = "End time",
+            leadingIcon = Icons.Outlined.Schedule,
+            onClick = { showEndTimePicker = true },
+            modifier = Modifier
+              .weight(1f)
+              .testTag("event_editor_end_time_field"),
+          )
+        }
+      } else if (event == null) {
+        PickerField(
+          value = dueTime?.let { formatLocalTime(it, use24HourFormat) } ?: "None",
+          label = "Start time",
+          leadingIcon = Icons.Outlined.Schedule,
+          onClick = { showTimePicker = true },
+          onClear = if (dueTime != null) {
+            { dueTime = null }
+          } else {
+            null
+          },
+          clearContentDescription = "Clear start time",
+          clearTestTag = "task_editor_start_time_clear",
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("task_editor_start_time_field"),
+        )
+      }
+
+      if (event != null) {
+        Column(
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+          modifier = Modifier.testTag("event_editor_invitees"),
+        ) {
+          Text(
+            text = "Invitees",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          if (attendees.isNotEmpty()) {
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              attendees.forEach { email ->
+                AssistChip(
+                  onClick = { attendees = attendees.filterNot { it.equals(email, ignoreCase = true) } },
+                  label = { Text(email, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                  trailingIcon = {
+                    Icon(
+                      imageVector = Icons.Outlined.Close,
+                      contentDescription = "Remove $email",
+                      modifier = Modifier.size(16.dp),
+                    )
+                  },
+                  modifier = Modifier.testTag("event_invitee_${email.hashCode()}"),
+                )
+              }
+            }
+          }
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            OutlinedTextField(
+              value = inviteeInput,
+              onValueChange = {
+                inviteeInput = it
+                inviteeError = null
+              },
+              label = { Text("Add invitee") },
+              placeholder = { Text("name@example.com") },
+              singleLine = true,
+              keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.None,
+                imeAction = ImeAction.Done,
+              ),
+              keyboardActions = KeyboardActions(onDone = { submitInvitees() }),
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier
+                .weight(1f)
+                .testTag("event_invitee_input"),
+            )
+            IconButton(
+              onClick = { submitInvitees() },
+              enabled = inviteeInput.isNotBlank(),
+              modifier = Modifier
+                .size(48.dp)
+                .testTag("event_add_invitee_button"),
+            ) {
+              Icon(Icons.Rounded.Add, contentDescription = "Add invitee")
+            }
+          }
+          inviteeError?.let { error ->
+            Text(
+              text = error,
+              color = MaterialTheme.colorScheme.error,
+              style = MaterialTheme.typography.bodySmall,
+            )
+          }
+        }
+      } else if (!task.isSubtask) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
           Text(
             text = "Subtasks",
@@ -1052,7 +1275,7 @@ fun TaskEditorBottomSheet(
         }
       }
 
-      if (liveActions.isNotEmpty()) {
+      if (event == null && liveActions.isNotEmpty()) {
         Text(
           text = "Detected actions",
           style = MaterialTheme.typography.labelMedium,
@@ -1078,7 +1301,7 @@ fun TaskEditorBottomSheet(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        if (task.id != 0L) {
+        if (event == null && task.id != 0L) {
           TextButton(
             onClick = { onDelete(task.id) },
             modifier = Modifier.testTag("task_delete_button"),
@@ -1093,26 +1316,74 @@ fun TaskEditorBottomSheet(
 
         Button(
           onClick = {
-            when {
-              task.id == 0L && pendingSubtasks.isNotEmpty() && onSaveNewWithDetails != null -> {
-                onSaveNewWithDetails(title, notes, dueDate, dueTime, selectedListName, pendingSubtasks, recurrenceRule)
+            if (event != null) {
+              val zone = ZoneId.systemDefault()
+              val date = dueDate ?: LocalDate.now()
+              val startTime = dueTime ?: LocalTime.of(9, 0)
+              val endTime = eventEndTime ?: startTime.plusHours(1)
+              val endDayOffset = if (isAllDay) {
+                originalEndDayOffset.coerceAtLeast(1)
+              } else if (originalEndDayOffset > 1) {
+                originalEndDayOffset
+              } else if (!endTime.isAfter(startTime)) {
+                1
+              } else {
+                0
               }
-              task.id == 0L && pendingSubtasks.isNotEmpty() && onSaveNewWithSubtasks != null -> {
-                onSaveNewWithSubtasks(title, notes, dueDate, selectedListName, pendingSubtasks)
+              val startMillis = if (isAllDay) {
+                date.atStartOfDay(zone).toInstant().toEpochMilli()
+              } else {
+                date.atTime(startTime).atZone(zone).toInstant().toEpochMilli()
               }
-              onSaveWithDetails != null -> {
-                onSaveWithDetails(task.id, title, notes, dueDate, dueTime, selectedListName, recurrenceRule)
+              val endDate = date.plusDays(endDayOffset.toLong())
+              val endMillis = if (isAllDay) {
+                endDate.atStartOfDay(zone).toInstant().toEpochMilli()
+              } else {
+                endDate.atTime(endTime).atZone(zone).toInstant().toEpochMilli()
               }
-              else -> {
-                onSave(task.id, title, notes, dueDate, selectedListName)
+              onSaveEvent?.invoke(
+                event,
+                event.copy(
+                  title = title.trim(),
+                  description = notes,
+                  location = location,
+                  startMillis = startMillis,
+                  endMillis = endMillis,
+                  allDay = isAllDay,
+                  attendees = attendees,
+                ),
+              )
+            } else {
+              when {
+                task.id == 0L && pendingSubtasks.isNotEmpty() && onSaveNewWithDetails != null -> {
+                  onSaveNewWithDetails(title, notes, dueDate, dueTime, selectedListName, pendingSubtasks, recurrenceRule)
+                }
+                task.id == 0L && pendingSubtasks.isNotEmpty() && onSaveNewWithSubtasks != null -> {
+                  onSaveNewWithSubtasks(title, notes, dueDate, selectedListName, pendingSubtasks)
+                }
+                onSaveWithDetails != null -> {
+                  onSaveWithDetails(task.id, title, notes, dueDate, dueTime, selectedListName, recurrenceRule)
+                }
+                else -> {
+                  onSave(task.id, title, notes, dueDate, selectedListName)
+                }
               }
             }
           },
-          enabled = title.isNotBlank(),
-          modifier = Modifier.testTag("task_save_button"),
+          enabled = title.isNotBlank() && !isSavingEvent,
+          modifier = Modifier.testTag(if (event != null) "event_save_button" else "task_save_button"),
         ) {
-          Text("Save")
+          Text(if (isSavingEvent) "Saving…" else "Save")
         }
+      }
+
+      eventEditError?.let { error ->
+        Text(
+          text = error,
+          color = MaterialTheme.colorScheme.error,
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.fillMaxWidth(),
+        )
       }
     }
   }

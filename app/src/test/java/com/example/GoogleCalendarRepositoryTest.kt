@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.calendar.GoogleCalendarAuthorizationException
 import com.example.data.calendar.RestGoogleCalendarRepository
+import com.example.domain.model.CalendarEvent
 import com.example.domain.parser.SmartActionExtractor
 import com.example.domain.parser.NoOpContactMatcher
 import com.example.domain.parser.NoOpSystemEntityClassifier
@@ -16,6 +17,8 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -57,6 +60,7 @@ class GoogleCalendarRepositoryTest {
     assertEquals(SUBSCRIBED_CALENDAR, events.last().googleCalendarId)
     assertEquals("instance_1", events.first().googleEventId)
     assertEquals("https://calendar.google.com/event/instance_1", events.first().googleHtmlLink)
+    assertEquals(listOf("guest@example.com"), events.first().attendees)
     assertTrue(events[1].allDay)
     assertEquals(
       LocalDate.of(2026, 5, 5).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
@@ -76,6 +80,110 @@ class GoogleCalendarRepositoryTest {
     assertNotNull(primaryEventRequests.first().url.queryParameter("timeMin"))
     assertEquals("events-page-2", primaryEventRequests.last().url.queryParameter("pageToken"))
     assertTrue(requests.all { it.header("Authorization") == "Bearer calendar-token" })
+  }
+
+  @Test
+  fun `updates event time and attendees through the Google Calendar API`() = runBlocking {
+    val requests = Collections.synchronizedList(mutableListOf<Request>())
+    val client = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val request = chain.request()
+        requests.add(request)
+        Response.Builder()
+          .request(request)
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body("{}".toResponseBody(JSON_MEDIA_TYPE))
+          .build()
+      }
+      .build()
+    val repository = RestGoogleCalendarRepository(
+      smartActionExtractor = SmartActionExtractor(NoOpContactMatcher, NoOpSystemEntityClassifier),
+      client = client,
+    )
+    repository.setAccessToken("calendar-token")
+    val event = CalendarEvent(
+      id = 100L,
+      calendarId = 200L,
+      calendarName = "Work",
+      title = "Planning",
+      description = "Original description",
+      location = "Room 1",
+      startMillis = 1_000L,
+      endMillis = 2_000L,
+      allDay = false,
+      colorInt = 0,
+      googleCalendarId = "work@example.com",
+      googleEventId = "event-123",
+    )
+    val updatedEvent = event.copy(
+      title = "Updated planning",
+      description = "New description",
+      location = "Room 2",
+      startMillis = 1_777_777_777_000L,
+      endMillis = 1_777_781_377_000L,
+      attendees = listOf("guest@example.com"),
+    )
+
+    repository.updateEvent(event, updatedEvent)
+
+    val request = requests.single()
+    assertEquals("PATCH", request.method)
+    assertEquals("work@example.com", request.url.pathSegments[3])
+    assertEquals("event-123", request.url.pathSegments.last())
+    assertEquals("all", request.url.queryParameter("sendUpdates"))
+    assertEquals("Bearer calendar-token", request.header("Authorization"))
+    val buffer = Buffer()
+    request.body!!.writeTo(buffer)
+    val body = JSONObject(buffer.readUtf8())
+    assertEquals("Updated planning", body.getString("summary"))
+    assertEquals("New description", body.getString("description"))
+    assertEquals("Room 2", body.getString("location"))
+    assertEquals("guest@example.com", body.getJSONArray("attendees").getJSONObject(0).getString("email"))
+    assertTrue(body.getJSONObject("start").has("dateTime"))
+    assertTrue(body.getJSONObject("end").has("dateTime"))
+  }
+
+  @Test
+  fun `event scope failures request Google Calendar reauthorization`() = runBlocking {
+    val client = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(403)
+          .message("Forbidden")
+          .body(
+            """{"error":{"errors":[{"reason":"insufficientPermissions"}]}}"""
+              .toResponseBody(JSON_MEDIA_TYPE),
+          )
+          .build()
+      }
+      .build()
+    val repository = RestGoogleCalendarRepository(
+      smartActionExtractor = SmartActionExtractor(NoOpContactMatcher, NoOpSystemEntityClassifier),
+      client = client,
+    )
+    repository.setAccessToken("calendar-token")
+    val event = CalendarEvent(
+      id = 100L,
+      calendarId = 200L,
+      calendarName = "Work",
+      title = "Planning",
+      description = "",
+      location = "",
+      startMillis = 1_000L,
+      endMillis = 2_000L,
+      allDay = false,
+      colorInt = 0,
+      googleCalendarId = "work@example.com",
+      googleEventId = "event-123",
+    )
+
+    val error = runCatching { repository.updateEvent(event, event) }.exceptionOrNull()
+
+    assertTrue(error is GoogleCalendarAuthorizationException)
   }
 
   @Test
@@ -120,7 +228,7 @@ class GoogleCalendarRepositoryTest {
         request.url.pathSegments.getOrNull(3) == PRIMARY_CALENDAR &&
           request.url.queryParameter("pageToken") == null -> """
             {"items":[
-              {"id":"instance_1","summary":"Timed occurrence","status":"confirmed","start":{"dateTime":"2026-05-04T10:00:00Z"},"end":{"dateTime":"2026-05-04T10:30:00Z"},"htmlLink":"https://calendar.google.com/event/instance_1"},
+              {"id":"instance_1","summary":"Timed occurrence","status":"confirmed","start":{"dateTime":"2026-05-04T10:00:00Z"},"end":{"dateTime":"2026-05-04T10:30:00Z"},"htmlLink":"https://calendar.google.com/event/instance_1","attendees":[{"email":"guest@example.com"}]},
               {"id":"cancelled_1","summary":"Cancelled","status":"cancelled","start":{"dateTime":"2026-05-04T11:00:00Z"},"end":{"dateTime":"2026-05-04T11:30:00Z"}}
             ],"nextPageToken":"events-page-2"}
           """.trimIndent()

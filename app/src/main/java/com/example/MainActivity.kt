@@ -353,6 +353,7 @@ class MainActivity : ComponentActivity() {
 
         val hasOverlayOpen = uiState.isQuickAddOpen ||
           uiState.editingTask != null ||
+          uiState.editingEvent != null ||
           uiState.isCreateTaskListOpen ||
           isSearchVisible
 
@@ -408,10 +409,10 @@ class MainActivity : ComponentActivity() {
               contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
             },
             onOpenEventInGoogleCalendar = { event ->
-              handleOutcome(actionLauncher.openGoogleCalendarView(event))
+              viewModel.openEventEditor(event)
             },
             onEditEventInGoogleCalendar = { event ->
-              handleOutcome(actionLauncher.openGoogleCalendarEdit(event))
+              viewModel.openEventEditor(event)
             },
             onCreateEventInGoogleCalendar = { draft ->
               val outcome = if (draft != null) {
@@ -436,6 +437,12 @@ class MainActivity : ComponentActivity() {
             },
             onDismissGoogleCalendarError = viewModel::dismissGoogleCalendarError,
             onRefreshGoogleTasks = viewModel::refreshGoogleTasks,
+            onSyncGoogleAccounts = {
+              viewModel.refreshCalendar()
+              if (uiState.isGoogleTasksConnected) {
+                viewModel.refreshGoogleTasks()
+              }
+            },
             onDismissGoogleTasksError = viewModel::dismissGoogleTasksError,
             onInspectItem = viewModel::inspectItem,
             onExecuteSmartAction = { action ->
@@ -445,7 +452,9 @@ class MainActivity : ComponentActivity() {
             onDeleteCompletedTask = viewModel::deleteCompletedTask,
             onOpenTaskEditor = viewModel::openTaskEditor,
             onCloseTaskEditor = viewModel::closeTaskEditor,
+            onCloseEventEditor = viewModel::closeEventEditor,
             onSaveTask = viewModel::saveTask,
+            onSaveEvent = viewModel::saveEvent,
             onDeleteTask = viewModel::deleteTask,
             onAddSubtask = viewModel::addSubtask,
             onSaveNewTaskWithSubtasks = viewModel::saveTaskWithSubtasks,

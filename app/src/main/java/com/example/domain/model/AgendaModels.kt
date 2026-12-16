@@ -81,6 +81,7 @@ data class CalendarEvent(
   val googleCalendarId: String? = null,
   val googleEventId: String? = null,
   val googleHtmlLink: String? = null,
+  val attendees: List<String> = emptyList(),
 )
 
 data class CalendarEventFilter(

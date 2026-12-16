@@ -135,12 +135,13 @@ fun CadenceRootScreen(
   onSearchQueryChange: (String) -> Unit,
   onRequestCalendarPermission: () -> Unit,
   onRequestContactsPermission: () -> Unit,
-  onOpenEventInGoogleCalendar: (CalendarEvent) -> Unit,
-  @Suppress("UNUSED_PARAMETER") onEditEventInGoogleCalendar: (CalendarEvent) -> Unit,
+  @Suppress("UNUSED_PARAMETER") onOpenEventInGoogleCalendar: (CalendarEvent) -> Unit,
+  onEditEventInGoogleCalendar: (CalendarEvent) -> Unit,
   onCreateEventInGoogleCalendar: (NaturalLanguageDraft?) -> Unit,
   onOpenGoogleTasks: (TaskItem?) -> Unit,
   onConnectGoogleTasks: () -> Unit = {},
   onRefreshGoogleTasks: () -> Unit = {},
+  onSyncGoogleAccounts: () -> Unit = onRefreshGoogleTasks,
   onDismissGoogleTasksError: () -> Unit = {},
   onDismissGoogleCalendarError: () -> Unit = {},
   @Suppress("UNUSED_PARAMETER") onInspectItem: (InspectableItem?) -> Unit,
@@ -190,6 +191,8 @@ fun CadenceRootScreen(
   },
   onToggleTaskListCollapsed: (String) -> Unit = {},
   onReorderTaskLists: (List<String>) -> Unit = {},
+  onCloseEventEditor: () -> Unit = {},
+  onSaveEvent: (CalendarEvent, CalendarEvent) -> Unit = { _, _ -> },
   adaptiveInfo: androidx.compose.material3.adaptive.WindowAdaptiveInfo = currentWindowAdaptiveInfo(),
 ) {
   val isLargeScreen = adaptiveInfo.windowSizeClass.windowWidthSizeClass != WindowWidthSizeClass.COMPACT
@@ -213,11 +216,12 @@ fun CadenceRootScreen(
         onSearchQueryChange = onSearchQueryChange,
         onConnectGoogleCalendar = onRequestCalendarPermission,
         onRequestContactsPermission = onRequestContactsPermission,
-        onOpenEventInGoogleCalendar = onOpenEventInGoogleCalendar,
+        onOpenEventInGoogleCalendar = onEditEventInGoogleCalendar,
         onCreateEventInGoogleCalendar = { onCreateEventInGoogleCalendar(null) },
         onOpenGoogleTasks = onOpenGoogleTasks,
         onConnectGoogleTasks = onConnectGoogleTasks,
         onRefreshGoogleTasks = onRefreshGoogleTasks,
+        onSyncGoogleAccounts = onSyncGoogleAccounts,
         onDismissGoogleTasksError = onDismissGoogleTasksError,
         onDismissGoogleCalendarError = onDismissGoogleCalendarError,
         onExecuteSmartAction = onExecuteSmartAction,
@@ -251,7 +255,7 @@ fun CadenceRootScreen(
       FullMonthCalendarPane(
         uiState = uiState,
         onSelectDate = onSelectDate,
-        onEventClick = onOpenEventInGoogleCalendar,
+        onEventClick = onEditEventInGoogleCalendar,
         modifier = Modifier
           .weight(1f)
           .fillMaxHeight(),
@@ -272,11 +276,12 @@ fun CadenceRootScreen(
       onSearchQueryChange = onSearchQueryChange,
       onConnectGoogleCalendar = onRequestCalendarPermission,
       onRequestContactsPermission = onRequestContactsPermission,
-      onOpenEventInGoogleCalendar = onOpenEventInGoogleCalendar,
+      onOpenEventInGoogleCalendar = onEditEventInGoogleCalendar,
       onCreateEventInGoogleCalendar = { onCreateEventInGoogleCalendar(null) },
       onOpenGoogleTasks = onOpenGoogleTasks,
       onConnectGoogleTasks = onConnectGoogleTasks,
       onRefreshGoogleTasks = onRefreshGoogleTasks,
+      onSyncGoogleAccounts = onSyncGoogleAccounts,
       onDismissGoogleTasksError = onDismissGoogleTasksError,
       onDismissGoogleCalendarError = onDismissGoogleCalendarError,
       onExecuteSmartAction = onExecuteSmartAction,
@@ -367,6 +372,34 @@ fun CadenceRootScreen(
     )
   }
 
+  uiState.editingEvent?.let { event ->
+    val zone = ZoneId.systemDefault()
+    val start = Instant.ofEpochMilli(event.startMillis).atZone(zone)
+    val editorTask = TaskItem(
+      id = event.id,
+      title = event.title,
+      notes = event.description,
+      dueDate = start.toLocalDate(),
+      dueTime = if (event.allDay) null else start.toLocalTime(),
+      isCompleted = false,
+      listName = event.calendarName,
+      createdAtMillis = event.startMillis,
+    )
+    TaskEditorBottomSheet(
+      task = editorTask,
+      event = event,
+      smartActionExtractor = smartActionExtractor,
+      onDismiss = onCloseEventEditor,
+      onSave = { _, _, _, _, _ -> },
+      onDelete = {},
+      onExecuteSmartAction = onExecuteSmartAction,
+      use24HourFormat = uiState.preferences.use24HourFormat,
+      onSaveEvent = onSaveEvent,
+      eventEditError = uiState.eventEditError,
+      isSavingEvent = uiState.isSavingEvent,
+    )
+  }
+
   if (uiState.isCreateTaskListOpen) {
     CreateTaskListBottomSheet(
       onDismiss = onCloseCreateTaskList,
@@ -396,6 +429,7 @@ private fun CadenceSidebarShell(
   onOpenGoogleTasks: (TaskItem?) -> Unit,
   onConnectGoogleTasks: () -> Unit,
   onRefreshGoogleTasks: () -> Unit,
+  onSyncGoogleAccounts: () -> Unit,
   onDismissGoogleTasksError: () -> Unit,
   onDismissGoogleCalendarError: () -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
@@ -472,7 +506,7 @@ private fun CadenceSidebarShell(
               onConnectGoogleCalendar = onConnectGoogleCalendar,
               onRequestContactsPermission = onRequestContactsPermission,
               onConnectGoogleTasks = onConnectGoogleTasks,
-              onRefreshGoogleTasks = onRefreshGoogleTasks,
+              onSyncGoogleAccounts = onSyncGoogleAccounts,
               onDismissGoogleTasksError = onDismissGoogleTasksError,
               onDismissGoogleCalendarError = onDismissGoogleCalendarError,
               onToggleCalendarVisibility = onToggleCalendarVisibility,

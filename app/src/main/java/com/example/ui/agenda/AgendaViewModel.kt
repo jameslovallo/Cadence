@@ -88,6 +88,9 @@ data class AgendaUiState(
     smartActions = emptyList(),
   ),
   val editingTask: TaskItem? = null,
+  val editingEvent: CalendarEvent? = null,
+  val eventEditError: String? = null,
+  val isSavingEvent: Boolean = false,
   val isCreateTaskListOpen: Boolean = false,
 )
 
@@ -123,6 +126,9 @@ class AgendaViewModel(
     val quickAddManualCalendarId: Long? = null,
     val quickAddManualTaskList: TaskListInfo? = null,
     val editingTask: TaskItem? = null,
+    val editingEvent: CalendarEvent? = null,
+    val eventEditError: String? = null,
+    val isSavingEvent: Boolean = false,
     val isCreateTaskListOpen: Boolean = false,
   )
 
@@ -284,6 +290,9 @@ class AgendaViewModel(
       quickAddSelectedTaskList = resolvedTaskList,
       quickAddDraft = draft,
       editingTask = state.editingTask,
+      editingEvent = state.editingEvent,
+      eventEditError = state.eventEditError,
+      isSavingEvent = state.isSavingEvent,
       isCreateTaskListOpen = state.isCreateTaskListOpen,
     )
   }.stateIn(
@@ -448,6 +457,7 @@ class AgendaViewModel(
         hasCalendarPermission = true,
         calendarError = null,
         googleCalendarNeedsReauthorization = false,
+        eventEditError = null,
       )
     }
   }
@@ -772,6 +782,63 @@ class AgendaViewModel(
 
   fun closeTaskEditor() {
     internalState.update { it.copy(editingTask = null) }
+  }
+
+  fun openEventEditor(event: CalendarEvent) {
+    internalState.update {
+      it.copy(
+        editingTask = null,
+        editingEvent = event,
+        eventEditError = null,
+        isSavingEvent = false,
+      )
+    }
+  }
+
+  fun closeEventEditor() {
+    internalState.update {
+      it.copy(editingEvent = null, eventEditError = null, isSavingEvent = false)
+    }
+  }
+
+  fun saveEvent(event: CalendarEvent, updatedEvent: CalendarEvent) {
+    val token = googleCalendarAccessToken
+    if (token.isNullOrBlank()) {
+      internalState.update {
+        it.copy(eventEditError = "Connect Google Calendar before editing events.")
+      }
+      return
+    }
+    internalState.update { it.copy(isSavingEvent = true, eventEditError = null) }
+    viewModelScope.launch {
+      runCatching { calendarRepository.updateEvent(event, updatedEvent) }
+        .onSuccess {
+          internalState.update {
+            it.copy(
+              editingEvent = null,
+              eventEditError = null,
+              isSavingEvent = false,
+              calendarError = null,
+            )
+          }
+          refreshTrigger.update { it + 1 }
+        }
+        .onFailure { error ->
+          val needsReauthorization = error is GoogleCalendarAuthorizationException
+          if (needsReauthorization) {
+            googleCalendarAccessToken = null
+            calendarRepository.setAccessToken(null)
+          }
+          internalState.update {
+            it.copy(
+              hasCalendarPermission = it.hasCalendarPermission && !needsReauthorization,
+              eventEditError = error.message ?: "Unable to save this Google Calendar event.",
+              isSavingEvent = false,
+              googleCalendarNeedsReauthorization = needsReauthorization,
+            )
+          }
+        }
+    }
   }
 
   fun saveTask(

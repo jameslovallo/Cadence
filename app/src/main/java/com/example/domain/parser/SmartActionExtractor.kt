@@ -70,7 +70,11 @@ class SmartActionExtractor(
 
     // 2. Physical location navigation (ignore pure meeting URLs or raw dial-in strings)
     val cleanLocation = stripUrls(location).trim().trim(',', ';', '-')
-    if (cleanLocation.isNotBlank() && !isDialInOnly(cleanLocation)) {
+    if (
+      cleanLocation.isNotBlank() &&
+      !isBlacklistedLocation(cleanLocation) &&
+      !isDialInOnly(cleanLocation)
+    ) {
       val shortLabel = cleanLocation.substringBefore(",").trim().ifBlank { "Navigate" }
       addUnique(
         SmartAction.NavigateLocation(
@@ -263,8 +267,29 @@ class SmartActionExtractor(
     return stripped.isEmpty() || stripped.equals("phone", ignoreCase = true)
   }
 
+  private fun isBlacklistedLocation(text: String): Boolean {
+    val normalized = LOCATION_PUNCTUATION_REGEX.replace(text.lowercase(), " ")
+      .trim()
+      .replace(WHITESPACE_REGEX, " ")
+    return normalized in BLACKLISTED_LOCATION_LABELS
+  }
+
   companion object {
     private val URL_REGEX = Regex("""https?://[^\s<>()"]+""", RegexOption.IGNORE_CASE)
+    private val LOCATION_PUNCTUATION_REGEX = Regex("[^\\p{L}\\p{N}]+")
+    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val BLACKLISTED_LOCATION_LABELS = setOf(
+      "microsoft teams meeting",
+      "teams meeting",
+      "zoom meeting",
+      "google meet",
+      "online",
+      "online meeting",
+      "virtual",
+      "video call",
+      "conference call",
+      "conference room 4b",
+    )
     private val EMAIL_REGEX =
       Regex("""\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b""")
     private val ISO_DATE_REGEX = Regex("""\b\d{4}-\d{1,2}-\d{1,2}\b""")

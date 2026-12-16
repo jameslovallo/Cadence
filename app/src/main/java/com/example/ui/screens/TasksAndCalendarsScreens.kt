@@ -559,7 +559,7 @@ fun SettingsScreen(
   onConnectGoogleCalendar: () -> Unit,
   onRequestContactsPermission: () -> Unit,
   onConnectGoogleTasks: () -> Unit,
-  onRefreshGoogleTasks: () -> Unit,
+  onSyncGoogleAccounts: () -> Unit,
   onDismissGoogleTasksError: () -> Unit = {},
   onDismissGoogleCalendarError: () -> Unit = {},
   onToggleCalendarVisibility: (Long) -> Unit,
@@ -632,10 +632,10 @@ fun SettingsScreen(
             }
             GoogleTasksAccountRow(
               isConnected = uiState.isGoogleTasksConnected,
-              isSyncing = uiState.isSyncingGoogleTasks,
+              isSyncing = uiState.isSyncingGoogleTasks || uiState.isLoadingEvents,
               errorMessage = uiState.googleTasksError,
               onConnect = onConnectGoogleTasks,
-              onRefresh = onRefreshGoogleTasks,
+              onSync = onSyncGoogleAccounts,
               onDismissError = onDismissGoogleTasksError,
             )
             if (!uiState.hasContactsPermission) {
@@ -907,6 +907,7 @@ private fun EventFilterRow(
       keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
       modifier = Modifier
         .weight(1f)
+        .height(48.dp)
         .focusRequester(focusRequester)
         .onFocusChanged { isFocused = it.isFocused }
         .testTag("event_filter_input_${filter.id}"),
@@ -921,7 +922,7 @@ private fun EventFilterRow(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
           .widthIn(min = 104.dp, max = 144.dp)
-          .height(56.dp)
+          .height(48.dp)
           .testTag("event_filter_calendar_dropdown_${filter.id}"),
       ) {
         Row(
@@ -1007,7 +1008,7 @@ private fun GoogleTasksAccountRow(
   isSyncing: Boolean,
   errorMessage: String?,
   onConnect: () -> Unit,
-  onRefresh: () -> Unit,
+  onSync: () -> Unit,
   onDismissError: () -> Unit,
 ) {
   Column(
@@ -1022,10 +1023,10 @@ private fun GoogleTasksAccountRow(
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Column(modifier = Modifier.weight(1f)) {
-        Text("Google Tasks", style = MaterialTheme.typography.bodyLarge)
+        Text("Google Tasks & Calendar", style = MaterialTheme.typography.bodyLarge)
         Text(
           text = errorMessage ?: if (isConnected) {
-            "Synced with your Google Tasks lists"
+            "Sync connected Google Tasks lists and Google Calendar events"
           } else {
             "Connect your Google account to display existing Google Tasks"
           },
@@ -1036,8 +1037,8 @@ private fun GoogleTasksAccountRow(
       if (isSyncing) {
         CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
       } else if (isConnected) {
-        OutlinedButton(onClick = onRefresh) {
-          Text(if (errorMessage != null) "Retry" else "Sync")
+        OutlinedButton(onClick = onSync) {
+          Text("Sync Tasks & Calendar")
         }
       } else {
         Button(

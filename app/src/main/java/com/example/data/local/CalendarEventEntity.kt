@@ -1,7 +1,9 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import com.example.domain.model.CalendarEvent
+import org.json.JSONArray
 
 @Entity(tableName = "calendar_events", primaryKeys = ["id", "startMillis"])
 data class CalendarEventEntity(
@@ -19,6 +21,7 @@ data class CalendarEventEntity(
   val googleCalendarId: String? = null,
   val googleEventId: String? = null,
   val googleHtmlLink: String? = null,
+  @ColumnInfo(defaultValue = "'[]'") val attendeesJson: String = "[]",
 ) {
   fun toDomain(): CalendarEvent =
     CalendarEvent(
@@ -35,6 +38,10 @@ data class CalendarEventEntity(
       googleCalendarId = googleCalendarId,
       googleEventId = googleEventId,
       googleHtmlLink = googleHtmlLink,
+      attendees = runCatching {
+        val json = JSONArray(attendeesJson)
+        List(json.length()) { index -> json.optString(index) }.filter { it.isNotBlank() }
+      }.getOrDefault(emptyList()),
     )
 
   companion object {
@@ -54,6 +61,7 @@ data class CalendarEventEntity(
         googleCalendarId = event.googleCalendarId,
         googleEventId = event.googleEventId,
         googleHtmlLink = event.googleHtmlLink,
+        attendeesJson = JSONArray(event.attendees).toString(),
       )
   }
 }
