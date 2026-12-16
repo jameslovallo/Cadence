@@ -64,7 +64,22 @@ data class CalendarAccountInfo(
   val colorInt: Int,
   val isVisible: Boolean = true,
   val googleCalendarId: String? = null,
+  val isPrimary: Boolean = false,
+  val canEdit: Boolean = true,
 )
+
+fun orderEditableCalendars(
+  calendars: List<CalendarAccountInfo>,
+  defaultCalendarId: Long? = null,
+): List<CalendarAccountInfo> {
+  val editable = calendars.filter { it.canEdit }
+  if (editable.size <= 1) return editable
+  val effectiveDefaultId = editable.firstOrNull { it.isPrimary }?.id
+    ?: defaultCalendarId?.takeIf { id -> editable.any { it.id == id } }
+    ?: return editable
+  val defaultCalendar = editable.first { it.id == effectiveDefaultId }
+  return listOf(defaultCalendar) + editable.filterNot { it.id == effectiveDefaultId }
+}
 
 data class CalendarEvent(
   val id: Long,
@@ -92,7 +107,6 @@ data class CalendarEvent(
 enum class CreationMode {
   EVENT,
   TASK,
-  BIRTHDAY,
 }
 
 data class CalendarEventColorOption(

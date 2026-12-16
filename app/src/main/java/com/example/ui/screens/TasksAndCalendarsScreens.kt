@@ -535,6 +535,7 @@ fun SettingsScreen(
   onSetUse24HourFormat: (Boolean) -> Unit,
   onSetShowWeekNumbers: (Boolean) -> Unit,
   onSetUseOriginalCalendarColors: (Boolean) -> Unit = {},
+  onSetDefaultCalendarId: (Long) -> Unit = {},
   onAddCalendarEventFilter: (Long, String) -> Unit = { _, _ -> },
   onUpdateCalendarEventFilter: (String, Long, String) -> Unit = { _, _, _ -> },
   onRemoveCalendarEventFilter: (String) -> Unit = {},
@@ -680,6 +681,21 @@ fun SettingsScreen(
                     )
                   }
                 }
+                val editableCalendars = remember(uiState.calendars) {
+                  uiState.calendars.filter { it.canEdit }
+                }
+                if (uiState.calendars.none { it.isPrimary } && editableCalendars.isNotEmpty()) {
+                  HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                  )
+                  DefaultCalendarPickerRow(
+                    editableCalendars = editableCalendars,
+                    selectedDefaultCalendarId = uiState.preferences.defaultCalendarId,
+                    onSelectDefaultCalendarId = onSetDefaultCalendarId,
+                  )
+                }
               }
             }
           }
@@ -732,6 +748,105 @@ fun SettingsScreen(
               switchTestTag = "use_original_calendar_colors_switch",
             )
           }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun DefaultCalendarPickerRow(
+  editableCalendars: List<CalendarAccountInfo>,
+  selectedDefaultCalendarId: Long?,
+  onSelectDefaultCalendarId: (Long) -> Unit,
+) {
+  var isExpanded by remember { mutableStateOf(false) }
+  val selectedCalendar = editableCalendars.firstOrNull { it.id == selectedDefaultCalendarId }
+    ?: editableCalendars.first()
+
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("default_calendar_row"),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween,
+  ) {
+    Text(
+      text = "Default calendar",
+      style = MaterialTheme.typography.bodyLarge,
+      modifier = Modifier
+        .weight(1f)
+        .padding(end = 12.dp),
+    )
+    Box {
+      Surface(
+        onClick = { isExpanded = true },
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+          .widthIn(min = 120.dp, max = 180.dp)
+          .heightIn(min = 48.dp)
+          .testTag("default_calendar_dropdown"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Box(
+            modifier = Modifier
+              .size(10.dp)
+              .clip(CircleShape)
+              .background(rememberEventAccentColor(selectedCalendar.colorInt)),
+          )
+          Text(
+            text = selectedCalendar.displayName,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+          )
+          Icon(
+            imageVector = Icons.Outlined.KeyboardArrowDown,
+            contentDescription = "Choose default calendar",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      }
+
+      DropdownMenu(
+        expanded = isExpanded,
+        onDismissRequest = { isExpanded = false },
+      ) {
+        editableCalendars.forEach { cal ->
+          DropdownMenuItem(
+            text = {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Box(
+                  modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(rememberEventAccentColor(cal.colorInt)),
+                )
+                Text(
+                  text = cal.displayName,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            },
+            onClick = {
+              isExpanded = false
+              onSelectDefaultCalendarId(cal.id)
+            },
+            modifier = Modifier.testTag("default_calendar_option_${cal.id}"),
+          )
         }
       }
     }

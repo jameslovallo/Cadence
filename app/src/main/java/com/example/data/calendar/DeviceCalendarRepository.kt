@@ -178,6 +178,8 @@ class DeviceCalendarRepository(
         CalendarContract.Calendars.ACCOUNT_NAME,
         CalendarContract.Calendars.CALENDAR_COLOR,
         CalendarContract.Calendars.VISIBLE,
+        CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
+        CalendarContract.Calendars.IS_PRIMARY,
       )
       val calendars = mutableListOf<CalendarAccountInfo>()
       runCatching {
@@ -193,11 +195,19 @@ class DeviceCalendarRepository(
           val accountIdx = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.ACCOUNT_NAME)
           val colorIdx = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.CALENDAR_COLOR)
           val visibleIdx = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.VISIBLE)
+          val accessIdx = cursor.getColumnIndex(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL)
+          val primaryIdx = cursor.getColumnIndex(CalendarContract.Calendars.IS_PRIMARY)
 
           while (cursor.moveToNext()) {
             val id = cursor.getLong(idIdx)
             val systemVisible = cursor.getInt(visibleIdx) == 1
             if (systemVisible) {
+              val accessLevel = if (accessIdx >= 0) {
+                cursor.getInt(accessIdx)
+              } else {
+                CalendarContract.Calendars.CAL_ACCESS_OWNER
+              }
+              val isPrimary = primaryIdx >= 0 && cursor.getInt(primaryIdx) == 1
               calendars.add(
                 CalendarAccountInfo(
                   id = id,
@@ -205,6 +215,8 @@ class DeviceCalendarRepository(
                   accountName = cursor.getString(accountIdx).orEmpty(),
                   colorInt = cursor.getInt(colorIdx),
                   isVisible = id !in hiddenCalendarIds,
+                  isPrimary = isPrimary,
+                  canEdit = accessLevel >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR,
                 )
               )
             }

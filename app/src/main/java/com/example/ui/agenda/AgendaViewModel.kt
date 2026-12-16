@@ -208,7 +208,7 @@ class AgendaViewModel(
       remoteLists = gtState.lists,
       customLists = prefs.customTaskLists,
       preferredOrder = prefs.taskListOrder,
-      localTasks = rawLocalTasks,
+      allTasks = gtState.tasks + rawLocalTasks,
       isGoogleTasksConnected = gtState.isConnected,
     )
     latestTaskLists = availableTaskLists
@@ -482,7 +482,7 @@ class AgendaViewModel(
     remoteLists: List<TaskListInfo>,
     customLists: List<String>,
     preferredOrder: List<String>,
-    localTasks: List<TaskItem>,
+    allTasks: List<TaskItem>,
     isGoogleTasksConnected: Boolean,
   ): List<TaskListInfo> {
     val combined = mutableListOf<TaskListInfo>()
@@ -504,10 +504,10 @@ class AgendaViewModel(
         combined.add(TaskListInfo(name = cleanName, isGoogleList = false))
       }
     }
-    for (task in localTasks) {
+    for (task in allTasks) {
       val cleanName = task.listName.trim().ifBlank { "My Tasks" }
       if (seenNames.add(cleanName.lowercase())) {
-        combined.add(TaskListInfo(name = cleanName, isGoogleList = false))
+        combined.add(TaskListInfo(id = task.remoteListId, name = cleanName, isGoogleList = task.remoteListId != null))
       }
     }
     if (preferredOrder.isEmpty()) return combined
@@ -1266,6 +1266,12 @@ class AgendaViewModel(
   fun setUseOriginalCalendarColors(useOriginal: Boolean) {
     viewModelScope.launch {
       preferencesRepository.setUseOriginalCalendarColors(useOriginal)
+    }
+  }
+
+  fun setDefaultCalendarId(calendarId: Long?) {
+    viewModelScope.launch {
+      preferencesRepository.setDefaultCalendarId(calendarId)
     }
   }
 

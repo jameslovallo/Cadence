@@ -390,6 +390,12 @@ class RestGoogleCalendarRepository(
           val displayName = item.optString("summaryOverride")
             .ifBlank { item.optString("summary") }
             .ifBlank { googleCalendarId }
+          val isPrimary = item.optBoolean("primary", false)
+          val accessRole = item.optString("accessRole").trim().lowercase()
+          val canEdit = when (accessRole) {
+            "reader", "freebusyreader" -> false
+            else -> !isSubscribedCalendarId(googleCalendarId)
+          }
           calendars.add(
             CalendarAccountInfo(
               id = stableId("calendar:$googleCalendarId"),
@@ -397,6 +403,8 @@ class RestGoogleCalendarRepository(
               accountName = "Google Calendar",
               colorInt = parseColor(item.optString("backgroundColor")),
               googleCalendarId = googleCalendarId,
+              isPrimary = isPrimary,
+              canEdit = canEdit,
             ),
           )
         }
@@ -404,6 +412,14 @@ class RestGoogleCalendarRepository(
       pageToken = json.optString("nextPageToken").takeIf { it.isNotBlank() }
     } while (pageToken != null)
     return calendars
+  }
+
+  private fun isSubscribedCalendarId(calendarId: String): Boolean {
+    val lower = calendarId.trim().lowercase()
+    return lower.contains("#group.v.calendar.google.com") ||
+      lower.contains("holiday.calendar.google.com") ||
+      lower.contains("import.calendar.google.com") ||
+      lower.startsWith("addressbook#")
   }
 
   private fun executeGet(url: HttpUrl, token: String): JSONObject {

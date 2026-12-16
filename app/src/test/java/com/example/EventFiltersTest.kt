@@ -10,6 +10,7 @@ import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.CalendarEventFilter
 import com.example.domain.model.TaskItem
+import com.example.domain.model.orderEditableCalendars
 import com.example.domain.model.shouldIgnoreCalendarEvent
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.agenda.AgendaViewModel
@@ -128,6 +129,38 @@ class EventFiltersTest {
       repo.setUseOriginalCalendarColors(false)
       assertFalse(repo.preferences.first().useOriginalCalendarColors)
     }
+  }
+
+  @Test
+  fun `user preferences persists defaultCalendarId and orderEditableCalendars excludes subscribed calendars`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = UserPreferencesRepository(context)
+
+    withTimeout(10_000) {
+      repo.setDefaultCalendarId(null)
+      assertEquals(null, repo.preferences.first().defaultCalendarId)
+
+      repo.setDefaultCalendarId(22L)
+      assertEquals(22L, repo.preferences.first().defaultCalendarId)
+    }
+
+    val subscribed = CalendarAccountInfo(1L, "Holidays", "", 0, canEdit = false)
+    val secondary = CalendarAccountInfo(2L, "Family", "", 0, isPrimary = false, canEdit = true)
+    val personal = CalendarAccountInfo(3L, "Personal", "", 0, isPrimary = true, canEdit = true)
+
+    // API primary wins over manual default and excludes subscribed calendars
+    val apiPrimaryOrdered = orderEditableCalendars(
+      calendars = listOf(subscribed, secondary, personal),
+      defaultCalendarId = 2L,
+    )
+    assertEquals(listOf(3L, 2L), apiPrimaryOrdered.map { it.id })
+
+    // When API provides no primary calendar, manual default moves to first
+    val manualDefaultOrdered = orderEditableCalendars(
+      calendars = listOf(subscribed, secondary, personal.copy(isPrimary = false)),
+      defaultCalendarId = 3L,
+    )
+    assertEquals(listOf(3L, 2L), manualDefaultOrdered.map { it.id })
   }
 
   @Test

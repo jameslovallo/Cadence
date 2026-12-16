@@ -1366,14 +1366,16 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `schedule editor modal switches between Event, Task, and Birthday modes and creates events`() {
+  fun `schedule editor modal excludes removed fields and subscribed calendars, aligns left, and uses Google Tasks style picker`() {
     val calendars = listOf(
       CalendarAccountInfo(
         id = 1L,
-        displayName = "My calendar",
+        displayName = "Holidays",
         accountName = "user@gmail.com",
-        colorInt = 0xFF039BE5.toInt(),
-        googleCalendarId = "primary",
+        colorInt = 0xFF0B8043.toInt(),
+        googleCalendarId = "en.usa#holiday@group.v.calendar.google.com",
+        isPrimary = false,
+        canEdit = false,
       ),
       CalendarAccountInfo(
         id = 2L,
@@ -1381,15 +1383,28 @@ class ExampleRobolectricTest {
         accountName = "user@work.com",
         colorInt = 0xFF7986CB.toInt(),
         googleCalendarId = "work@group.calendar.google.com",
+        isPrimary = false,
+        canEdit = true,
+      ),
+      CalendarAccountInfo(
+        id = 3L,
+        displayName = "My calendar",
+        accountName = "user@gmail.com",
+        colorInt = 0xFF039BE5.toInt(),
+        googleCalendarId = "primary",
+        isPrimary = true,
+        canEdit = true,
       ),
     )
+    // Ordered just like TasksScreen (custom order: Shopping first, then My Tasks)
     val taskLists = listOf(
-      TaskListInfo(id = "gt_default", name = "My Tasks"),
       TaskListInfo(id = "gt_shop", name = "Shopping"),
+      TaskListInfo(id = "gt_default", name = "My Tasks"),
     )
     val refDate = LocalDate.of(2026, 12, 16)
     var createdCalendar: CalendarAccountInfo? = null
     var createdEvent: CalendarEvent? = null
+    var savedTaskListName: String? = null
 
     composeTestRule.setContent {
       CadenceTheme(dynamicColor = false) {
@@ -1406,53 +1421,193 @@ class ExampleRobolectricTest {
             createdCalendar = cal
             createdEvent = event
           },
-          onSaveTask = { _, _, _, _, _, _, _ -> },
+          onSaveTask = { _, _, _, _, _, listName, _ ->
+            savedTaskListName = listName
+          },
           onSaveNewTaskWithSubtasks = { _, _, _, _, _, _, _ -> },
         )
       }
     }
 
     composeTestRule.waitForIdle()
-    // Event mode displays type chips, calendar selector chips, all-day switch, start/end rows, timezone, repeat
+    // Event and Task modes exist; Birthday mode is removed
     composeTestRule.onNodeWithTag("editor_type_event").assertIsDisplayed()
     composeTestRule.onNodeWithTag("editor_type_task").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("editor_type_birthday").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("editor_calendar_chips_row").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("editor_calendar_chip_2").performClick()
-    composeTestRule.onNodeWithTag("editor_all_day_switch").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("editor_start_date_button").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("editor_end_date_button").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("editor_timezone_row").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("editor_repeat_row").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("editor_type_birthday").assertDoesNotExist()
 
-    // Switch to Task mode and back to Event mode
+    // Timezone, color override, visibility, and busy/free rows are removed
+    composeTestRule.onNodeWithTag("editor_timezone_row").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("editor_color_row").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("editor_visibility_row").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("editor_availability_row").assertDoesNotExist()
+
+    // Subscribed calendar (id = 1) is excluded; API primary calendar (id = 3) is first
+    composeTestRule.onNodeWithTag("editor_calendar_chip_1").assertDoesNotExist()
+    val primaryChipBounds = composeTestRule.onNodeWithTag("editor_calendar_chip_3").getUnclippedBoundsInRoot()
+    val workChipBounds = composeTestRule.onNodeWithTag("editor_calendar_chip_2").getUnclippedBoundsInRoot()
+    assertTrue("Primary calendar should be the first option", primaryChipBounds.left.value < workChipBounds.left.value)
+
+    // Title, Event/Task buttons, and calendar chips are flush left (not indented 56.dp)
+    val titleBounds = composeTestRule.onNodeWithTag("task_editor_title_input").getUnclippedBoundsInRoot()
+    val typeRowBounds = composeTestRule.onNodeWithTag("editor_type_row").getUnclippedBoundsInRoot()
+    assertEquals(titleBounds.left.value, typeRowBounds.left.value, 2f)
+    assertEquals(titleBounds.left.value, primaryChipBounds.left.value, 2f)
+
+    // Add location appears before Add people
+    val locationBounds = composeTestRule.onNodeWithTag("event_editor_location_input").performScrollTo().getUnclippedBoundsInRoot()
+    val peopleBounds = composeTestRule.onNodeWithTag("editor_add_people_row").performScrollTo().getUnclippedBoundsInRoot()
+    assertTrue("Add location should appear before Add people", locationBounds.bottom.value <= peopleBounds.top.value + 1f)
+
+    // Switch to Task mode and verify flush-left Google Tasks style list selector & TasksScreen order
     composeTestRule.onNodeWithTag("editor_type_task").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("editor_calendar_chips_row").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("task_editor_list_selector").performScrollTo().assertIsDisplayed()
+    val taskListSelector = composeTestRule.onNodeWithTag("task_editor_list_selector")
+    taskListSelector.assertIsDisplayed()
+    val taskListBounds = taskListSelector.getUnclippedBoundsInRoot()
+    assertEquals(titleBounds.left.value, taskListBounds.left.value, 6f)
 
-    // Switch to Birthday mode (sets Yearly repeat and hides time rows)
-    composeTestRule.onNodeWithTag("editor_type_birthday").performClick()
+    taskListSelector.performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Yearly").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("task_list_picker_sheet").assertIsDisplayed()
+    val shoppingBounds = composeTestRule.onNodeWithTag("task_list_option_Shopping").getUnclippedBoundsInRoot()
+    val myTasksBounds = composeTestRule.onNodeWithTag("task_list_option_My Tasks").getUnclippedBoundsInRoot()
+    assertTrue("Picker options should follow Tasks screen order", shoppingBounds.top.value < myTasksBounds.top.value)
 
-    // Switch back to Event mode, enter title + location, toggle availability to Free, and save
+    composeTestRule.onNodeWithTag("task_list_option_My Tasks").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("task_editor_title_input").performTextInput("Buy milk")
+    composeTestRule.onNodeWithTag("task_save_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("My Tasks", savedTaskListName)
+
+    // Switch back to Event mode and save using default primary calendar
     composeTestRule.onNodeWithTag("editor_type_event").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("task_editor_title_input").performTextInput("Design sync")
     composeTestRule.onNodeWithTag("event_editor_location_input").performScrollTo().performTextInput("Room 4A")
-    composeTestRule.onNodeWithTag("editor_availability_row").performScrollTo().performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Free").assertIsDisplayed()
-
     composeTestRule.onNodeWithTag("event_save_button").performClick()
     composeTestRule.waitForIdle()
 
-    assertEquals("Work", createdCalendar?.displayName)
-    assertEquals("Design sync", createdEvent?.title)
+    assertEquals("My calendar", createdCalendar?.displayName)
+    assertEquals("Buy milk", createdEvent?.title)
     assertEquals("Room 4A", createdEvent?.location)
-    assertEquals("transparent", createdEvent?.transparency)
-    assertFalse(createdEvent?.allDay ?: true)
+  }
+
+  @Test
+  fun `subscribed calendar events open read-only and settings offers default calendar fallback only when API lacks primary`() {
+    val today = LocalDate.of(2026, 12, 16)
+    val subscribedCal = CalendarAccountInfo(
+      id = 10L,
+      displayName = "US Holidays",
+      accountName = "Google Calendar",
+      colorInt = 0xFF0B8043.toInt(),
+      googleCalendarId = "en.usa#holiday@group.v.calendar.google.com",
+      isPrimary = false,
+      canEdit = false,
+    )
+    val workCal = CalendarAccountInfo(
+      id = 20L,
+      displayName = "Work",
+      accountName = "Google Calendar",
+      colorInt = 0xFF7986CB.toInt(),
+      googleCalendarId = "work@group.calendar.google.com",
+      isPrimary = false,
+      canEdit = true,
+    )
+    val personalCal = CalendarAccountInfo(
+      id = 30L,
+      displayName = "Personal",
+      accountName = "Google Calendar",
+      colorInt = 0xFF039BE5.toInt(),
+      googleCalendarId = "personal@group.calendar.google.com",
+      isPrimary = false,
+      canEdit = true,
+    )
+    val holidayEvent = CalendarEvent(
+      id = 999L,
+      calendarId = 10L,
+      calendarName = "US Holidays",
+      title = "Holiday",
+      description = "",
+      location = "",
+      startMillis = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+      endMillis = today.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+      allDay = true,
+      colorInt = 0xFF0B8043.toInt(),
+      googleCalendarId = subscribedCal.googleCalendarId,
+      googleEventId = "holiday_1",
+    )
+
+    var hasPrimary by mutableStateOf(false)
+    var defaultCalendarId by mutableStateOf<Long?>(null)
+    var editingEvent by mutableStateOf<CalendarEvent?>(holidayEvent)
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        val cals = listOf(
+          subscribedCal,
+          workCal,
+          personalCal.copy(isPrimary = hasPrimary),
+        )
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            currentSection = AppSection.SETTINGS,
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+            calendars = cals,
+            editingEvent = editingEvent,
+            preferences = UserPreferences(defaultCalendarId = defaultCalendarId),
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onEditEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onCloseEditor = { editingEvent = null },
+          onDeleteTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+          onSetDefaultCalendarId = { defaultCalendarId = it },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    // Subscribed calendar event is read-only: no Save or Delete button
+    composeTestRule.onNodeWithTag("editor_subscribed_readonly_banner").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("event_save_button").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("event_delete_button").assertDoesNotExist()
+
+    // Dismiss modal and pick fallback default calendar in Settings
+    composeTestRule.onNodeWithTag("editor_close_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("default_calendar_dropdown").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("default_calendar_option_10").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("default_calendar_option_30").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(30L, defaultCalendarId)
+
+    // When API reports a primary calendar, the fallback setting is hidden
+    hasPrimary = true
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("default_calendar_dropdown").assertDoesNotExist()
   }
 
   @Test

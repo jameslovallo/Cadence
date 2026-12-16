@@ -3,6 +3,7 @@ package com.example.data.prefs
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -26,6 +27,7 @@ data class UserPreferences(
   val taskListOrder: List<String> = emptyList(),
   val collapsedTaskLists: Set<String> = emptySet(),
   val useOriginalCalendarColors: Boolean = false,
+  val defaultCalendarId: Long? = null,
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -45,6 +47,7 @@ class UserPreferencesRepository(private val context: Context) {
       taskListOrder = decodeStringList(prefs[KEY_TASK_LIST_ORDER]),
       collapsedTaskLists = prefs[KEY_COLLAPSED_TASK_LISTS] ?: emptySet(),
       useOriginalCalendarColors = prefs[KEY_USE_ORIGINAL_CALENDAR_COLORS] ?: false,
+      defaultCalendarId = prefs[KEY_DEFAULT_CALENDAR_ID],
     )
   }
 
@@ -62,6 +65,16 @@ class UserPreferencesRepository(private val context: Context) {
 
   suspend fun setUseOriginalCalendarColors(useOriginal: Boolean) {
     context.dataStore.edit { it[KEY_USE_ORIGINAL_CALENDAR_COLORS] = useOriginal }
+  }
+
+  suspend fun setDefaultCalendarId(calendarId: Long?) {
+    context.dataStore.edit { prefs ->
+      if (calendarId == null) {
+        prefs.remove(KEY_DEFAULT_CALENDAR_ID)
+      } else {
+        prefs[KEY_DEFAULT_CALENDAR_ID] = calendarId
+      }
+    }
   }
 
   suspend fun toggleCalendarVisibility(calendarId: Long) {
@@ -156,6 +169,7 @@ class UserPreferencesRepository(private val context: Context) {
     private val KEY_TASK_LIST_ORDER = stringPreferencesKey("task_list_order")
     private val KEY_COLLAPSED_TASK_LISTS = stringSetPreferencesKey("collapsed_task_lists")
     private val KEY_USE_ORIGINAL_CALENDAR_COLORS = booleanPreferencesKey("use_original_calendar_colors")
+    private val KEY_DEFAULT_CALENDAR_ID = longPreferencesKey("default_calendar_id")
 
     internal fun encodeStringList(items: List<String>): String {
       val array = JSONArray()

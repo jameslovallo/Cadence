@@ -28,19 +28,15 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.Notes
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.EventBusy
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Schedule
@@ -48,8 +44,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -85,12 +79,12 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.CreationMode
-import com.example.domain.model.GoogleCalendarEventColors
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
 import com.example.domain.model.TaskListInfo
 import com.example.domain.model.TaskNotesCodec
 import com.example.domain.model.formatRecurrenceLabel
+import com.example.domain.model.orderEditableCalendars
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.theme.rememberEventAccentColor
 import java.time.Instant
@@ -112,6 +106,7 @@ fun ScheduleEditorBottomSheet(
   task: TaskItem? = null,
   event: CalendarEvent? = null,
   calendars: List<CalendarAccountInfo> = emptyList(),
+  defaultCalendarId: Long? = null,
   taskLists: List<TaskListInfo> = emptyList(),
   hasCalendarPermission: Boolean = true,
   smartActionExtractor: SmartActionExtractor,
@@ -171,7 +166,6 @@ fun ScheduleEditorBottomSheet(
     mutableStateOf(
       when {
         event != null -> event.allDay
-        initialMode == CreationMode.BIRTHDAY -> true
         task != null && task.id != 0L -> task.dueTime == null
         else -> false
       },
@@ -210,30 +204,22 @@ fun ScheduleEditorBottomSheet(
     )
   }
 
-  var timeZoneId by remember(sessionKey) {
-    mutableStateOf(event?.timeZoneId ?: systemZone.id)
-  }
   var recurrenceRule by remember(sessionKey) {
     mutableStateOf(
       when {
         event != null -> event.recurrenceRule
-        initialMode == CreationMode.BIRTHDAY -> "Yearly"
         task != null -> task.recurrenceRule
         else -> null
       },
     )
   }
 
-  var selectedCalendarId by remember(sessionKey, calendars) {
-    mutableStateOf(
-      event?.calendarId
-        ?: calendars.firstOrNull { it.isVisible }?.id
-        ?: calendars.firstOrNull()?.id,
-    )
+  val orderedEditableCalendars = remember(calendars, defaultCalendarId) {
+    orderEditableCalendars(calendars, defaultCalendarId)
   }
-  var colorId by remember(sessionKey) { mutableStateOf(event?.colorId) }
-  var visibility by remember(sessionKey) { mutableStateOf(event?.visibility) }
-  var transparency by remember(sessionKey) { mutableStateOf(event?.transparency ?: "opaque") }
+  var selectedCalendarId by remember(sessionKey) {
+    mutableStateOf(event?.calendarId ?: orderedEditableCalendars.firstOrNull()?.id)
+  }
 
   var attendees by remember(sessionKey) { mutableStateOf(event?.attendees.orEmpty()) }
   var isPeopleExpanded by remember(sessionKey) { mutableStateOf(event?.attendees?.isNotEmpty() == true) }
@@ -245,8 +231,7 @@ fun ScheduleEditorBottomSheet(
       task?.listName?.ifBlank { null } ?: taskLists.firstOrNull()?.name ?: "My Tasks",
     )
   }
-  var isListMenuExpanded by remember { mutableStateOf(false) }
-  var isVisibilityMenuExpanded by remember { mutableStateOf(false) }
+  var showTaskListPicker by remember { mutableStateOf(false) }
 
   var newSubtaskTitle by remember(sessionKey) { mutableStateOf("") }
   var pendingSubtasks by remember(sessionKey) { mutableStateOf(emptyList<String>()) }
@@ -256,32 +241,28 @@ fun ScheduleEditorBottomSheet(
   var showStartTimePicker by remember { mutableStateOf(false) }
   var showEndTimePicker by remember { mutableStateOf(false) }
   var showRepeatDialog by remember { mutableStateOf(false) }
-  var showColorDialog by remember { mutableStateOf(false) }
-  var showTimeZoneDialog by remember { mutableStateOf(false) }
 
   val isTaskMode = activeMode == CreationMode.TASK
-  val isBirthdayMode = activeMode == CreationMode.BIRTHDAY
   val isEventMode = activeMode == CreationMode.EVENT
 
-  val selectedCalendar = remember(calendars, selectedCalendarId, event) {
-    calendars.firstOrNull { it.id == selectedCalendarId }
-      ?: event?.let {
-        CalendarAccountInfo(
-          id = it.calendarId,
-          displayName = it.calendarName.ifBlank { "Calendar" },
+  val selectedCalendar = remember(calendars, orderedEditableCalendars, selectedCalendarId, event) {
+    if (event != null) {
+      calendars.firstOrNull { it.id == event.calendarId }
+        ?: CalendarAccountInfo(
+          id = event.calendarId,
+          displayName = event.calendarName.ifBlank { "Calendar" },
           accountName = "",
-          colorInt = it.colorInt,
-          googleCalendarId = it.googleCalendarId,
+          colorInt = event.colorInt,
+          googleCalendarId = event.googleCalendarId,
         )
-      }
+    } else {
+      orderedEditableCalendars.firstOrNull { it.id == selectedCalendarId }
+        ?: orderedEditableCalendars.firstOrNull()
+    }
   }
-  val effectiveCalendarColorInt = selectedCalendar?.colorInt ?: event?.colorInt ?: 0
-  val activeColorOption = GoogleCalendarEventColors.findById(colorId)
-  val dotColor = if (activeColorOption != null) {
-    Color(activeColorOption.colorInt)
-  } else {
-    rememberEventAccentColor(effectiveCalendarColorInt)
-  }
+
+  val isSubscribedReadOnly = event != null && selectedCalendar?.canEdit == false
+  val isEventEditable = !isSubscribedReadOnly && (event != null || calendars.isEmpty() || orderedEditableCalendars.isNotEmpty())
 
   val liveActions = remember(title, notes, isTaskMode) {
     if (isTaskMode) smartActionExtractor.extractForTask(title, notes) else emptyList()
@@ -297,9 +278,6 @@ fun ScheduleEditorBottomSheet(
         if (endDate.isBefore(startDate)) endDate = startDate!!
         if (startTime == null) startTime = LocalTime.of(9, 0)
         endTime = startTime!!.plusHours(1)
-        if (recurrenceRule.equals("Yearly", ignoreCase = true) || recurrenceRule == "RRULE:FREQ=YEARLY") {
-          recurrenceRule = null
-        }
       }
       CreationMode.TASK -> {
         val currentStart = startTime
@@ -308,12 +286,6 @@ fun ScheduleEditorBottomSheet(
         } else if (currentStart == null) {
           startTime = lastNonNullTaskTime
         }
-      }
-      CreationMode.BIRTHDAY -> {
-        isAllDay = true
-        if (startDate == null) startDate = selectedDate
-        endDate = startDate!!
-        recurrenceRule = "Yearly"
       }
     }
   }
@@ -369,13 +341,10 @@ fun ScheduleEditorBottomSheet(
         )
       }
     } else {
-      val zone = runCatching { ZoneId.of(timeZoneId) }.getOrDefault(systemZone)
+      if (!isEventEditable) return
+      val zone = event?.timeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: systemZone
       val effectiveStartDate = startDate ?: selectedDate
-      val effectiveEndDate = if (isBirthdayMode) {
-        effectiveStartDate
-      } else {
-        maxOf(endDate, effectiveStartDate)
-      }
+      val effectiveEndDate = maxOf(endDate, effectiveStartDate)
       val effectiveStartTime = startTime ?: LocalTime.of(9, 0)
       val effectiveEndTime = endTime
       val startMillis = if (isAllDay) {
@@ -393,34 +362,34 @@ fun ScheduleEditorBottomSheet(
           candidate
         }
       }
-      val targetCalendar = selectedCalendar ?: calendars.firstOrNull()
+      val targetCalendar = selectedCalendar ?: orderedEditableCalendars.firstOrNull()
       val baseEvent = event ?: CalendarEvent(
         id = 0L,
         calendarId = targetCalendar?.id ?: 0L,
         calendarName = targetCalendar?.displayName.orEmpty(),
         title = title.trim(),
         description = notes.trim(),
-        location = if (isBirthdayMode) "" else location.trim(),
+        location = location.trim(),
         startMillis = startMillis,
         endMillis = endMillis,
         allDay = isAllDay,
-        colorInt = activeColorOption?.colorInt ?: targetCalendar?.colorInt ?: 0,
+        colorInt = targetCalendar?.colorInt ?: 0,
         googleCalendarId = targetCalendar?.googleCalendarId,
       )
       val finalEvent = baseEvent.copy(
         title = title.trim(),
         description = notes.trim(),
-        location = if (isBirthdayMode) "" else location.trim(),
+        location = location.trim(),
         startMillis = startMillis,
         endMillis = endMillis,
         allDay = isAllDay,
-        colorInt = activeColorOption?.colorInt ?: targetCalendar?.colorInt ?: baseEvent.colorInt,
-        attendees = if (isBirthdayMode) emptyList() else attendees,
+        colorInt = targetCalendar?.colorInt ?: baseEvent.colorInt,
+        attendees = attendees,
         recurrenceRule = recurrenceRule,
-        colorId = colorId,
-        timeZoneId = if (isAllDay) null else timeZoneId,
-        visibility = if (isBirthdayMode) null else visibility,
-        transparency = if (isBirthdayMode) null else transparency,
+        colorId = event?.colorId,
+        timeZoneId = if (isAllDay) null else event?.timeZoneId,
+        visibility = event?.visibility,
+        transparency = event?.transparency,
       )
       if (event != null) {
         onSaveEvent(event, finalEvent)
@@ -438,6 +407,19 @@ fun ScheduleEditorBottomSheet(
           finalEvent,
         )
       }
+    }
+  }
+
+  val selectableLists = remember(taskLists, selectedListName) {
+    val base = if (taskLists.isEmpty()) {
+      listOf(TaskListInfo(name = selectedListName.ifBlank { "My Tasks" }))
+    } else {
+      taskLists
+    }
+    if (base.any { it.name.equals(selectedListName, ignoreCase = true) }) {
+      base
+    } else {
+      base + TaskListInfo(name = selectedListName)
     }
   }
 
@@ -520,20 +502,12 @@ fun ScheduleEditorBottomSheet(
     )
   }
 
-  if (showColorDialog) {
-    EditorEventColorDialog(
-      selectedColorId = colorId,
-      defaultCalendarColorInt = effectiveCalendarColorInt,
-      onSelectColorId = { colorId = it },
-      onDismiss = { showColorDialog = false },
-    )
-  }
-
-  if (showTimeZoneDialog) {
-    EditorTimeZoneDialog(
-      selectedZoneId = timeZoneId,
-      onSelectZoneId = { timeZoneId = it },
-      onDismiss = { showTimeZoneDialog = false },
+  if (showTaskListPicker) {
+    TaskListPickerBottomSheet(
+      taskLists = selectableLists,
+      selectedListName = selectedListName,
+      onSelectList = { chosen -> selectedListName = chosen.name },
+      onDismiss = { showTaskListPicker = false },
     )
   }
 
@@ -583,7 +557,7 @@ fun ScheduleEditorBottomSheet(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
-          } else if (!isTaskMode && event != null && event.googleEventId != null) {
+          } else if (!isTaskMode && event != null && event.googleEventId != null && isEventEditable) {
             IconButton(
               onClick = { onDeleteEvent(event) },
               enabled = !isSavingEvent,
@@ -597,18 +571,38 @@ fun ScheduleEditorBottomSheet(
             }
           }
 
-          Button(
-            onClick = { handleSave() },
-            enabled = title.isNotBlank() && !isSavingEvent,
-            shape = CircleShape,
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
-            modifier = Modifier.testTag(if (isTaskMode) "task_save_button" else "event_save_button"),
-          ) {
-            Text(
-              text = if (isSavingEvent) "Saving…" else "Save",
-              style = MaterialTheme.typography.labelLarge,
-            )
+          if (isTaskMode || isEventEditable) {
+            Button(
+              onClick = { handleSave() },
+              enabled = title.isNotBlank() && !isSavingEvent,
+              shape = CircleShape,
+              contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+              modifier = Modifier.testTag(if (isTaskMode) "task_save_button" else "event_save_button"),
+            ) {
+              Text(
+                text = if (isSavingEvent) "Saving…" else "Save",
+                style = MaterialTheme.typography.labelLarge,
+              )
+            }
           }
+        }
+      }
+
+      if (!isTaskMode && isSubscribedReadOnly) {
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceContainerHigh,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .testTag("editor_subscribed_readonly_banner"),
+        ) {
+          Text(
+            text = "Subscribed calendar • Read-only",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+          )
         }
       }
 
@@ -642,22 +636,24 @@ fun ScheduleEditorBottomSheet(
         }
       }
 
-      // Title + Event/Task/Birthday Type Switcher aligned at 56.dp
+      // Title + Event/Task Type Switcher (flush left at 16.dp, not indented)
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(start = 56.dp, end = 20.dp, top = 4.dp, bottom = 14.dp),
+          .padding(horizontal = 16.dp)
+          .padding(top = 4.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         ModalInlineTextField(
           value = title,
-          onValueChange = { title = it },
+          onValueChange = { if (isTaskMode || isEventEditable) title = it },
           placeholder = "Add title",
           textStyle = MaterialTheme.typography.headlineSmall.copy(
             color = MaterialTheme.colorScheme.onSurface,
           ),
           placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
           singleLine = true,
+          readOnly = !isTaskMode && !isEventEditable,
           keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Sentences,
             imeAction = ImeAction.Next,
@@ -678,7 +674,6 @@ fun ScheduleEditorBottomSheet(
               val label = when (mode) {
                 CreationMode.EVENT -> "Event"
                 CreationMode.TASK -> "Task"
-                CreationMode.BIRTHDAY -> "Birthday"
               }
               FilterChip(
                 selected = selected,
@@ -728,16 +723,16 @@ fun ScheduleEditorBottomSheet(
 
       ModalSectionDivider()
 
-      // Calendar Chips Strip (Event / Birthday modes)
+      // Calendar Chips Strip (Event mode) or Google Tasks-style List Selector (Task mode) — flush left
       if (!isTaskMode) {
         val visibleCalendarChips = if (event != null && selectedCalendar != null) {
           listOf(selectedCalendar)
         } else {
-          calendars
+          orderedEditableCalendars
         }
         if (visibleCalendarChips.isNotEmpty()) {
           LazyRow(
-            contentPadding = PaddingValues(start = 56.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.testTag("editor_calendar_chips_row"),
           ) {
@@ -784,11 +779,26 @@ fun ScheduleEditorBottomSheet(
             }
           }
           ModalSectionDivider()
+        } else if (event == null && calendars.isNotEmpty()) {
+          Text(
+            text = "Only subscribed calendars are connected; events can only be added to editable calendars.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 12.dp)
+              .testTag("editor_no_editable_calendars"),
+          )
+          ModalSectionDivider()
         } else if (!hasCalendarPermission) {
-          ModalIconRow(
-            icon = Icons.Outlined.PeopleOutline,
-            onClick = onRequestCalendarPermission,
-            modifier = Modifier.testTag("editor_connect_calendar_row"),
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 52.dp)
+              .clickable(onClick = onRequestCalendarPermission)
+              .padding(horizontal = 16.dp, vertical = 10.dp)
+              .testTag("editor_connect_calendar_row"),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
               text = "Connect Google Calendar to pick a calendar",
@@ -798,9 +808,54 @@ fun ScheduleEditorBottomSheet(
           }
           ModalSectionDivider()
         }
+      } else {
+        val canChangeList = task?.isSubtask != true && selectableLists.isNotEmpty()
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Surface(
+            onClick = { if (canChangeList) showTaskListPicker = true },
+            enabled = canChangeList,
+            shape = RoundedCornerShape(10.dp),
+            color = Color.Transparent,
+            modifier = Modifier
+              .heightIn(min = 48.dp)
+              .testTag("task_editor_list_selector"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Text(
+                text = selectedListName,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (canChangeList) {
+                  MaterialTheme.colorScheme.primary
+                } else {
+                  MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              if (canChangeList) {
+                Icon(
+                  imageVector = Icons.Filled.ArrowDropDown,
+                  contentDescription = "Choose task list",
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(20.dp),
+                )
+              }
+            }
+          }
+        }
+        ModalSectionDivider()
       }
 
-      // Schedule Block: All-day switch, Start/End dates & times, Timezone, Repeat
+      // Schedule Block: All-day switch, Start/End dates & times, Repeat
       Column(modifier = Modifier.fillMaxWidth()) {
         ModalIconRow(icon = Icons.Outlined.Schedule) {
           Row(
@@ -815,6 +870,7 @@ fun ScheduleEditorBottomSheet(
             )
             Switch(
               checked = isAllDay,
+              enabled = isTaskMode || isEventEditable,
               onCheckedChange = { checked ->
                 isAllDay = checked
                 if (isTaskMode) {
@@ -854,6 +910,7 @@ fun ScheduleEditorBottomSheet(
           },
           isTimePlaceholder = isTaskMode && startTime == null,
           showTime = !isAllDay,
+          enabled = isTaskMode || isEventEditable,
           onDateClick = { showStartDatePicker = true },
           onTimeClick = { showStartTimePicker = true },
           dateTag = "editor_start_date_button",
@@ -872,6 +929,7 @@ fun ScheduleEditorBottomSheet(
             timeText = formatLocalTime(endTime, use24HourFormat),
             isTimePlaceholder = false,
             showTime = !isAllDay,
+            enabled = isEventEditable,
             onDateClick = { showEndDatePicker = true },
             onTimeClick = { showEndTimePicker = true },
             dateTag = "editor_end_date_button",
@@ -879,31 +937,10 @@ fun ScheduleEditorBottomSheet(
           )
         }
 
-        // Timezone row (Event mode when not all-day)
-        AnimatedVisibility(
-          visible = isEventMode && !isAllDay,
-          enter = androidx.compose.animation.expandVertically(spring()),
-          exit = androidx.compose.animation.shrinkVertically(spring()),
-        ) {
-          ModalIconRow(
-            icon = Icons.Outlined.Public,
-            onClick = { showTimeZoneDialog = true },
-            modifier = Modifier.testTag("editor_timezone_row"),
-          ) {
-            Text(
-              text = formatTimeZoneDisplayName(timeZoneId),
-              style = MaterialTheme.typography.bodyLarge,
-              color = MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-        }
-
         // Repeat row (All modes)
         ModalIconRow(
           icon = Icons.Outlined.Repeat,
-          onClick = { showRepeatDialog = true },
+          onClick = if (isTaskMode || isEventEditable) ({ showRepeatDialog = true }) else null,
           modifier = Modifier.testTag("editor_repeat_row"),
         ) {
           Text(
@@ -934,78 +971,6 @@ fun ScheduleEditorBottomSheet(
               .fillMaxWidth()
               .testTag("task_editor_notes_input"),
           )
-        }
-
-        ModalSectionDivider()
-
-        // Task List Selector Row
-        val selectableLists = remember(taskLists, selectedListName) {
-          val base = if (taskLists.isEmpty()) {
-            listOf(TaskListInfo(name = selectedListName.ifBlank { "My Tasks" }))
-          } else {
-            taskLists
-          }
-          if (base.any { it.name.equals(selectedListName, ignoreCase = true) }) {
-            base
-          } else {
-            base + TaskListInfo(name = selectedListName)
-          }
-        }
-        val canChangeList = selectableLists.size > 1 && task?.isSubtask != true
-        Box(modifier = Modifier.fillMaxWidth()) {
-          ModalIconRow(
-            icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
-            onClick = if (canChangeList) ({ isListMenuExpanded = true }) else null,
-            modifier = Modifier.testTag("task_editor_list_selector"),
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-              Text(
-                text = selectedListName,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-              )
-              if (canChangeList) {
-                Icon(
-                  imageVector = Icons.Outlined.KeyboardArrowDown,
-                  contentDescription = "Choose task list",
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.size(20.dp),
-                )
-              }
-            }
-          }
-          DropdownMenu(
-            expanded = isListMenuExpanded,
-            onDismissRequest = { isListMenuExpanded = false },
-          ) {
-            selectableLists.forEach { listOption ->
-              DropdownMenuItem(
-                text = { Text(listOption.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                trailingIcon = if (listOption.name.equals(selectedListName, ignoreCase = true)) {
-                  {
-                    Icon(
-                      imageVector = Icons.Filled.Check,
-                      contentDescription = "Selected",
-                      modifier = Modifier.size(18.dp),
-                    )
-                  }
-                } else {
-                  null
-                },
-                onClick = {
-                  selectedListName = listOption.name
-                  isListMenuExpanded = false
-                },
-              )
-            }
-          }
         }
 
         if (task?.isSubtask != true) {
@@ -1170,48 +1135,32 @@ fun ScheduleEditorBottomSheet(
             }
           }
         }
-      } else if (isBirthdayMode) {
-        // Birthday: Event Color + Description
-        ModalIconRow(
-          leadingContent = {
-            Box(
-              modifier = Modifier
-                .size(16.dp)
-                .clip(CircleShape)
-                .background(dotColor),
-            )
-          },
-          onClick = { showColorDialog = true },
-          modifier = Modifier.testTag("editor_color_row"),
-        ) {
-          Text(
-            text = activeColorOption?.name ?: "Default color",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-        }
+      } else {
+        // Event Mode Sections: Location, People, Description
 
-        ModalSectionDivider()
-
-        ModalIconRow(icon = Icons.AutoMirrored.Outlined.Notes) {
+        // Add location (shown before Add people)
+        ModalIconRow(icon = Icons.Outlined.Place) {
           ModalInlineTextField(
-            value = notes,
-            onValueChange = { notes = it },
-            placeholder = "Add description",
+            value = location,
+            onValueChange = { if (isEventEditable) location = it },
+            placeholder = "Add location",
             textStyle = MaterialTheme.typography.bodyLarge.copy(
               color = MaterialTheme.colorScheme.onSurface,
             ),
             placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-            singleLine = false,
-            minLines = 1,
-            maxLines = 4,
+            singleLine = true,
+            readOnly = !isEventEditable,
+            keyboardOptions = KeyboardOptions(
+              capitalization = KeyboardCapitalization.Sentences,
+              imeAction = ImeAction.Next,
+            ),
             modifier = Modifier
               .fillMaxWidth()
-              .testTag("task_editor_notes_input"),
+              .testTag("event_editor_location_input"),
           )
         }
-      } else {
-        // Event Mode Sections: People, Location, Color, Description, Visibility, Busy/Free
+
+        ModalSectionDivider()
 
         // Add people
         Column(
@@ -1221,7 +1170,7 @@ fun ScheduleEditorBottomSheet(
         ) {
           ModalIconRow(
             icon = Icons.Outlined.PeopleOutline,
-            onClick = { isPeopleExpanded = !isPeopleExpanded },
+            onClick = if (isEventEditable) ({ isPeopleExpanded = !isPeopleExpanded }) else null,
             modifier = Modifier.testTag("editor_add_people_row"),
           ) {
             Text(
@@ -1235,7 +1184,7 @@ fun ScheduleEditorBottomSheet(
             )
           }
 
-          AnimatedVisibility(visible = isPeopleExpanded || attendees.isNotEmpty()) {
+          AnimatedVisibility(visible = (isPeopleExpanded && isEventEditable) || attendees.isNotEmpty()) {
             Column(
               modifier = Modifier
                 .fillMaxWidth()
@@ -1249,116 +1198,82 @@ fun ScheduleEditorBottomSheet(
                 ) {
                   attendees.forEach { email ->
                     AssistChip(
-                      onClick = { attendees = attendees.filterNot { it.equals(email, ignoreCase = true) } },
+                      onClick = {
+                        if (isEventEditable) {
+                          attendees = attendees.filterNot { it.equals(email, ignoreCase = true) }
+                        }
+                      },
+                      enabled = isEventEditable,
                       label = { Text(email, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                      trailingIcon = {
-                        Icon(
-                          imageVector = Icons.Outlined.Close,
-                          contentDescription = "Remove $email",
-                          modifier = Modifier.size(16.dp),
-                        )
+                      trailingIcon = if (isEventEditable) {
+                        {
+                          Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Remove $email",
+                            modifier = Modifier.size(16.dp),
+                          )
+                        }
+                      } else {
+                        null
                       },
                       modifier = Modifier.testTag("event_invitee_${email.hashCode()}"),
                     )
                   }
                 }
               }
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                Surface(
-                  color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                  shape = RoundedCornerShape(12.dp),
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                  modifier = Modifier.weight(1f),
+              if (isEventEditable) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                  ModalInlineTextField(
-                    value = inviteeInput,
-                    onValueChange = {
-                      inviteeInput = it
-                      inviteeError = null
-                    },
-                    placeholder = "name@example.com",
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                      color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                      capitalization = KeyboardCapitalization.None,
-                      imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { submitInvitees() }),
-                    modifier = Modifier
-                      .fillMaxWidth()
-                      .padding(horizontal = 12.dp, vertical = 10.dp)
-                      .testTag("event_invitee_input"),
+                  Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.weight(1f),
+                  ) {
+                    ModalInlineTextField(
+                      value = inviteeInput,
+                      onValueChange = {
+                        inviteeInput = it
+                        inviteeError = null
+                      },
+                      placeholder = "name@example.com",
+                      textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                      ),
+                      placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                      singleLine = true,
+                      keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        imeAction = ImeAction.Done,
+                      ),
+                      keyboardActions = KeyboardActions(onDone = { submitInvitees() }),
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("event_invitee_input"),
+                    )
+                  }
+                  IconButton(
+                    onClick = { submitInvitees() },
+                    enabled = inviteeInput.isNotBlank(),
+                    modifier = Modifier.testTag("event_add_invitee_button"),
+                  ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Add invitee")
+                  }
+                }
+                inviteeError?.let { error ->
+                  Text(
+                    text = error,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
                   )
                 }
-                IconButton(
-                  onClick = { submitInvitees() },
-                  enabled = inviteeInput.isNotBlank(),
-                  modifier = Modifier.testTag("event_add_invitee_button"),
-                ) {
-                  Icon(Icons.Rounded.Add, contentDescription = "Add invitee")
-                }
-              }
-              inviteeError?.let { error ->
-                Text(
-                  text = error,
-                  color = MaterialTheme.colorScheme.error,
-                  style = MaterialTheme.typography.bodySmall,
-                )
               }
             }
           }
-        }
-
-        ModalSectionDivider()
-
-        // Add location
-        ModalIconRow(icon = Icons.Outlined.Place) {
-          ModalInlineTextField(
-            value = location,
-            onValueChange = { location = it },
-            placeholder = "Add location",
-            textStyle = MaterialTheme.typography.bodyLarge.copy(
-              color = MaterialTheme.colorScheme.onSurface,
-            ),
-            placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(
-              capitalization = KeyboardCapitalization.Sentences,
-              imeAction = ImeAction.Next,
-            ),
-            modifier = Modifier
-              .fillMaxWidth()
-              .testTag("event_editor_location_input"),
-          )
-        }
-
-        ModalSectionDivider()
-
-        // Event color
-        ModalIconRow(
-          leadingContent = {
-            Box(
-              modifier = Modifier
-                .size(16.dp)
-                .clip(CircleShape)
-                .background(dotColor),
-            )
-          },
-          onClick = { showColorDialog = true },
-          modifier = Modifier.testTag("editor_color_row"),
-        ) {
-          Text(
-            text = activeColorOption?.name ?: "Default color",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
         }
 
         ModalSectionDivider()
@@ -1367,7 +1282,7 @@ fun ScheduleEditorBottomSheet(
         ModalIconRow(icon = Icons.AutoMirrored.Outlined.Notes) {
           ModalInlineTextField(
             value = notes,
-            onValueChange = { notes = it },
+            onValueChange = { if (isEventEditable) notes = it },
             placeholder = "Add description",
             textStyle = MaterialTheme.typography.bodyLarge.copy(
               color = MaterialTheme.colorScheme.onSurface,
@@ -1376,71 +1291,10 @@ fun ScheduleEditorBottomSheet(
             singleLine = false,
             minLines = 1,
             maxLines = 4,
+            readOnly = !isEventEditable,
             modifier = Modifier
               .fillMaxWidth()
               .testTag("task_editor_notes_input"),
-          )
-        }
-
-        ModalSectionDivider()
-
-        // Visibility
-        val currentVisibilityLabel = VISIBILITY_OPTIONS.firstOrNull {
-          it.first.equals(visibility, ignoreCase = true)
-        }?.second ?: "Default visibility"
-        Box(modifier = Modifier.fillMaxWidth()) {
-          ModalIconRow(
-            icon = Icons.Outlined.LockOpen,
-            onClick = { isVisibilityMenuExpanded = true },
-            modifier = Modifier.testTag("editor_visibility_row"),
-          ) {
-            Text(
-              text = currentVisibilityLabel,
-              style = MaterialTheme.typography.bodyLarge,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-          }
-          DropdownMenu(
-            expanded = isVisibilityMenuExpanded,
-            onDismissRequest = { isVisibilityMenuExpanded = false },
-          ) {
-            VISIBILITY_OPTIONS.forEach { (value, label) ->
-              DropdownMenuItem(
-                text = { Text(label) },
-                trailingIcon = if (value == visibility) {
-                  {
-                    Icon(
-                      imageVector = Icons.Filled.Check,
-                      contentDescription = "Selected",
-                      modifier = Modifier.size(18.dp),
-                    )
-                  }
-                } else {
-                  null
-                },
-                onClick = {
-                  visibility = value
-                  isVisibilityMenuExpanded = false
-                },
-              )
-            }
-          }
-        }
-
-        ModalSectionDivider()
-
-        // Availability (Busy / Free)
-        ModalIconRow(
-          icon = Icons.Outlined.EventBusy,
-          onClick = {
-            transparency = if (transparency == "transparent") "opaque" else "transparent"
-          },
-          modifier = Modifier.testTag("editor_availability_row"),
-        ) {
-          Text(
-            text = if (transparency == "transparent") "Free" else "Busy",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
           )
         }
       }
@@ -1463,6 +1317,7 @@ private fun DateTimeInlineRow(
   timeText: String,
   isTimePlaceholder: Boolean,
   showTime: Boolean,
+  enabled: Boolean = true,
   onDateClick: () -> Unit,
   onTimeClick: () -> Unit,
   dateTag: String,
@@ -1479,7 +1334,7 @@ private fun DateTimeInlineRow(
       modifier = Modifier
         .heightIn(min = 48.dp)
         .clip(RoundedCornerShape(10.dp))
-        .clickable(role = Role.Button, onClick = onDateClick)
+        .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onDateClick) else Modifier)
         .padding(end = 12.dp)
         .testTag(dateTag),
       contentAlignment = Alignment.CenterStart,
@@ -1500,7 +1355,7 @@ private fun DateTimeInlineRow(
         modifier = Modifier
           .heightIn(min = 48.dp)
           .clip(RoundedCornerShape(10.dp))
-          .clickable(role = Role.Button, onClick = onTimeClick)
+          .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onTimeClick) else Modifier)
           .padding(horizontal = 4.dp)
           .testTag(timeTag),
         contentAlignment = Alignment.CenterEnd,
@@ -1571,6 +1426,7 @@ private fun ModalInlineTextField(
   singleLine: Boolean = true,
   minLines: Int = 1,
   maxLines: Int = if (singleLine) 1 else 6,
+  readOnly: Boolean = false,
   keyboardOptions: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
   keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
@@ -1581,6 +1437,7 @@ private fun ModalInlineTextField(
     singleLine = singleLine,
     minLines = minLines,
     maxLines = maxLines,
+    readOnly = readOnly,
     keyboardOptions = keyboardOptions,
     keyboardActions = keyboardActions,
     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),

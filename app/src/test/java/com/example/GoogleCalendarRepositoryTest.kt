@@ -46,8 +46,14 @@ class GoogleCalendarRepositoryTest {
 
     val calendars = repository.loadCalendars(emptySet())
     assertEquals(3, calendars.size)
-    assertEquals("Subscribed override", calendars.first { it.googleCalendarId == SUBSCRIBED_CALENDAR }.displayName)
-    assertTrue(calendars.first { it.googleCalendarId == SUBSCRIBED_CALENDAR }.isVisible)
+    val primary = calendars.first { it.googleCalendarId == PRIMARY_CALENDAR }
+    assertTrue(primary.isPrimary)
+    assertTrue(primary.canEdit)
+    val subscribed = calendars.first { it.googleCalendarId == SUBSCRIBED_CALENDAR }
+    assertEquals("Subscribed override", subscribed.displayName)
+    assertTrue(subscribed.isVisible)
+    assertFalse(subscribed.isPrimary)
+    assertFalse(subscribed.canEdit)
     assertTrue(calendars.any { it.googleCalendarId == HIDDEN_CALENDAR })
 
     val events = repository.loadEvents(
@@ -300,12 +306,12 @@ class GoogleCalendarRepositoryTest {
     val body = when {
       path.endsWith("calendarList") && request.url.queryParameter("pageToken") == null -> """
         {"items":[
-          {"id":"$PRIMARY_CALENDAR","summary":"Primary","backgroundColor":"#112233","selected":true},
-          {"id":"$SUBSCRIBED_CALENDAR","summary":"Subscribed","summaryOverride":"Subscribed override","selected":false,"hidden":true,"backgroundColor":"#445566"}
+          {"id":"$PRIMARY_CALENDAR","summary":"Primary","backgroundColor":"#112233","selected":true,"primary":true,"accessRole":"owner"},
+          {"id":"$SUBSCRIBED_CALENDAR","summary":"Subscribed","summaryOverride":"Subscribed override","selected":false,"hidden":true,"backgroundColor":"#445566","accessRole":"reader"}
         ],"nextPageToken":"calendar-page-2"}
       """.trimIndent()
       path.endsWith("calendarList") -> """
-        {"items":[{"id":"$HIDDEN_CALENDAR","summary":"Hidden","selected":false,"hidden":true}]}
+        {"items":[{"id":"$HIDDEN_CALENDAR","summary":"Hidden","selected":false,"hidden":true,"accessRole":"freeBusyReader"}]}
       """.trimIndent()
       path.endsWith("/events") -> when {
         request.url.pathSegments.getOrNull(3) == PRIMARY_CALENDAR &&
