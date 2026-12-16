@@ -222,8 +222,7 @@ class MainActivity : ComponentActivity() {
           val authRequest = AuthorizationRequest.builder()
             .setRequestedScopes(
               listOf(
-                Scope(RestGoogleCalendarRepository.GOOGLE_CALENDAR_LIST_SCOPE),
-                Scope(RestGoogleCalendarRepository.GOOGLE_CALENDAR_EVENTS_SCOPE),
+                Scope(RestGoogleCalendarRepository.GOOGLE_CALENDAR_SCOPE),
               ),
             )
             .build()
@@ -357,6 +356,7 @@ class MainActivity : ComponentActivity() {
           uiState.editingTask != null ||
           uiState.editingEvent != null ||
           uiState.isCreateTaskListOpen ||
+          uiState.isCreateCalendarOpen ||
           isSearchVisible
 
         Box(
@@ -461,6 +461,9 @@ class MainActivity : ComponentActivity() {
             onOpenCreateTaskList = viewModel::openCreateTaskList,
             onCloseCreateTaskList = viewModel::closeCreateTaskList,
             onCreateTaskList = viewModel::createTaskList,
+            onOpenCreateCalendar = viewModel::openCreateCalendar,
+            onCloseCreateCalendar = viewModel::closeCreateCalendar,
+            onCreateCalendar = viewModel::createCalendar,
             onOpenNewTaskInList = viewModel::openNewTaskInList,
             onToggleTaskListCollapsed = viewModel::toggleTaskListCollapsed,
             onReorderTaskLists = viewModel::setTaskListOrder,

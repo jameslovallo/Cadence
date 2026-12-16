@@ -111,3 +111,81 @@ fun CreateTaskListBottomSheet(
     }
   }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CreateCalendarBottomSheet(
+  onDismiss: () -> Unit,
+  onCreateCalendar: (String) -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var name by remember { mutableStateOf("") }
+  val focusRequester = remember { FocusRequester() }
+  val keyboardController = LocalSoftwareKeyboardController.current
+
+  fun submit() {
+    val clean = name.trim()
+    if (clean.isNotEmpty()) {
+      onCreateCalendar(clean)
+    }
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+  ) {
+    LaunchedEffect(Unit) {
+      focusRequester.requestFocus()
+      keyboardController?.show()
+    }
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp)
+        .padding(bottom = 28.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Text(
+        text = "New calendar",
+        style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+
+      OutlinedTextField(
+        value = name,
+        onValueChange = { name = it },
+        label = { Text("Calendar name") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+          capitalization = KeyboardCapitalization.Sentences,
+          imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { submit() }),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .focusRequester(focusRequester)
+          .testTag("new_calendar_name_input"),
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        TextButton(onClick = onDismiss) {
+          Text("Cancel")
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Button(
+          onClick = { submit() },
+          enabled = name.isNotBlank(),
+          modifier = Modifier.testTag("create_calendar_confirm_button"),
+        ) {
+          Text("Create")
+        }
+      }
+    }
+  }
+}

@@ -102,6 +102,7 @@ data class CalendarEvent(
   val timeZoneId: String? = null,
   val visibility: String? = null,
   val transparency: String? = null,
+  val isCancelled: Boolean = false,
 )
 
 enum class CreationMode {

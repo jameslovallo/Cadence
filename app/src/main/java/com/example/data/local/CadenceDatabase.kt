@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     GoogleTaskCacheEntity::class,
     GoogleTaskListCacheEntity::class,
   ],
-  version = 9,
+  version = 10,
   exportSchema = false,
 )
 abstract class CadenceDatabase : RoomDatabase() {
@@ -42,6 +42,7 @@ abstract class CadenceDatabase : RoomDatabase() {
           MIGRATION_6_7,
           MIGRATION_7_8,
           MIGRATION_8_9,
+          MIGRATION_9_10,
         ).build().also { instance = it }
       }
     }
@@ -147,6 +148,12 @@ abstract class CadenceDatabase : RoomDatabase() {
         db.execSQL("ALTER TABLE `calendar_events` ADD COLUMN `timeZoneId` TEXT DEFAULT NULL")
         db.execSQL("ALTER TABLE `calendar_events` ADD COLUMN `visibility` TEXT DEFAULT NULL")
         db.execSQL("ALTER TABLE `calendar_events` ADD COLUMN `transparency` TEXT DEFAULT NULL")
+      }
+    }
+
+    private val MIGRATION_9_10 = object : Migration(9, 10) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `calendar_events` ADD COLUMN `isCancelled` INTEGER NOT NULL DEFAULT 0")
       }
     }
   }

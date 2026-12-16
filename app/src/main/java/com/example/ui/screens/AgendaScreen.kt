@@ -97,6 +97,7 @@ import com.example.domain.model.organizeTasksWithSubtasks
 import com.example.domain.parser.SmartActionExtractor
 import com.example.ui.agenda.AgendaUiState
 import com.example.ui.agenda.AppSection
+import com.example.ui.components.CreateCalendarBottomSheet
 import com.example.ui.components.CreateTaskListBottomSheet
 import com.example.ui.components.EventAgendaRow
 import com.example.ui.components.FantasticalMonthGrid
@@ -166,6 +167,9 @@ fun CadenceRootScreen(
   onOpenCreateTaskList: () -> Unit = {},
   onCloseCreateTaskList: () -> Unit = {},
   onCreateTaskList: (String) -> Unit = {},
+  onOpenCreateCalendar: () -> Unit = {},
+  onCloseCreateCalendar: () -> Unit = {},
+  onCreateCalendar: (String) -> Unit = {},
   onOpenNewTaskInList: (TaskListInfo) -> Unit = { list ->
     onOpenTaskEditor(
       TaskItem(
@@ -229,6 +233,7 @@ fun CadenceRootScreen(
         onUpdateCalendarEventFilter = onUpdateCalendarEventFilter,
         onRemoveCalendarEventFilter = onRemoveCalendarEventFilter,
         onOpenCreateTaskList = onOpenCreateTaskList,
+        onOpenCreateCalendar = onOpenCreateCalendar,
         onOpenNewTaskInList = onOpenNewTaskInList,
         onToggleTaskListCollapsed = onToggleTaskListCollapsed,
         onReorderTaskLists = onReorderTaskLists,
@@ -290,6 +295,7 @@ fun CadenceRootScreen(
       onUpdateCalendarEventFilter = onUpdateCalendarEventFilter,
       onRemoveCalendarEventFilter = onRemoveCalendarEventFilter,
       onOpenCreateTaskList = onOpenCreateTaskList,
+      onOpenCreateCalendar = onOpenCreateCalendar,
       onOpenNewTaskInList = onOpenNewTaskInList,
       onToggleTaskListCollapsed = onToggleTaskListCollapsed,
       onReorderTaskLists = onReorderTaskLists,
@@ -356,6 +362,13 @@ fun CadenceRootScreen(
       onCreateList = onCreateTaskList,
     )
   }
+
+  if (uiState.isCreateCalendarOpen) {
+    CreateCalendarBottomSheet(
+      onDismiss = onCloseCreateCalendar,
+      onCreateCalendar = onCreateCalendar,
+    )
+  }
   }
 }
 
@@ -397,6 +410,7 @@ private fun CadenceSidebarShell(
   onUpdateCalendarEventFilter: (String, Long, String) -> Unit,
   onRemoveCalendarEventFilter: (String) -> Unit,
   onOpenCreateTaskList: () -> Unit,
+  onOpenCreateCalendar: () -> Unit,
   onOpenNewTaskInList: (TaskListInfo) -> Unit,
   onToggleTaskListCollapsed: (String) -> Unit,
   onReorderTaskLists: (List<String>) -> Unit,
@@ -460,6 +474,7 @@ private fun CadenceSidebarShell(
               onConnectGoogleTasks = onConnectGoogleTasks,
               onSyncGoogleAccounts = onSyncGoogleAccounts,
               onOpenGoogleCalendar = onOpenGoogleCalendar,
+              onOpenCreateCalendar = onOpenCreateCalendar,
               onDismissGoogleTasksError = onDismissGoogleTasksError,
               onDismissGoogleCalendarError = onDismissGoogleCalendarError,
               onToggleCalendarVisibility = onToggleCalendarVisibility,

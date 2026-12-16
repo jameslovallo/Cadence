@@ -133,7 +133,7 @@ class RestGoogleCalendarRepository(
           if (items != null) {
             for (index in 0 until items.length()) {
               val item = items.optJSONObject(index) ?: continue
-              if (item.optString("status") == "cancelled") continue
+              val isCancelled = item.optString("status").equals("cancelled", ignoreCase = true)
               val eventId = item.optString("id").takeIf { it.isNotBlank() } ?: continue
               val startObject = item.optJSONObject("start") ?: continue
               val endObject = item.optJSONObject("end") ?: continue
@@ -184,6 +184,7 @@ class RestGoogleCalendarRepository(
                   timeZoneId = startTimeZone,
                   visibility = visibility,
                   transparency = transparency,
+                  isCancelled = isCancelled,
                 ),
               )
             }
@@ -196,6 +197,41 @@ class RestGoogleCalendarRepository(
     }
     events.sortedBy { it.startMillis }
   }
+
+  override suspend fun createCalendar(title: String): CalendarAccountInfo =
+    withContext(Dispatchers.IO) {
+      val token = accessToken ?: throw GoogleCalendarAuthorizationException(
+        "Connect Google Calendar to create calendars.",
+      )
+      val cleanTitle = title.trim()
+      val body = JSONObject()
+        .put("summary", cleanTitle)
+        .put("timeZone", ZoneId.systemDefault().id)
+      val request = Request.Builder()
+        .url(EVENTS_BASE_URL.toHttpUrl())
+        .header("Authorization", "Bearer $token")
+        .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+        .build()
+      client.newCall(request).execute().use { response ->
+        handleMutationError("create calendar", response)
+        val responseJson = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
+        val createdId = responseJson?.optString("id")?.takeIf { it.isNotBlank() }
+          ?: "cal_${System.currentTimeMillis()}"
+        val summary = responseJson?.optString("summary")?.takeIf { it.isNotBlank() } ?: cleanTitle
+        val created = CalendarAccountInfo(
+          id = stableId("calendar:$createdId"),
+          displayName = summary,
+          accountName = "Google Calendar",
+          colorInt = 0xFF039BE5.toInt(),
+          isVisible = true,
+          googleCalendarId = createdId,
+          isPrimary = false,
+          canEdit = true,
+        )
+        lastLoadedCalendars = (lastLoadedCalendars + created).distinctBy { it.id }
+        created
+      }
+    }
 
   override suspend fun createEvent(
     googleCalendarId: String,
@@ -482,6 +518,7 @@ class RestGoogleCalendarRepository(
   }
 
   companion object {
+    const val GOOGLE_CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar"
     const val GOOGLE_CALENDAR_LIST_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
     const val GOOGLE_CALENDAR_EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events"
     private const val CALENDAR_LIST_URL = "https://www.googleapis.com/calendar/v3/users/me/calendarList"

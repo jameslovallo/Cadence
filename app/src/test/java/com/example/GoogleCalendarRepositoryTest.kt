@@ -61,16 +61,22 @@ class GoogleCalendarRepositoryTest {
       endDate = LocalDate.of(2026, 5, 10),
       hiddenCalendarIds = emptySet(),
     )
-    assertEquals(listOf("Timed occurrence", "All-day event", "Subscribed event"), events.map { it.title })
-    assertEquals(2, events.count { it.googleCalendarId == PRIMARY_CALENDAR })
+    assertEquals(
+      listOf("Timed occurrence", "Cancelled", "All-day event", "Subscribed event"),
+      events.map { it.title },
+    )
+    assertEquals(3, events.count { it.googleCalendarId == PRIMARY_CALENDAR })
     assertEquals(SUBSCRIBED_CALENDAR, events.last().googleCalendarId)
     assertEquals("instance_1", events.first().googleEventId)
+    assertFalse(events.first().isCancelled)
+    assertEquals("cancelled_1", events[1].googleEventId)
+    assertTrue(events[1].isCancelled)
     assertEquals("https://calendar.google.com/event/instance_1", events.first().googleHtmlLink)
     assertEquals(listOf("guest@example.com"), events.first().attendees)
-    assertTrue(events[1].allDay)
+    assertTrue(events[2].allDay)
     assertEquals(
       LocalDate.of(2026, 5, 5).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
-      events[1].startMillis,
+      events[2].startMillis,
     )
 
     val calendarListRequests = requests.filter { it.url.encodedPath.endsWith("calendarList") }
@@ -232,6 +238,44 @@ class GoogleCalendarRepositoryTest {
     assertEquals("DELETE", deleteRequest.method)
     assertEquals("work@example.com", deleteRequest.url.pathSegments[3])
     assertEquals("created-42", deleteRequest.url.pathSegments.last())
+  }
+
+  @Test
+  fun `creates secondary calendar through the Google Calendar API`() = runBlocking {
+    val requests = Collections.synchronizedList(mutableListOf<Request>())
+    val client = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val request = chain.request()
+        requests.add(request)
+        Response.Builder()
+          .request(request)
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body("""{"id":"project_cal@group.calendar.google.com","summary":"Project"}""".toResponseBody(JSON_MEDIA_TYPE))
+          .build()
+      }
+      .build()
+    val repository = RestGoogleCalendarRepository(
+      smartActionExtractor = SmartActionExtractor(NoOpContactMatcher, NoOpSystemEntityClassifier),
+      client = client,
+    )
+    repository.setAccessToken("calendar-token")
+
+    val created = repository.createCalendar("Project")
+
+    assertEquals("Project", created.displayName)
+    assertEquals("project_cal@group.calendar.google.com", created.googleCalendarId)
+    assertTrue(created.canEdit)
+    assertFalse(created.isPrimary)
+    val request = requests.single()
+    assertEquals("POST", request.method)
+    assertEquals("calendars", request.url.pathSegments.last())
+    assertEquals("Bearer calendar-token", request.header("Authorization"))
+    val buffer = Buffer()
+    request.body!!.writeTo(buffer)
+    val body = JSONObject(buffer.readUtf8())
+    assertEquals("Project", body.getString("summary"))
   }
 
   @Test

@@ -27,6 +27,7 @@ data class CalendarEventEntity(
   @ColumnInfo(defaultValue = "NULL") val timeZoneId: String? = null,
   @ColumnInfo(defaultValue = "NULL") val visibility: String? = null,
   @ColumnInfo(defaultValue = "NULL") val transparency: String? = null,
+  @ColumnInfo(defaultValue = "0") val isCancelled: Boolean = false,
 ) {
   fun toDomain(): CalendarEvent =
     CalendarEvent(
@@ -52,6 +53,7 @@ data class CalendarEventEntity(
       timeZoneId = timeZoneId,
       visibility = visibility,
       transparency = transparency,
+      isCancelled = isCancelled,
     )
 
   companion object {
@@ -77,6 +79,7 @@ data class CalendarEventEntity(
         timeZoneId = event.timeZoneId,
         visibility = event.visibility,
         transparency = event.transparency,
+        isCancelled = event.isCancelled,
       )
   }
 }

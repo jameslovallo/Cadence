@@ -649,7 +649,8 @@ private fun DayIndicatorDots(
   val darkTheme = LocalCadenceDarkTheme.current ?: isSystemInDarkTheme()
   val useOriginalCalendarColors = LocalUseOriginalCalendarColors.current
   val eventColors = events.map { event ->
-    eventAccentColor(event.colorInt, darkTheme, fallbackColor, useOriginalCalendarColors)
+    val resolved = eventAccentColor(event.colorInt, darkTheme, fallbackColor, useOriginalCalendarColors)
+    if (event.isCancelled) resolved.copy(alpha = 0.4f) else resolved
   }
   val neutralTaskColor = MaterialTheme.colorScheme.onSurfaceVariant
   val overdueTaskColor = MaterialTheme.colorScheme.error

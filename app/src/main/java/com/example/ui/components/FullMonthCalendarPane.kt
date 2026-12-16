@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.CalendarEvent
@@ -323,7 +324,7 @@ private fun FullCalendarEventPill(
       .fillMaxWidth()
       .height(20.dp)
       .clip(RoundedCornerShape(4.dp))
-      .background(accentColor.copy(alpha = 0.16f))
+      .background(accentColor.copy(alpha = if (event.isCancelled) 0.08f else 0.16f))
       .clickable(onClick = onClick)
       .padding(horizontal = 4.dp)
       .testTag("large_calendar_event_${date}_${event.id}"),
@@ -335,12 +336,18 @@ private fun FullCalendarEventPill(
         .width(3.dp)
         .height(12.dp)
         .clip(RoundedCornerShape(2.dp))
-        .background(accentColor),
+        .background(if (event.isCancelled) accentColor.copy(alpha = 0.45f) else accentColor),
     )
     Text(
       text = label,
-      style = MaterialTheme.typography.labelSmall,
-      color = MaterialTheme.colorScheme.onSurface,
+      style = MaterialTheme.typography.labelSmall.copy(
+        textDecoration = if (event.isCancelled) TextDecoration.LineThrough else TextDecoration.None,
+      ),
+      color = if (event.isCancelled) {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+      } else {
+        MaterialTheme.colorScheme.onSurface
+      },
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
     )

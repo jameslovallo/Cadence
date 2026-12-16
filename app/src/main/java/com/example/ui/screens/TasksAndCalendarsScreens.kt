@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -51,7 +53,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
@@ -79,11 +80,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -520,6 +523,7 @@ private fun TaskListItemRow(
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
   uiState: AgendaUiState,
@@ -528,6 +532,7 @@ fun SettingsScreen(
   onConnectGoogleTasks: () -> Unit,
   onSyncGoogleAccounts: () -> Unit,
   onOpenGoogleCalendar: () -> Unit,
+  onOpenCreateCalendar: () -> Unit = {},
   onDismissGoogleTasksError: () -> Unit = {},
   onDismissGoogleCalendarError: () -> Unit = {},
   onToggleCalendarVisibility: (Long) -> Unit,
@@ -564,13 +569,33 @@ fun SettingsScreen(
         ScreenHeader(
           title = { ScreenHeaderTitle("Calendars") },
           actions = {
-            GoogleAccountHeaderActions(
-              uiState = uiState,
-              onSync = onSyncGoogleAccounts,
-              onOpen = onOpenGoogleCalendar,
-              appName = "Google Calendar",
-              openButtonTag = "open_google_calendar_button",
-            )
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(2.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              TooltipBox(
+                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                tooltip = { PlainTooltip { Text("New calendar") } },
+                state = rememberTooltipState(),
+              ) {
+                IconButton(
+                  onClick = onOpenCreateCalendar,
+                  modifier = Modifier.testTag("new_calendar_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                    contentDescription = "New calendar",
+                  )
+                }
+              }
+              GoogleAccountHeaderActions(
+                uiState = uiState,
+                onSync = onSyncGoogleAccounts,
+                onOpen = onOpenGoogleCalendar,
+                appName = "Google Calendar",
+                openButtonTag = "open_google_calendar_button",
+              )
+            }
           },
         )
 
@@ -941,6 +966,7 @@ private fun EventFiltersCard(
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EventFilterRow(
   filter: CalendarEventFilter,
@@ -954,6 +980,7 @@ private fun EventFilterRow(
   var isFocused by remember(filter.id) { mutableStateOf(false) }
   var isCalendarMenuExpanded by remember(filter.id) { mutableStateOf(false) }
   val focusRequester = remember(filter.id) { FocusRequester() }
+  val interactionSource = remember(filter.id) { MutableInteractionSource() }
   val focusManager = LocalFocusManager.current
 
   LaunchedEffect(filter.text, isFocused) {
@@ -979,29 +1006,55 @@ private fun EventFilterRow(
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    OutlinedTextField(
+    BasicTextField(
       value = textValue,
       onValueChange = { next ->
         textValue = next
         onUpdateFilter(filter.id, filter.calendarId, next)
       },
-      placeholder = {
-        Text(
-          text = "Filter text",
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      },
       singleLine = true,
-      shape = RoundedCornerShape(14.dp),
+      textStyle = MaterialTheme.typography.bodyMedium.copy(
+        color = MaterialTheme.colorScheme.onSurface,
+      ),
+      cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
       keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
       keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+      interactionSource = interactionSource,
       modifier = Modifier
         .weight(1f)
         .height(48.dp)
         .focusRequester(focusRequester)
         .onFocusChanged { isFocused = it.isFocused }
         .testTag("event_filter_input_${filter.id}"),
+      decorationBox = { innerTextField ->
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(
+            width = if (isFocused) 2.dp else 1.dp,
+            color = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+          ),
+          modifier = Modifier.fillMaxSize(),
+        ) {
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.CenterStart,
+          ) {
+            if (textValue.isEmpty()) {
+              Text(
+                text = "Filter text",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            innerTextField()
+          }
+        }
+      },
     )
 
     Box {

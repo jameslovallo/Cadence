@@ -39,7 +39,11 @@ class CalendarEventCacheTest {
         cachedAtMillis = 10L,
         attendeesJson = """["guest@example.com"]""",
       )
-      val secondOccurrence = firstOccurrence.copy(startMillis = 3_000L, endMillis = 4_000L)
+      val secondOccurrence = firstOccurrence.copy(
+        startMillis = 3_000L,
+        endMillis = 4_000L,
+        isCancelled = true,
+      )
 
       dao.replaceEventsBetween(
         startMillis = 1_000L,
@@ -54,6 +58,7 @@ class CalendarEventCacheTest {
       )
       assertEquals(listOf("guest@example.com"), firstOccurrence.toDomain().attendees)
       assertEquals(firstOccurrence, CalendarEventEntity.fromDomain(firstOccurrence.toDomain(), 10L))
+      assertTrue(secondOccurrence.toDomain().isCancelled)
 
       dao.replaceEventsBetween(
         startMillis = 1_000L,

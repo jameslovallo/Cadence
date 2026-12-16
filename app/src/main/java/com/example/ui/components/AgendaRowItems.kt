@@ -164,20 +164,37 @@ fun EventAgendaRow(
       modifier = Modifier.size(48.dp),
       contentAlignment = Alignment.Center,
     ) {
+      val indicatorColor = if (event.isCancelled) {
+        accentColor.copy(alpha = 0.45f)
+      } else {
+        accentColor
+      }
       Box(
         modifier = Modifier
           .size(18.dp)
           .clip(CircleShape)
-          .background(accentColor)
+          .background(indicatorColor)
           .testTag("event_indicator_${event.id}_${multiDayPosition.name.lowercase()}"),
       )
     }
 
     Column(modifier = Modifier.weight(1f)) {
+      val detailsColor = if (event.isCancelled) {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+      } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+      }
       Text(
         text = event.title,
-        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-        color = MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.bodyLarge.copy(
+          fontWeight = FontWeight.SemiBold,
+          textDecoration = if (event.isCancelled) TextDecoration.LineThrough else TextDecoration.None,
+        ),
+        color = if (event.isCancelled) {
+          MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+        } else {
+          MaterialTheme.colorScheme.onSurface
+        },
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.testTag("event_title_${event.id}"),
@@ -190,7 +207,7 @@ fun EventAgendaRow(
         Text(
           text = timeSummary,
           style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = detailsColor,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier
@@ -201,13 +218,13 @@ fun EventAgendaRow(
           Text(
             text = "•",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = detailsColor,
             maxLines = 1,
           )
           Text(
             text = subtitle,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = detailsColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier

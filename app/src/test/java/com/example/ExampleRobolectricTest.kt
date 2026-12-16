@@ -1441,31 +1441,52 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("editor_visibility_row").assertDoesNotExist()
     composeTestRule.onNodeWithTag("editor_availability_row").assertDoesNotExist()
 
-    // Subscribed calendar (id = 1) is excluded; API primary calendar (id = 3) is first
-    composeTestRule.onNodeWithTag("editor_calendar_chip_1").assertDoesNotExist()
-    val primaryChipBounds = composeTestRule.onNodeWithTag("editor_calendar_chip_3").getUnclippedBoundsInRoot()
-    val workChipBounds = composeTestRule.onNodeWithTag("editor_calendar_chip_2").getUnclippedBoundsInRoot()
-    assertTrue("Primary calendar should be the first option", primaryChipBounds.left.value < workChipBounds.left.value)
-
-    // Title, Event/Task buttons, and calendar chips are flush left (not indented 56.dp)
+    // Subscribed calendar (id = 1) is excluded; API primary calendar (id = 3) is first in dropdown
+    val calendarDropdown = composeTestRule.onNodeWithTag("editor_calendar_dropdown")
+    calendarDropdown.assertIsDisplayed()
     val titleBounds = composeTestRule.onNodeWithTag("task_editor_title_input").getUnclippedBoundsInRoot()
+    val dropdownBounds = calendarDropdown.getUnclippedBoundsInRoot()
     val typeRowBounds = composeTestRule.onNodeWithTag("editor_type_row").getUnclippedBoundsInRoot()
-    assertEquals(titleBounds.left.value, typeRowBounds.left.value, 2f)
-    assertEquals(titleBounds.left.value, primaryChipBounds.left.value, 2f)
+    assertEquals(titleBounds.left.value, dropdownBounds.left.value, 2f)
+    assertTrue("Event/Task switcher should sit to the right of the dropdown", typeRowBounds.left.value >= dropdownBounds.right.value - 1f)
+    assertEquals(
+      (dropdownBounds.top.value + dropdownBounds.bottom.value) / 2f,
+      (typeRowBounds.top.value + typeRowBounds.bottom.value) / 2f,
+      4f,
+    )
+
+    calendarDropdown.performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("editor_calendar_option_1").assertDoesNotExist()
+    val primaryOptionBounds = composeTestRule.onNodeWithTag("editor_calendar_option_3").getUnclippedBoundsInRoot()
+    val workOptionBounds = composeTestRule.onNodeWithTag("editor_calendar_option_2").getUnclippedBoundsInRoot()
+    assertTrue("Primary calendar should be the first option", primaryOptionBounds.top.value < workOptionBounds.top.value)
+    composeTestRule.onNodeWithTag("editor_calendar_option_3").performClick()
+    composeTestRule.waitForIdle()
 
     // Add location appears before Add people
     val locationBounds = composeTestRule.onNodeWithTag("event_editor_location_input").performScrollTo().getUnclippedBoundsInRoot()
     val peopleBounds = composeTestRule.onNodeWithTag("editor_add_people_row").performScrollTo().getUnclippedBoundsInRoot()
     assertTrue("Add location should appear before Add people", locationBounds.bottom.value <= peopleBounds.top.value + 1f)
 
-    // Switch to Task mode and verify flush-left Google Tasks style list selector & TasksScreen order
+    // Switch to Task mode and verify flush-left Google Tasks style list selector on the same line as switcher
     composeTestRule.onNodeWithTag("editor_type_task").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("editor_calendar_chips_row").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("editor_calendar_dropdown").assertDoesNotExist()
     val taskListSelector = composeTestRule.onNodeWithTag("task_editor_list_selector")
     taskListSelector.assertIsDisplayed()
     val taskListBounds = taskListSelector.getUnclippedBoundsInRoot()
-    assertEquals(titleBounds.left.value, taskListBounds.left.value, 6f)
+    val taskModeTypeRowBounds = composeTestRule.onNodeWithTag("editor_type_row").getUnclippedBoundsInRoot()
+    assertEquals(titleBounds.left.value, taskListBounds.left.value, 2f)
+    assertTrue(
+      "Event/Task switcher should sit to the right of task list dropdown",
+      taskModeTypeRowBounds.left.value >= taskListBounds.right.value - 1f,
+    )
+    assertEquals(
+      (taskListBounds.top.value + taskListBounds.bottom.value) / 2f,
+      (taskModeTypeRowBounds.top.value + taskModeTypeRowBounds.bottom.value) / 2f,
+      4f,
+    )
 
     taskListSelector.performClick()
     composeTestRule.waitForIdle()
@@ -1784,6 +1805,13 @@ class ExampleRobolectricTest {
 
     // Type filter text and choose "Work" calendar in the dropdown
     inputNode.performTextInput("Hold")
+    composeTestRule.waitForIdle()
+    val textLayouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+    inputNode.fetchSemanticsNode()
+      .config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult]
+      .action?.invoke(textLayouts)
+    assertTrue("Event filter input should lay out typed text without clipping", textLayouts.isNotEmpty() && !textLayouts.first().didOverflowHeight)
+
     dropdownNode.performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("event_filter_calendar_option_filter_1_2").performClick()
@@ -2315,6 +2343,12 @@ class ExampleRobolectricTest {
     }
 
     composeTestRule.waitForIdle()
+    // Edit view hides the Event/Task switcher completely
+    composeTestRule.onNodeWithTag("editor_type_row").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("editor_type_event").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("editor_type_task").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("editor_type_subtask").assertDoesNotExist()
+
     // Initially an existing task with null dueTime starts with All-day ON
     composeTestRule.onNodeWithTag("editor_all_day_switch").performClick()
     composeTestRule.waitForIdle()
@@ -2434,5 +2468,94 @@ class ExampleRobolectricTest {
 
     assertTrue(useOriginalColors)
     assertEquals(androidx.compose.ui.graphics.Color(peacockInt), resolvedInDarkTheme)
+  }
+
+  @Test
+  fun `cancelled events render with strikethrough like completed tasks and settings creates new calendar`() {
+    val today = LocalDate.of(2026, 12, 16)
+    val startMillis = today.atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val endMillis = today.atTime(11, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val cancelledEvent = CalendarEvent(
+      id = 888L,
+      calendarId = 1L,
+      calendarName = "Work",
+      title = "Cancelled Sync",
+      description = "",
+      location = "",
+      startMillis = startMillis,
+      endMillis = endMillis,
+      allDay = false,
+      colorInt = 0xFF039BE5.toInt(),
+      isCancelled = true,
+    )
+    var currentSection by mutableStateOf(AppSection.AGENDA)
+    var isCreateCalendarOpen by mutableStateOf(false)
+    var createdCalendarName: String? = null
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            currentSection = currentSection,
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+            eventsByDate = mapOf(today to listOf(cancelledEvent)),
+            isCreateCalendarOpen = isCreateCalendarOpen,
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = { currentSection = it },
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onEditEventInGoogleCalendar = {},
+          onOpenGoogleTasks = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onDeleteTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+          onOpenCreateCalendar = { isCreateCalendarOpen = true },
+          onCloseCreateCalendar = { isCreateCalendarOpen = false },
+          onCreateCalendar = { name ->
+            createdCalendarName = name
+            isCreateCalendarOpen = false
+          },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    val titleLayouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+    composeTestRule.onNodeWithTag("event_title_888", useUnmergedTree = true)
+      .assertIsDisplayed()
+      .fetchSemanticsNode()
+      .config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult]
+      .action?.invoke(titleLayouts)
+    assertEquals(
+      androidx.compose.ui.text.style.TextDecoration.LineThrough,
+      titleLayouts.first().layoutInput.style.textDecoration,
+    )
+
+    // Switch to Settings ("Calendars") and create a new calendar via the header action
+    composeTestRule.onNodeWithTag("navigation_settings").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("new_calendar_button").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("new_calendar_name_input").performTextInput("Side Projects")
+    composeTestRule.onNodeWithTag("create_calendar_confirm_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals("Side Projects", createdCalendarName)
   }
 }

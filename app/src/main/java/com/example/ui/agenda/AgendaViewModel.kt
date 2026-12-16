@@ -78,6 +78,7 @@ data class AgendaUiState(
   val eventEditError: String? = null,
   val isSavingEvent: Boolean = false,
   val isCreateTaskListOpen: Boolean = false,
+  val isCreateCalendarOpen: Boolean = false,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -111,6 +112,7 @@ class AgendaViewModel(
     val eventEditError: String? = null,
     val isSavingEvent: Boolean = false,
     val isCreateTaskListOpen: Boolean = false,
+    val isCreateCalendarOpen: Boolean = false,
   )
 
   private data class GoogleTasksSyncState(
@@ -241,6 +243,7 @@ class AgendaViewModel(
       eventEditError = state.eventEditError,
       isSavingEvent = state.isSavingEvent,
       isCreateTaskListOpen = state.isCreateTaskListOpen,
+      isCreateCalendarOpen = state.isCreateCalendarOpen,
     )
   }.stateIn(
     scope = viewModelScope,
@@ -1224,6 +1227,57 @@ class AgendaViewModel(
       }
       preferencesRepository.addCustomTaskList(cleanTitle)
       closeCreateTaskList()
+    }
+  }
+
+  fun openCreateCalendar() {
+    internalState.update { it.copy(isCreateCalendarOpen = true) }
+  }
+
+  fun closeCreateCalendar() {
+    internalState.update { it.copy(isCreateCalendarOpen = false) }
+  }
+
+  fun createCalendar(title: String) {
+    val cleanTitle = title.trim()
+    if (cleanTitle.isEmpty()) return
+    val token = googleCalendarAccessToken
+    if (token.isNullOrBlank()) {
+      internalState.update {
+        it.copy(
+          isCreateCalendarOpen = false,
+          calendarError = "Connect Google Calendar before creating a calendar.",
+        )
+      }
+      return
+    }
+    viewModelScope.launch {
+      runCatching { calendarRepository.createCalendar(cleanTitle) }
+        .onSuccess { createdCalendar ->
+          internalState.update { state ->
+            state.copy(
+              isCreateCalendarOpen = false,
+              calendarError = null,
+              calendars = (state.calendars + createdCalendar).distinctBy { it.id },
+            )
+          }
+          refreshTrigger.update { it + 1 }
+        }
+        .onFailure { error ->
+          val needsReauthorization = error is GoogleCalendarAuthorizationException
+          if (needsReauthorization) {
+            googleCalendarAccessToken = null
+            calendarRepository.setAccessToken(null)
+          }
+          internalState.update {
+            it.copy(
+              isCreateCalendarOpen = false,
+              hasCalendarPermission = it.hasCalendarPermission && !needsReauthorization,
+              calendarError = error.message ?: "Unable to create calendar.",
+              googleCalendarNeedsReauthorization = needsReauthorization,
+            )
+          }
+        }
     }
   }
 
