@@ -16,6 +16,9 @@ data class CalendarEventEntity(
   val allDay: Boolean,
   val colorInt: Int,
   val cachedAtMillis: Long,
+  val googleCalendarId: String? = null,
+  val googleEventId: String? = null,
+  val googleHtmlLink: String? = null,
 ) {
   fun toDomain(): CalendarEvent =
     CalendarEvent(
@@ -29,6 +32,9 @@ data class CalendarEventEntity(
       endMillis = endMillis,
       allDay = allDay,
       colorInt = colorInt,
+      googleCalendarId = googleCalendarId,
+      googleEventId = googleEventId,
+      googleHtmlLink = googleHtmlLink,
     )
 
   companion object {
@@ -45,6 +51,9 @@ data class CalendarEventEntity(
         allDay = event.allDay,
         colorInt = event.colorInt,
         cachedAtMillis = cachedAtMillis,
+        googleCalendarId = event.googleCalendarId,
+        googleEventId = event.googleEventId,
+        googleHtmlLink = event.googleHtmlLink,
       )
   }
 }

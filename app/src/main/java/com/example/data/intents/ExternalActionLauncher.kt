@@ -23,6 +23,14 @@ sealed interface LaunchOutcome {
 class ExternalActionLauncher(private val context: Context) {
 
   fun openGoogleCalendarView(event: CalendarEvent): LaunchOutcome {
+    val googleLink = event.googleHtmlLink
+    if (!googleLink.isNullOrBlank()) {
+      return launchPreferringPackage(
+        Intent(Intent.ACTION_VIEW, Uri.parse(googleLink)),
+        GOOGLE_CALENDAR_PACKAGE,
+        "No Calendar app installed to view this event.",
+      )
+    }
     val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, event.id)
     val intent = Intent(Intent.ACTION_VIEW).apply {
       data = uri
@@ -33,6 +41,9 @@ class ExternalActionLauncher(private val context: Context) {
   }
 
   fun openGoogleCalendarEdit(event: CalendarEvent): LaunchOutcome {
+    if (!event.googleHtmlLink.isNullOrBlank()) {
+      return openGoogleCalendarView(event)
+    }
     val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, event.id)
     val intent = Intent(Intent.ACTION_EDIT).apply {
       data = uri

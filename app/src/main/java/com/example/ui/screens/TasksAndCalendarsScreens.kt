@@ -556,11 +556,12 @@ private fun TaskListItemRow(
 @Composable
 fun SettingsScreen(
   uiState: AgendaUiState,
-  onRequestCalendarPermission: () -> Unit,
+  onConnectGoogleCalendar: () -> Unit,
   onRequestContactsPermission: () -> Unit,
   onConnectGoogleTasks: () -> Unit,
   onRefreshGoogleTasks: () -> Unit,
   onDismissGoogleTasksError: () -> Unit = {},
+  onDismissGoogleCalendarError: () -> Unit = {},
   onToggleCalendarVisibility: (Long) -> Unit,
   onSetShowCompletedTasks: (Boolean) -> Unit,
   onSetUse24HourFormat: (Boolean) -> Unit,
@@ -610,13 +611,24 @@ fun SettingsScreen(
             )
             if (!uiState.hasCalendarPermission) {
               PermissionStatusRow(
-                title = "Calendar (Read-only)",
-                subtitle = "Reads events from device calendars; editing uses Google Calendar",
-                onAction = onRequestCalendarPermission,
+                title = "Google Calendar (Read-only)",
+                subtitle = "Connect to read calendars, including subscribed calendars. Events open in Google Calendar.",
+                onAction = onConnectGoogleCalendar,
                 modifier = Modifier.testTag("settings_calendar_permission_row"),
                 buttonModifier = Modifier.testTag("settings_allow_calendar_button"),
+                buttonText = "Connect",
               )
               HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            if (uiState.calendarError != null) {
+              Text(
+                text = uiState.calendarError,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+              )
+              TextButton(onClick = onDismissGoogleCalendarError) {
+                Text("Dismiss")
+              }
             }
             GoogleTasksAccountRow(
               isConnected = uiState.isGoogleTasksConnected,
@@ -639,7 +651,7 @@ fun SettingsScreen(
           }
         }
 
-        // Visible device calendars
+        // Visible Google calendars
         if (uiState.hasCalendarPermission) {
           Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -651,13 +663,13 @@ fun SettingsScreen(
               verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               Text(
-                text = "Visible Calendars",
+                text = "Visible Google Calendars",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
               )
               if (uiState.calendars.isEmpty()) {
                 Text(
-                  text = "No device calendars found yet.",
+                  text = "No calendars found in this Google account.",
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -787,9 +799,9 @@ private fun EventFiltersCard(
 
       if (filters.isEmpty()) {
         val emptyHint = if (!hasCalendarPermission && calendars.isEmpty()) {
-          "Allow Calendar access above to filter events by calendar."
+          "Connect Google Calendar above to filter events by calendar."
         } else if (calendars.isEmpty()) {
-          "No device calendars available to filter yet."
+          "No Google calendars available to filter yet."
         } else {
           "No event filters added yet."
         }
@@ -1056,6 +1068,7 @@ private fun PermissionStatusRow(
   onAction: () -> Unit,
   modifier: Modifier = Modifier,
   buttonModifier: Modifier = Modifier,
+  buttonText: String = "Allow",
 ) {
   Row(
     modifier = modifier.fillMaxWidth(),
@@ -1074,7 +1087,7 @@ private fun PermissionStatusRow(
       onClick = onAction,
       modifier = buttonModifier,
     ) {
-      Text("Allow")
+      Text(buttonText)
     }
   }
 }

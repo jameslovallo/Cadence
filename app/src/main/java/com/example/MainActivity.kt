@@ -39,7 +39,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.data.calendar.DeviceCalendarRepository
+import com.example.data.calendar.RestGoogleCalendarRepository
 import com.example.data.contacts.AndroidTextClassifierAdapter
 import com.example.data.contacts.DeviceContactMatcher
 import com.example.data.intents.ExternalActionLauncher
@@ -76,8 +76,7 @@ class MainActivity : ComponentActivity() {
     )
     val naturalLanguageParser = NaturalLanguageParser(smartActionExtractor)
     val database = CadenceDatabase.getInstance(appContext)
-    val calendarRepository = DeviceCalendarRepository(
-      appContext,
+    val calendarRepository = RestGoogleCalendarRepository(
       smartActionExtractor,
       database.calendarEventDao(),
     )
@@ -111,10 +110,17 @@ class MainActivity : ComponentActivity() {
         var isSearchVisible by rememberSaveable { mutableStateOf(false) }
         var googleTasksAccessToken by remember { mutableStateOf<String?>(null) }
         var hasRetriedGoogleTasksAuthorization by remember { mutableStateOf(false) }
+        var googleCalendarAccessToken by remember { mutableStateOf<String?>(null) }
+        var hasRetriedGoogleCalendarAuthorization by remember { mutableStateOf(false) }
 
         fun onGoogleTasksAccessToken(token: String) {
           googleTasksAccessToken = token
           viewModel.onGoogleTasksTokenReceived(token)
+        }
+
+        fun onGoogleCalendarAccessToken(token: String) {
+          googleCalendarAccessToken = token
+          viewModel.onGoogleCalendarTokenReceived(token)
         }
 
         fun checkPermission(permission: String): Boolean {
@@ -122,22 +128,10 @@ class MainActivity : ComponentActivity() {
             PackageManager.PERMISSION_GRANTED
         }
 
-        val calendarPermissionLauncher = rememberLauncherForActivityResult(
-          contract = ActivityResultContracts.RequestPermission(),
-        ) { granted ->
-          viewModel.onPermissionsUpdated(
-            calendarGranted = granted,
-            contactsGranted = checkPermission(Manifest.permission.READ_CONTACTS),
-          )
-        }
-
         val contactsPermissionLauncher = rememberLauncherForActivityResult(
           contract = ActivityResultContracts.RequestPermission(),
         ) { granted ->
-          viewModel.onPermissionsUpdated(
-            calendarGranted = checkPermission(Manifest.permission.READ_CALENDAR),
-            contactsGranted = granted,
-          )
+          viewModel.onPermissionsUpdated(contactsGranted = granted)
         }
 
         val googleTasksAuthLauncher = rememberLauncherForActivityResult(
@@ -156,6 +150,27 @@ class MainActivity : ComponentActivity() {
             }.onFailure { err ->
               viewModel.onGoogleTasksAuthFailed(
                 err.localizedMessage ?: "Google Tasks authorization failed.",
+              )
+            }
+          }
+        }
+
+        val googleCalendarAuthLauncher = rememberLauncherForActivityResult(
+          contract = ActivityResultContracts.StartIntentSenderForResult(),
+        ) { result ->
+          if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            runCatching {
+              authorizationClient.getAuthorizationResultFromIntent(result.data)
+            }.onSuccess { authResult ->
+              val token = authResult.accessToken
+              if (!token.isNullOrBlank()) {
+                onGoogleCalendarAccessToken(token)
+              } else {
+                viewModel.onGoogleCalendarAuthFailed("Google did not return a Calendar access token.")
+              }
+            }.onFailure { err ->
+              viewModel.onGoogleCalendarAuthFailed(
+                err.localizedMessage ?: "Google Calendar authorization failed.",
               )
             }
           }
@@ -201,6 +216,51 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        fun requestGoogleCalendarAuthorization(interactive: Boolean) {
+          val authRequest = AuthorizationRequest.builder()
+            .setRequestedScopes(
+              listOf(
+                Scope(RestGoogleCalendarRepository.GOOGLE_CALENDAR_LIST_SCOPE),
+                Scope(RestGoogleCalendarRepository.GOOGLE_CALENDAR_EVENTS_SCOPE),
+              ),
+            )
+            .build()
+
+          authorizationClient.authorize(authRequest)
+            .addOnSuccessListener { authResult ->
+              if (authResult.hasResolution()) {
+                if (interactive) {
+                  val pendingIntent = authResult.pendingIntent
+                  if (pendingIntent != null) {
+                    googleCalendarAuthLauncher.launch(
+                      IntentSenderRequest.Builder(pendingIntent).build(),
+                    )
+                  } else {
+                    viewModel.onGoogleCalendarAuthFailed("Unable to open Google Calendar authorization.")
+                  }
+                }
+              } else {
+                val token = authResult.accessToken
+                if (!token.isNullOrBlank()) {
+                  onGoogleCalendarAccessToken(token)
+                }
+              }
+            }
+            .addOnFailureListener { exception ->
+              if (interactive) {
+                val message = when (val apiEx = exception as? ApiException) {
+                  null -> exception.localizedMessage ?: "Unable to connect Google Calendar."
+                  else -> when (apiEx.statusCode) {
+                    CommonStatusCodes.DEVELOPER_ERROR ->
+                      "Google Calendar OAuth Android client ID for $packageName is not registered in Google Cloud Console yet."
+                    else -> apiEx.localizedMessage ?: "Google Calendar authorization error (${apiEx.statusCode})."
+                  }
+                }
+                viewModel.onGoogleCalendarAuthFailed(message)
+              }
+            }
+        }
+
         LaunchedEffect(uiState.googleTasksNeedsReauthorization, googleTasksAccessToken) {
           val rejectedToken = googleTasksAccessToken ?: return@LaunchedEffect
           if (!uiState.googleTasksNeedsReauthorization || hasRetriedGoogleTasksAuthorization) {
@@ -234,9 +294,35 @@ class MainActivity : ComponentActivity() {
           }
         }
 
+        LaunchedEffect(uiState.googleCalendarNeedsReauthorization, googleCalendarAccessToken) {
+          val rejectedToken = googleCalendarAccessToken ?: return@LaunchedEffect
+          if (!uiState.googleCalendarNeedsReauthorization || hasRetriedGoogleCalendarAuthorization) {
+            return@LaunchedEffect
+          }
+
+          hasRetriedGoogleCalendarAuthorization = true
+          authorizationClient.clearToken(
+            ClearTokenRequest.builder().setToken(rejectedToken).build(),
+          ).addOnSuccessListener {
+            googleCalendarAccessToken = null
+            requestGoogleCalendarAuthorization(interactive = true)
+          }.addOnFailureListener {
+            viewModel.onGoogleCalendarAuthFailed(
+              "Google Calendar authorization expired. Select Connect to sign in again.",
+            )
+          }
+        }
+
+        LaunchedEffect(uiState.hasCalendarPermission, uiState.googleCalendarNeedsReauthorization) {
+          if (uiState.hasCalendarPermission && !uiState.googleCalendarNeedsReauthorization) {
+            hasRetriedGoogleCalendarAuthorization = false
+          }
+        }
+
         // Check silent Google Tasks authorization on startup; interactive permission/account prompts live on Settings
         LaunchedEffect(Unit) {
           requestGoogleTasksAuthorization(interactive = false)
+          requestGoogleCalendarAuthorization(interactive = false)
         }
 
         // Refresh calendar, permissions, & Google Tasks when returning from external views or Settings
@@ -245,9 +331,9 @@ class MainActivity : ComponentActivity() {
           val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
               viewModel.onPermissionsUpdated(
-                calendarGranted = checkPermission(Manifest.permission.READ_CALENDAR),
                 contactsGranted = checkPermission(Manifest.permission.READ_CONTACTS),
               )
+              viewModel.refreshCalendar()
               if (uiState.isGoogleTasksConnected) {
                 viewModel.refreshGoogleTasks()
               }
@@ -315,7 +401,8 @@ class MainActivity : ComponentActivity() {
             onToggleMonthExpanded = viewModel::toggleMonthExpanded,
             onSearchQueryChange = viewModel::setSearchQuery,
             onRequestCalendarPermission = {
-              calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+              hasRetriedGoogleCalendarAuthorization = false
+              requestGoogleCalendarAuthorization(interactive = true)
             },
             onRequestContactsPermission = {
               contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
@@ -334,7 +421,6 @@ class MainActivity : ComponentActivity() {
                   startTime = draft.startTime,
                   endTime = draft.endTime,
                   location = draft.location,
-                  calendarId = draft.calendarId,
                 )
               } else {
                 actionLauncher.openGoogleCalendarInsert(date = uiState.selectedDate)
@@ -348,6 +434,7 @@ class MainActivity : ComponentActivity() {
               hasRetriedGoogleTasksAuthorization = false
               requestGoogleTasksAuthorization(interactive = true)
             },
+            onDismissGoogleCalendarError = viewModel::dismissGoogleCalendarError,
             onRefreshGoogleTasks = viewModel::refreshGoogleTasks,
             onDismissGoogleTasksError = viewModel::dismissGoogleTasksError,
             onInspectItem = viewModel::inspectItem,

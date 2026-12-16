@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
   entities = [TaskEntity::class, CalendarEventEntity::class, GoogleTaskScheduleEntity::class],
-  version = 5,
+  version = 6,
   exportSchema = false,
 )
 abstract class CadenceDatabase : RoomDatabase() {
@@ -26,7 +26,7 @@ abstract class CadenceDatabase : RoomDatabase() {
           context.applicationContext,
           CadenceDatabase::class.java,
           "cadence.db",
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
       }
     }
 
@@ -74,6 +74,15 @@ abstract class CadenceDatabase : RoomDatabase() {
             PRIMARY KEY(`remoteListId`, `remoteTaskId`)
           )""".trimIndent()
         )
+      }
+    }
+
+    private val MIGRATION_5_6 = object : Migration(5, 6) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `calendar_events` ADD COLUMN `googleCalendarId` TEXT")
+        db.execSQL("ALTER TABLE `calendar_events` ADD COLUMN `googleEventId` TEXT")
+        db.execSQL("ALTER TABLE `calendar_events` ADD COLUMN `googleHtmlLink` TEXT")
+        db.execSQL("DELETE FROM `calendar_events`")
       }
     }
   }

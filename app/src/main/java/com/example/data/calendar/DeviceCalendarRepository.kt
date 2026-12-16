@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 
 interface CalendarRepository {
   fun hasCalendarPermission(): Boolean
+  fun setAccessToken(accessToken: String?) = Unit
   suspend fun loadCalendars(hiddenCalendarIds: Set<Long>): List<CalendarAccountInfo>
   suspend fun loadCachedEvents(
     startDate: LocalDate,

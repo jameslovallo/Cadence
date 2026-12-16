@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.calendar.CalendarRepository
+import com.example.data.calendar.GoogleCalendarAuthorizationException
 import com.example.data.local.TaskRepository
 import com.example.data.prefs.UserPreferences
 import com.example.data.prefs.UserPreferencesRepository
@@ -58,6 +59,8 @@ data class AgendaUiState(
   val isMonthExpanded: Boolean = false,
   val searchQuery: String = "",
   val hasCalendarPermission: Boolean = false,
+  val calendarError: String? = null,
+  val googleCalendarNeedsReauthorization: Boolean = false,
   val hasContactsPermission: Boolean = false,
   val isGoogleTasksConnected: Boolean = false,
   val isSyncingGoogleTasks: Boolean = false,
@@ -107,6 +110,8 @@ class AgendaViewModel(
     val isMonthExpanded: Boolean = false,
     val searchQuery: String = "",
     val hasCalendarPermission: Boolean = false,
+    val calendarError: String? = null,
+    val googleCalendarNeedsReauthorization: Boolean = false,
     val hasContactsPermission: Boolean = false,
     val calendars: List<CalendarAccountInfo> = emptyList(),
     val eventsByDate: Map<LocalDate, List<CalendarEvent>> = emptyMap(),
@@ -139,6 +144,7 @@ class AgendaViewModel(
 
   private val googleTasksState = MutableStateFlow(GoogleTasksSyncState())
   private var googleTasksAccessToken: String? = null
+  private var googleCalendarAccessToken: String? = null
   private val refreshTrigger = MutableStateFlow(0)
   @Volatile private var latestTaskLists: List<TaskListInfo> = listOf(TaskListInfo(name = "My Tasks"))
 
@@ -257,6 +263,8 @@ class AgendaViewModel(
       isMonthExpanded = state.isMonthExpanded,
       searchQuery = state.searchQuery,
       hasCalendarPermission = state.hasCalendarPermission,
+      calendarError = state.calendarError,
+      googleCalendarNeedsReauthorization = state.googleCalendarNeedsReauthorization,
       hasContactsPermission = state.hasContactsPermission,
       isGoogleTasksConnected = gtState.isConnected,
       isSyncingGoogleTasks = gtState.isSyncing,
@@ -333,49 +341,66 @@ class AgendaViewModel(
     internalState.update { state ->
       state.copy(eventsByDate = groupEventsByDate(cachedEvents, startDate, endDate))
     }
-
-    val calendars = calendarRepository.loadCalendars(hiddenCalendarIds)
-    val calendarNamesById = calendars.associate { it.id to it.displayName }
-    val namedCachedEvents = cachedEvents.map { event ->
-      val freshName = calendarNamesById[event.calendarId]?.takeIf { it.isNotBlank() }
-      if (freshName != null && freshName != event.calendarName) {
-        event.copy(calendarName = freshName)
-      } else {
-        event
-      }
-    }
-    internalState.update { state ->
-      state.copy(eventsByDate = groupEventsByDate(namedCachedEvents, startDate, endDate))
-    }
-
-    val events = calendarRepository.loadEvents(startDate, endDate, hiddenCalendarIds).map { event ->
-      val freshName = calendarNamesById[event.calendarId]?.takeIf { it.isNotBlank() }
-      if (freshName != null && freshName != event.calendarName) {
-        event.copy(calendarName = freshName)
-      } else {
-        event
-      }
-    }
-    runCatching { calendarRepository.cacheEvents(startDate, endDate, events) }
-    val grouped = groupEventsByDate(events, startDate, endDate)
-    internalState.update { state ->
-      val updatedInspected = when (val inspected = state.inspectedItem) {
-        is InspectableItem.Event -> {
-          val refreshedName = calendarNamesById[inspected.event.calendarId]?.takeIf { it.isNotBlank() }
-          if (refreshedName != null && refreshedName != inspected.event.calendarName) {
-            InspectableItem.Event(inspected.event.copy(calendarName = refreshedName))
-          } else {
-            inspected
-          }
+    try {
+      val calendars = calendarRepository.loadCalendars(hiddenCalendarIds)
+      val calendarNamesById = calendars.associate { it.id to it.displayName }
+      val namedCachedEvents = cachedEvents.map { event ->
+        val freshName = calendarNamesById[event.calendarId]?.takeIf { it.isNotBlank() }
+        if (freshName != null && freshName != event.calendarName) {
+          event.copy(calendarName = freshName)
+        } else {
+          event
         }
-        else -> inspected
       }
-      state.copy(
-        calendars = calendars,
-        eventsByDate = grouped,
-        isLoadingEvents = false,
-        inspectedItem = updatedInspected,
-      )
+      internalState.update { state ->
+        state.copy(eventsByDate = groupEventsByDate(namedCachedEvents, startDate, endDate))
+      }
+
+      val events = calendarRepository.loadEvents(startDate, endDate, hiddenCalendarIds).map { event ->
+        val freshName = calendarNamesById[event.calendarId]?.takeIf { it.isNotBlank() }
+        if (freshName != null && freshName != event.calendarName) {
+          event.copy(calendarName = freshName)
+        } else {
+          event
+        }
+      }
+      runCatching { calendarRepository.cacheEvents(startDate, endDate, events) }
+      val grouped = groupEventsByDate(events, startDate, endDate)
+      internalState.update { state ->
+        val updatedInspected = when (val inspected = state.inspectedItem) {
+          is InspectableItem.Event -> {
+            val refreshedName = calendarNamesById[inspected.event.calendarId]?.takeIf { it.isNotBlank() }
+            if (refreshedName != null && refreshedName != inspected.event.calendarName) {
+              InspectableItem.Event(inspected.event.copy(calendarName = refreshedName))
+            } else {
+              inspected
+            }
+          }
+          else -> inspected
+        }
+        state.copy(
+          calendars = calendars,
+          eventsByDate = grouped,
+          isLoadingEvents = false,
+          calendarError = null,
+          googleCalendarNeedsReauthorization = false,
+          inspectedItem = updatedInspected,
+        )
+      }
+    } catch (error: Exception) {
+      val needsReauthorization = error is GoogleCalendarAuthorizationException
+      if (needsReauthorization) {
+        googleCalendarAccessToken = null
+        calendarRepository.setAccessToken(null)
+      }
+      internalState.update {
+        it.copy(
+          hasCalendarPermission = it.hasCalendarPermission && !needsReauthorization,
+          isLoadingEvents = false,
+          calendarError = error.message ?: "Unable to load Google Calendar data.",
+          googleCalendarNeedsReauthorization = needsReauthorization,
+        )
+      }
     }
   }
 
@@ -413,6 +438,32 @@ class AgendaViewModel(
     viewModelScope.launch {
       syncGoogleTasksInternal(accessToken)
     }
+  }
+
+  fun onGoogleCalendarTokenReceived(accessToken: String) {
+    googleCalendarAccessToken = accessToken
+    calendarRepository.setAccessToken(accessToken)
+    internalState.update {
+      it.copy(
+        hasCalendarPermission = true,
+        calendarError = null,
+        googleCalendarNeedsReauthorization = false,
+      )
+    }
+  }
+
+  fun onGoogleCalendarAuthFailed(message: String) {
+    internalState.update {
+      it.copy(
+        hasCalendarPermission = calendarRepository.hasCalendarPermission(),
+        calendarError = message,
+        googleCalendarNeedsReauthorization = false,
+      )
+    }
+  }
+
+  fun dismissGoogleCalendarError() {
+    internalState.update { it.copy(calendarError = null) }
   }
 
   fun onGoogleTasksAuthFailed(message: String) {
@@ -499,18 +550,16 @@ class AgendaViewModel(
     ).map { it.value }
   }
 
-  fun onPermissionsUpdated(calendarGranted: Boolean, contactsGranted: Boolean) {
+  fun onPermissionsUpdated(contactsGranted: Boolean) {
     val previousContacts = internalState.value.hasContactsPermission
     if (contactsGranted && !previousContacts) {
       onInvalidateContactsCache()
     }
     internalState.update {
       it.copy(
-        hasCalendarPermission = calendarGranted,
         hasContactsPermission = contactsGranted,
       )
     }
-    refreshTrigger.update { it + 1 }
   }
 
   fun refreshCalendar() {

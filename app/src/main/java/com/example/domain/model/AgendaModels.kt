@@ -63,6 +63,7 @@ data class CalendarAccountInfo(
   val accountName: String,
   val colorInt: Int,
   val isVisible: Boolean = true,
+  val googleCalendarId: String? = null,
 )
 
 data class CalendarEvent(
@@ -77,6 +78,9 @@ data class CalendarEvent(
   val allDay: Boolean,
   val colorInt: Int,
   val smartActions: List<SmartAction> = emptyList(),
+  val googleCalendarId: String? = null,
+  val googleEventId: String? = null,
+  val googleHtmlLink: String? = null,
 )
 
 data class CalendarEventFilter(
