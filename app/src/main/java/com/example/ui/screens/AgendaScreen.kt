@@ -108,6 +108,7 @@ import com.example.ui.components.ScreenHeaderTitle
 import com.example.ui.components.TaskAgendaRow
 import com.example.ui.components.TaskEditorBottomSheet
 import com.example.ui.components.TouchDrivenCalendarTransition
+import com.example.ui.components.agendaSortTimeOn
 import com.example.ui.theme.LocalUseOriginalCalendarColors
 import java.time.Instant
 import java.time.LocalDate
@@ -1087,7 +1088,7 @@ private fun DayAgendaSection(
           is DayAgendaItem.Event -> if (item.event.allDay) {
             LocalTime.MIN
           } else {
-            Instant.ofEpochMilli(item.event.startMillis).atZone(ZoneId.systemDefault()).toLocalTime()
+            item.event.agendaSortTimeOn(date)
           }
           is DayAgendaItem.Task -> item.task.dueTime ?: LocalTime.MAX
         }

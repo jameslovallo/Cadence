@@ -49,6 +49,7 @@ import com.example.ui.components.MultiDayPosition
 import com.example.ui.components.QuickAddBottomSheet
 import com.example.ui.components.TaskAgendaRow
 import com.example.ui.components.TaskEditorBottomSheet
+import com.example.ui.components.agendaSortTimeOn
 import com.example.ui.components.formatEventTimeSummary
 import com.example.ui.components.multiDayPositionOn
 import com.example.ui.screens.CadenceRootScreen
@@ -134,6 +135,18 @@ class ExampleRobolectricTest {
         SmartAction.NavigateLocation("nav_1", "HQ Building 4", "HQ Building 4"),
       ),
     )
+    val overnightShift = CalendarEvent(
+      id = 43L,
+      calendarId = 1L,
+      calendarName = "Personal",
+      title = "Overnight shift",
+      description = "",
+      location = "",
+      startMillis = today.minusDays(1).atTime(20, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+      endMillis = today.atTime(8, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+      allDay = false,
+      colorInt = 0xFF1B5E7A.toInt(),
+    )
 
     val syncedGoogleTask = TaskItem(
       id = -99L,
@@ -172,7 +185,7 @@ class ExampleRobolectricTest {
           isMonthExpanded = expanded,
           hasCalendarPermission = true,
           isGoogleTasksConnected = true,
-          eventsByDate = mapOf(today to listOf(sampleEvent)),
+          eventsByDate = mapOf(today to listOf(sampleEvent, overnightShift)),
           tasks = listOf(syncedGoogleTask, laterGoogleTask),
         )
         CadenceRootScreen(
@@ -231,9 +244,12 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("task_due_-100", useUnmergedTree = true).assert(hasText("10:00 AM"))
     val taskRowTop = composeTestRule.onNodeWithTag("task_row_-99").getUnclippedBoundsInRoot().top.value
     val eventRowTop = composeTestRule.onNodeWithTag("event_row_42").getUnclippedBoundsInRoot().top.value
+    val overnightShiftTop = composeTestRule.onNodeWithTag("event_row_43").getUnclippedBoundsInRoot().top.value
     val laterTaskRowTop = composeTestRule.onNodeWithTag("task_row_-100").getUnclippedBoundsInRoot().top.value
+    assertTrue("An overnight shift ending at 8:00 should precede a task due at 9:00", overnightShiftTop < taskRowTop)
     assertTrue("A task due at 9:00 should precede the 9:30 event", taskRowTop < eventRowTop)
     assertTrue("A task due at 10:00 should follow the 9:30 event", eventRowTop < laterTaskRowTop)
+    composeTestRule.onNodeWithTag("event_time_43", useUnmergedTree = true).assert(hasText("Ends at 8:00 AM"))
 
     composeTestRule.onNodeWithTag("smart_action_meet_1").performClick()
     assertEquals("meet_1", lastAction?.id)
@@ -1769,6 +1785,8 @@ class ExampleRobolectricTest {
     assertEquals(MultiDayPosition.FIRST_DAY, multiDayEvent.multiDayPositionOn(day1, zone))
     assertEquals(MultiDayPosition.MIDDLE_DAY, multiDayEvent.multiDayPositionOn(day2, zone))
     assertEquals(MultiDayPosition.LAST_DAY, multiDayEvent.multiDayPositionOn(day3, zone))
+    assertEquals(LocalTime.MIN, multiDayEvent.agendaSortTimeOn(day2, zone))
+    assertEquals(LocalTime.of(17, 0), multiDayEvent.agendaSortTimeOn(day3, zone))
     assertEquals("Starts at 9:00 AM", formatEventTimeSummary(multiDayEvent, day1, false, zone))
     assertEquals("All day", formatEventTimeSummary(multiDayEvent, day2, false, zone))
     assertEquals("Ends at 5:00 PM", formatEventTimeSummary(multiDayEvent, day3, false, zone))

@@ -91,6 +91,16 @@ fun CalendarEvent.multiDayPositionOn(
   }
 }
 
+fun CalendarEvent.agendaSortTimeOn(
+  displayDate: LocalDate,
+  zone: ZoneId = ZoneId.systemDefault(),
+): LocalTime = when (multiDayPositionOn(displayDate, zone)) {
+  MultiDayPosition.MIDDLE_DAY -> LocalTime.MIN
+  MultiDayPosition.LAST_DAY -> Instant.ofEpochMilli(endMillis).atZone(zone).toLocalTime()
+  MultiDayPosition.SINGLE_DAY, MultiDayPosition.FIRST_DAY ->
+    Instant.ofEpochMilli(startMillis).atZone(zone).toLocalTime()
+}
+
 fun formatEventTimeSummary(
   event: CalendarEvent,
   displayDate: LocalDate?,
