@@ -85,7 +85,10 @@ class MainActivity : ComponentActivity() {
       smartActionExtractor,
       database.googleTaskScheduleDao(),
     )
-    val googleTasksRepository = RestGoogleTasksRepository(smartActionExtractor)
+    val googleTasksRepository = RestGoogleTasksRepository(
+      smartActionExtractor = smartActionExtractor,
+      cacheDao = database.googleTaskCacheDao(),
+    )
     val preferencesRepository = UserPreferencesRepository(appContext)
     val actionLauncher = ExternalActionLauncher(this)
     val authorizationClient = Identity.getAuthorizationClient(this)

@@ -149,6 +149,7 @@ class AgendaViewModel(
   )
 
   private val googleTasksState = MutableStateFlow(GoogleTasksSyncState())
+  private var googleTasksDataVersion = 0
   private var googleTasksAccessToken: String? = null
   private var googleCalendarAccessToken: String? = null
   private val refreshTrigger = MutableStateFlow(0)
@@ -305,6 +306,16 @@ class AgendaViewModel(
   )
 
   init {
+    viewModelScope.launch {
+      val cacheVersion = googleTasksDataVersion
+      val cached = runCatching { googleTasksRepository.loadCachedTasksAndLists() }.getOrNull()
+      if (cached != null && cacheVersion == googleTasksDataVersion) {
+        googleTasksState.update {
+          it.copy(tasks = cached.tasks, lists = cached.lists)
+        }
+      }
+    }
+
     viewModelScope.launch {
       combine(
         internalState.map { Pair(it.visibleMonth, it.hasCalendarPermission) }.distinctUntilChanged(),
@@ -497,6 +508,7 @@ class AgendaViewModel(
   private suspend fun syncGoogleTasksInternal(accessToken: String) {
     googleTasksRepository.fetchTasksAndLists(accessToken)
       .onSuccess { fetched ->
+        googleTasksDataVersion += 1
         googleTasksState.update {
           it.copy(
             isConnected = true,

@@ -8,14 +8,21 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-  entities = [TaskEntity::class, CalendarEventEntity::class, GoogleTaskScheduleEntity::class],
-  version = 7,
+  entities = [
+    TaskEntity::class,
+    CalendarEventEntity::class,
+    GoogleTaskScheduleEntity::class,
+    GoogleTaskCacheEntity::class,
+    GoogleTaskListCacheEntity::class,
+  ],
+  version = 8,
   exportSchema = false,
 )
 abstract class CadenceDatabase : RoomDatabase() {
   abstract fun taskDao(): TaskDao
   abstract fun calendarEventDao(): CalendarEventDao
   abstract fun googleTaskScheduleDao(): GoogleTaskScheduleDao
+  abstract fun googleTaskCacheDao(): GoogleTaskCacheDao
 
   companion object {
     @Volatile private var instance: CadenceDatabase? = null
@@ -33,6 +40,7 @@ abstract class CadenceDatabase : RoomDatabase() {
           MIGRATION_4_5,
           MIGRATION_5_6,
           MIGRATION_6_7,
+          MIGRATION_7_8,
         ).build().also { instance = it }
       }
     }
@@ -96,6 +104,38 @@ abstract class CadenceDatabase : RoomDatabase() {
     private val MIGRATION_6_7 = object : Migration(6, 7) {
       override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `calendar_events` ADD COLUMN `attendeesJson` TEXT NOT NULL DEFAULT '[]'")
+      }
+    }
+
+    private val MIGRATION_7_8 = object : Migration(7, 8) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """CREATE TABLE IF NOT EXISTS `google_task_cache` (
+            `remoteListId` TEXT NOT NULL,
+            `remoteTaskId` TEXT NOT NULL,
+            `title` TEXT NOT NULL,
+            `notes` TEXT NOT NULL,
+            `dueDateEpochDay` INTEGER,
+            `dueTimeSecondOfDay` INTEGER,
+            `isCompleted` INTEGER NOT NULL,
+            `listName` TEXT NOT NULL,
+            `createdAtMillis` INTEGER NOT NULL,
+            `remoteWebLink` TEXT,
+            `remoteParentTaskId` TEXT,
+            `remotePosition` TEXT,
+            `recurrenceRule` TEXT,
+            `lastCompletedDateEpochDay` INTEGER,
+            `lastFailedDateEpochDay` INTEGER,
+            PRIMARY KEY(`remoteListId`, `remoteTaskId`)
+          )""".trimIndent()
+        )
+        db.execSQL(
+          """CREATE TABLE IF NOT EXISTS `google_task_lists` (
+            `remoteListId` TEXT NOT NULL,
+            `name` TEXT NOT NULL,
+            PRIMARY KEY(`remoteListId`)
+          )""".trimIndent()
+        )
       }
     }
   }

@@ -1,5 +1,8 @@
 package com.example.data.tasks
 
+import com.example.data.local.GoogleTaskCacheDao
+import com.example.data.local.GoogleTaskCacheEntity
+import com.example.data.local.GoogleTaskListCacheEntity
 import com.example.domain.model.TaskItem
 import com.example.domain.model.TaskListInfo
 import com.example.domain.model.TaskNotesCodec
@@ -26,6 +29,7 @@ data class GoogleTasksSyncResult(
 
 interface GoogleTasksRepository {
   suspend fun fetchTasks(accessToken: String): Result<List<TaskItem>>
+  suspend fun loadCachedTasksAndLists(): GoogleTasksSyncResult? = null
   suspend fun fetchTasksAndLists(accessToken: String): Result<GoogleTasksSyncResult> =
     fetchTasks(accessToken).map { tasks ->
       val lists = tasks
@@ -75,6 +79,7 @@ class GoogleTasksAuthorizationException(message: String) : IOException(message)
 class RestGoogleTasksRepository(
   private val smartActionExtractor: SmartActionExtractor,
   private val client: OkHttpClient = OkHttpClient(),
+  private val cacheDao: GoogleTaskCacheDao? = null,
 ) : GoogleTasksRepository {
 
   override suspend fun fetchTasks(accessToken: String): Result<List<TaskItem>> =
@@ -82,7 +87,7 @@ class RestGoogleTasksRepository(
 
   override suspend fun fetchTasksAndLists(accessToken: String): Result<GoogleTasksSyncResult> =
     withContext(Dispatchers.IO) {
-      runCatching {
+      val result = runCatching {
         val allTasks = mutableListOf<TaskItem>()
         val allLists = mutableListOf<TaskListInfo>()
         var listPageToken: String? = null
@@ -172,7 +177,18 @@ class RestGoogleTasksRepository(
           lists = allLists.distinctBy { it.id ?: it.name },
         )
       }
+      result.getOrNull()?.let { fetched ->
+        runCatching { cacheSnapshot(fetched) }
+      }
+      result
     }
+
+  override suspend fun loadCachedTasksAndLists(): GoogleTasksSyncResult? = withContext(Dispatchers.IO) {
+    val dao = cacheDao ?: return@withContext null
+    val lists = dao.loadLists().map { it.toDomain() }
+    val tasks = dao.loadTasks().map { it.toDomain(smartActionExtractor) }
+    GoogleTasksSyncResult(tasks = tasks, lists = lists)
+  }
 
   override suspend fun setTaskCompleted(
     accessToken: String,
@@ -180,7 +196,7 @@ class RestGoogleTasksRepository(
     taskId: String,
     completed: Boolean,
   ): Result<Unit> = withContext(Dispatchers.IO) {
-    runCatching {
+    val result = runCatching {
       val payload = JSONObject().apply {
         put("status", if (completed) "completed" else "needsAction")
         if (!completed) {
@@ -198,6 +214,10 @@ class RestGoogleTasksRepository(
         }
       }
     }
+    if (result.isSuccess) {
+      runCatching { cacheDao?.setCompleted(listId, taskId, completed) }
+    }
+    result
   }
 
   override suspend fun deleteTask(
@@ -205,7 +225,7 @@ class RestGoogleTasksRepository(
     listId: String,
     taskId: String,
   ): Result<Unit> = withContext(Dispatchers.IO) {
-    runCatching {
+    val result = runCatching {
       val request = Request.Builder()
         .url("$BASE_URL/lists/$listId/tasks/$taskId")
         .header("Authorization", "Bearer $accessToken")
@@ -217,6 +237,10 @@ class RestGoogleTasksRepository(
         }
       }
     }
+    if (result.isSuccess) {
+      runCatching { cacheDao?.deleteTask(listId, taskId) }
+    }
+    result
   }
 
   override suspend fun createTask(
@@ -228,7 +252,7 @@ class RestGoogleTasksRepository(
     parentTaskId: String?,
     listName: String?,
   ): Result<TaskItem> = withContext(Dispatchers.IO) {
-    runCatching {
+    val result = runCatching {
       val payload = JSONObject().apply {
         put("title", title)
         if (notes.isNotBlank()) put("notes", notes)
@@ -271,6 +295,7 @@ class RestGoogleTasksRepository(
         )
       }
     }
+    cacheTaskResult(result)
   }
 
   override suspend fun updateTask(
@@ -283,7 +308,7 @@ class RestGoogleTasksRepository(
     isCompleted: Boolean?,
     listName: String?,
   ): Result<TaskItem> = withContext(Dispatchers.IO) {
-    runCatching {
+    val result = runCatching {
       val payload = JSONObject().apply {
         put("title", title)
         put("notes", notes)
@@ -333,13 +358,14 @@ class RestGoogleTasksRepository(
         )
       }
     }
+    cacheTaskResult(result)
   }
 
   override suspend fun createTaskList(
     accessToken: String,
     title: String,
   ): Result<TaskListInfo> = withContext(Dispatchers.IO) {
-    runCatching {
+    val result = runCatching {
       val payload = JSONObject().apply { put("title", title.trim()) }
       val request = Request.Builder()
         .url("$BASE_URL/users/@me/lists")
@@ -357,6 +383,37 @@ class RestGoogleTasksRepository(
         TaskListInfo(id = id, name = resolvedTitle, isGoogleList = true)
       }
     }
+    result.getOrNull()?.let { list ->
+      runCatching { cacheDao?.upsertList(GoogleTaskListCacheEntity.fromDomain(list)) }
+    }
+    result
+  }
+
+  private suspend fun cacheSnapshot(snapshot: GoogleTasksSyncResult) {
+    val dao = cacheDao ?: return
+    dao.replaceSnapshot(
+      tasks = snapshot.tasks.mapNotNull { task ->
+        if (task.remoteListId.isNullOrBlank() || task.remoteTaskId.isNullOrBlank()) null
+        else GoogleTaskCacheEntity.fromDomain(task)
+      },
+      lists = snapshot.lists.mapNotNull { list ->
+        if (list.id.isNullOrBlank()) null else GoogleTaskListCacheEntity.fromDomain(list)
+      },
+    )
+  }
+
+  private suspend fun cacheTaskResult(result: Result<TaskItem>): Result<TaskItem> {
+    result.getOrNull()?.let { task ->
+      runCatching {
+        val dao = cacheDao ?: return@runCatching
+        dao.upsertTask(GoogleTaskCacheEntity.fromDomain(task))
+        val listId = task.remoteListId
+        if (!listId.isNullOrBlank()) {
+          dao.upsertList(GoogleTaskListCacheEntity(remoteListId = listId, name = task.listName))
+        }
+      }
+    }
+    return result
   }
 
   private fun executeGet(url: String, accessToken: String): JSONObject {
