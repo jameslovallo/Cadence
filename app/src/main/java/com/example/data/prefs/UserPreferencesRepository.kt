@@ -150,6 +150,33 @@ class UserPreferencesRepository internal constructor(
     }
   }
 
+  suspend fun renameTaskList(oldName: String, newName: String, renameCustomList: Boolean) {
+    val oldKey = oldName.trim().lowercase()
+    val newKey = newName.trim().lowercase()
+    if (oldKey.isEmpty() || newKey.isEmpty()) return
+    dataStore.edit { prefs ->
+      if (renameCustomList) {
+        val customLists = decodeStringList(prefs[KEY_CUSTOM_TASK_LISTS])
+        prefs[KEY_CUSTOM_TASK_LISTS] = encodeStringList(
+          customLists.map { name ->
+            if (name.trim().equals(oldName.trim(), ignoreCase = true)) newName.trim() else name
+          },
+        )
+      }
+      val taskListOrder = decodeStringList(prefs[KEY_TASK_LIST_ORDER])
+      if (taskListOrder.any { it.trim().lowercase() == oldKey }) {
+        prefs[KEY_TASK_LIST_ORDER] = encodeStringList(
+          taskListOrder.map { key -> if (key.trim().lowercase() == oldKey) newKey else key },
+        )
+      }
+      val collapsedTaskLists = prefs[KEY_COLLAPSED_TASK_LISTS]?.toMutableSet() ?: mutableSetOf()
+      if (collapsedTaskLists.remove(oldKey)) {
+        collapsedTaskLists.add(newKey)
+        prefs[KEY_COLLAPSED_TASK_LISTS] = collapsedTaskLists
+      }
+    }
+  }
+
   suspend fun setTaskListOrder(orderedKeys: List<String>) {
     val clean = orderedKeys.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
     dataStore.edit { prefs ->

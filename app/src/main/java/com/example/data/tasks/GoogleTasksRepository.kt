@@ -72,6 +72,11 @@ interface GoogleTasksRepository {
     accessToken: String,
     title: String,
   ): Result<TaskListInfo> = Result.failure(UnsupportedOperationException())
+  suspend fun renameTaskList(
+    accessToken: String,
+    listId: String,
+    title: String,
+  ): Result<TaskListInfo> = Result.failure(UnsupportedOperationException())
 }
 
 class GoogleTasksAuthorizationException(message: String) : IOException(message)
@@ -385,6 +390,46 @@ class RestGoogleTasksRepository(
     }
     result.getOrNull()?.let { list ->
       runCatching { cacheDao?.upsertList(GoogleTaskListCacheEntity.fromDomain(list)) }
+    }
+    result
+  }
+
+  override suspend fun renameTaskList(
+    accessToken: String,
+    listId: String,
+    title: String,
+  ): Result<TaskListInfo> = withContext(Dispatchers.IO) {
+    val result = runCatching {
+      val url = BASE_URL.toHttpUrl().newBuilder()
+        .addPathSegment("users")
+        .addPathSegment("@me")
+        .addPathSegment("lists")
+        .addPathSegment(listId)
+        .build()
+      val payload = JSONObject().put("title", title.trim())
+      val request = Request.Builder()
+        .url(url)
+        .header("Authorization", "Bearer $accessToken")
+        .patch(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+        .build()
+      client.newCall(request).execute().use { response ->
+        val body = response.body?.string().orEmpty()
+        if (!response.isSuccessful) {
+          throw requestError("rename list", response.code)
+        }
+        val obj = JSONObject(body)
+        TaskListInfo(
+          id = obj.optString("id").takeIf { it.isNotBlank() } ?: listId,
+          name = obj.optString("title").ifBlank { title.trim() },
+          isGoogleList = true,
+        )
+      }
+    }
+    result.getOrNull()?.let { renamedList ->
+      runCatching {
+        cacheDao?.upsertList(GoogleTaskListCacheEntity.fromDomain(renamedList))
+        cacheDao?.renameTaskListTasks(listId, renamedList.name)
+      }
     }
     result
   }

@@ -49,6 +49,9 @@ interface CalendarRepository {
   suspend fun createCalendar(title: String): CalendarAccountInfo {
     throw UnsupportedOperationException("Calendar creation is not supported by this provider.")
   }
+  suspend fun renameCalendar(calendar: CalendarAccountInfo, title: String): CalendarAccountInfo {
+    throw UnsupportedOperationException("Calendar renaming is not supported by this provider.")
+  }
   suspend fun createEvent(googleCalendarId: String, newEvent: CalendarEvent): CalendarEvent {
     throw UnsupportedOperationException("Calendar event creation is not supported by this provider.")
   }

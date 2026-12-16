@@ -12,6 +12,7 @@ interface TaskRepository {
   fun observeGoogleTaskDueTimes(): Flow<Map<Pair<String, String>, LocalTime>> = flowOf(emptyMap())
   suspend fun saveGoogleTaskDueTime(remoteListId: String, remoteTaskId: String, dueTime: LocalTime?) = Unit
   suspend fun upsertTask(task: TaskItem): Long
+  suspend fun renameTaskList(oldName: String, newName: String) = Unit
   suspend fun setCompleted(taskId: Long, completed: Boolean)
   suspend fun deleteTask(taskId: Long)
 }
@@ -61,6 +62,10 @@ class RoomTaskRepository(
 
   override suspend fun upsertTask(task: TaskItem): Long {
     return taskDao.upsert(TaskEntity.fromDomain(task))
+  }
+
+  override suspend fun renameTaskList(oldName: String, newName: String) {
+    taskDao.renameTaskList(oldName, newName)
   }
 
   override suspend fun setCompleted(taskId: Long, completed: Boolean) {

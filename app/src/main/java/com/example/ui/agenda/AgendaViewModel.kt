@@ -917,13 +917,6 @@ class AgendaViewModel(
     }
   }
 
-  fun openNewTaskInList(taskList: TaskListInfo) {
-    openCreationModal(
-      defaultMode = CreationMode.TASK,
-      initialTaskList = taskList,
-    )
-  }
-
   fun closeTaskEditor() {
     internalState.update {
       it.copy(
@@ -1677,6 +1670,57 @@ class AgendaViewModel(
     }
   }
 
+  fun renameTaskList(taskList: TaskListInfo, title: String) {
+    val cleanTitle = title.trim()
+    if (cleanTitle.isEmpty() || cleanTitle.equals(taskList.name, ignoreCase = true)) return
+    viewModelScope.launch {
+      if (taskList.isGoogleList) {
+        val token = googleTasksAccessToken
+        val listId = taskList.id
+        if (token.isNullOrBlank() || listId.isNullOrBlank()) {
+          googleTasksState.update {
+            it.copy(errorMessage = "Connect Google Tasks before renaming this list.")
+          }
+          return@launch
+        }
+        googleTasksRepository.renameTaskList(token, listId, cleanTitle)
+          .onSuccess { renamedList ->
+            googleTasksState.update { syncState ->
+              syncState.copy(
+                lists = syncState.lists.map { existing ->
+                  if (existing.id == listId) renamedList else existing
+                },
+                tasks = syncState.tasks.map { task ->
+                  if (task.remoteListId == listId) task.copy(listName = renamedList.name) else task
+                },
+              )
+            }
+            preferencesRepository.renameTaskList(taskList.name, renamedList.name, renameCustomList = false)
+          }
+          .onFailure { error ->
+            val needsReauthorization = error is GoogleTasksAuthorizationException
+            googleTasksState.update {
+              it.copy(
+                isConnected = it.isConnected && !needsReauthorization,
+                errorMessage = error.message ?: "Failed to rename task list.",
+                needsReauthorization = needsReauthorization,
+              )
+            }
+            if (needsReauthorization) googleTasksAccessToken = null
+          }
+      } else {
+        runCatching {
+          taskRepository.renameTaskList(taskList.name, cleanTitle)
+          preferencesRepository.renameTaskList(taskList.name, cleanTitle, renameCustomList = true)
+        }.onFailure { error ->
+          googleTasksState.update {
+            it.copy(errorMessage = error.message ?: "Failed to rename task list.")
+          }
+        }
+      }
+    }
+  }
+
   fun openCreateCalendar() {
     internalState.update { it.copy(isCreateCalendarOpen = true) }
   }
@@ -1721,6 +1765,39 @@ class AgendaViewModel(
               isCreateCalendarOpen = false,
               hasCalendarPermission = it.hasCalendarPermission && !needsReauthorization,
               calendarError = error.message ?: "Unable to create calendar.",
+              googleCalendarNeedsReauthorization = needsReauthorization,
+            )
+          }
+        }
+    }
+  }
+
+  fun renameCalendar(calendar: CalendarAccountInfo, title: String) {
+    val cleanTitle = title.trim()
+    if (cleanTitle.isEmpty() || cleanTitle == calendar.displayName) return
+    viewModelScope.launch {
+      runCatching { calendarRepository.renameCalendar(calendar, cleanTitle) }
+        .onSuccess { renamedCalendar ->
+          internalState.update { state ->
+            state.copy(
+              calendarError = null,
+              calendars = state.calendars.map { existing ->
+                if (existing.id == renamedCalendar.id) renamedCalendar else existing
+              },
+            )
+          }
+          refreshTrigger.update { it + 1 }
+        }
+        .onFailure { error ->
+          val needsReauthorization = error is GoogleCalendarAuthorizationException
+          if (needsReauthorization) {
+            googleCalendarAccessToken = null
+            calendarRepository.setAccessToken(null)
+          }
+          internalState.update {
+            it.copy(
+              hasCalendarPermission = it.hasCalendarPermission && !needsReauthorization,
+              calendarError = error.message ?: "Unable to rename calendar.",
               googleCalendarNeedsReauthorization = needsReauthorization,
             )
           }

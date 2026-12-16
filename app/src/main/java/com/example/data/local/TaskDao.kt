@@ -18,6 +18,9 @@ interface TaskDao {
   @Update
   suspend fun update(task: TaskEntity)
 
+  @Query("UPDATE tasks SET listName = :newName WHERE lower(listName) = lower(:oldName)")
+  suspend fun renameTaskList(oldName: String, newName: String)
+
   @Query("UPDATE tasks SET isCompleted = :completed WHERE id = :taskId")
   suspend fun setCompleted(taskId: Long, completed: Boolean)
 

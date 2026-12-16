@@ -11,8 +11,10 @@ import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -203,6 +205,35 @@ class GoogleTasksRepositoryTest {
     assertEquals("DELETE", method)
     assertEquals("/tasks/v1/lists/list_work/tasks/task_done", path)
     assertEquals("Bearer fake-token", authorization)
+  }
+
+  @Test
+  fun `renameTaskList patches the Google task list title`() = runBlocking {
+    var capturedRequest: Request? = null
+    val fakeClient = OkHttpClient.Builder()
+      .addInterceptor(Interceptor { chain ->
+        capturedRequest = chain.request()
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body("""{"id":"list_work","title":"Projects"}""".toResponseBody("application/json".toMediaType()))
+          .build()
+      })
+      .build()
+    val repo = RestGoogleTasksRepository(SmartActionExtractor(), fakeClient)
+
+    val renamedList = repo.renameTaskList("fake-token", "list_work", "Projects").getOrThrow()
+
+    assertEquals("list_work", renamedList.id)
+    assertEquals("Projects", renamedList.name)
+    val request = requireNotNull(capturedRequest)
+    assertEquals("PATCH", request.method)
+    assertEquals(listOf("users", "@me", "lists", "list_work"), request.url.pathSegments.takeLast(4))
+    assertEquals("Bearer fake-token", request.header("Authorization"))
+    val body = Buffer().also { request.body!!.writeTo(it) }.readUtf8()
+    assertEquals("Projects", org.json.JSONObject(body).getString("title"))
   }
 
   @Test

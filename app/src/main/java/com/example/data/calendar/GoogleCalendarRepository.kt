@@ -97,6 +97,42 @@ class RestGoogleCalendarRepository(
       }
     }
 
+  override suspend fun renameCalendar(
+    calendar: CalendarAccountInfo,
+    title: String,
+  ): CalendarAccountInfo = withContext(Dispatchers.IO) {
+    val token = accessToken ?: throw GoogleCalendarAuthorizationException(
+      "Connect Google Calendar to rename calendars.",
+    )
+    val googleCalendarId = calendar.googleCalendarId
+      ?: throw IllegalArgumentException("This calendar does not have a Google Calendar ID.")
+    require(calendar.canEdit) { "You do not have permission to rename this calendar." }
+    val url = CALENDAR_LIST_URL.toHttpUrl().newBuilder()
+      .addPathSegment(googleCalendarId)
+      .build()
+    val payload = JSONObject().put("summaryOverride", title.trim())
+    val request = Request.Builder()
+      .url(url)
+      .header("Authorization", "Bearer $token")
+      .patch(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+      .build()
+    val renamedCalendar = client.newCall(request).execute().use { response ->
+      handleMutationError("rename calendar", response)
+      val body = response.body?.string().orEmpty()
+      val summaryOverride = runCatching { JSONObject(body).optString("summaryOverride") }
+        .getOrNull()
+        ?.takeIf { it.isNotBlank() }
+        ?: title.trim()
+      calendar.copy(displayName = summaryOverride)
+    }
+    lastLoadedCalendars = lastLoadedCalendars.map { loaded ->
+      if (loaded.googleCalendarId == googleCalendarId) loaded.copy(displayName = renamedCalendar.displayName) else loaded
+    }
+    runCatching { calendarAccountDao?.upsert(CalendarAccountEntity.fromDomain(renamedCalendar)) }
+    runCatching { calendarEventDao?.updateCalendarName(calendar.id, renamedCalendar.displayName) }
+    renamedCalendar
+  }
+
   override suspend fun loadCachedEvents(
     startDate: LocalDate,
     endDate: LocalDate,

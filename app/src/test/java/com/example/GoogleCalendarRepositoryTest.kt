@@ -164,6 +164,47 @@ class GoogleCalendarRepositoryTest {
   }
 
   @Test
+  fun `renameCalendar updates the calendar list display override`() = runBlocking {
+    val requests = Collections.synchronizedList(mutableListOf<Request>())
+    val client = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val request = chain.request()
+        requests.add(request)
+        Response.Builder()
+          .request(request)
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body("""{"summaryOverride":"Projects"}""".toResponseBody(JSON_MEDIA_TYPE))
+          .build()
+      }
+      .build()
+    val repository = RestGoogleCalendarRepository(
+      smartActionExtractor = SmartActionExtractor(NoOpContactMatcher, NoOpSystemEntityClassifier),
+      client = client,
+    )
+    repository.setAccessToken("calendar-token")
+    val calendar = com.example.domain.model.CalendarAccountInfo(
+      id = 42L,
+      displayName = "Work",
+      accountName = "Google Calendar",
+      colorInt = 0,
+      googleCalendarId = "work@example.com",
+      canEdit = true,
+    )
+
+    val renamedCalendar = repository.renameCalendar(calendar, "Projects")
+
+    assertEquals("Projects", renamedCalendar.displayName)
+    val request = requests.single()
+    assertEquals("PATCH", request.method)
+    assertEquals("work@example.com", request.url.pathSegments.last())
+    assertEquals("Bearer calendar-token", request.header("Authorization"))
+    val body = Buffer().also { request.body!!.writeTo(it) }.readUtf8()
+    assertEquals("Projects", JSONObject(body).getString("summaryOverride"))
+  }
+
+  @Test
   fun `creates and deletes event with extended fields through the Google Calendar API`() = runBlocking {
     val requests = Collections.synchronizedList(mutableListOf<Request>())
     val client = OkHttpClient.Builder()

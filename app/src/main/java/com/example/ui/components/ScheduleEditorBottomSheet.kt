@@ -232,7 +232,7 @@ fun ScheduleEditorBottomSheet(
       task?.listName?.ifBlank { null } ?: taskLists.firstOrNull()?.name ?: "My Tasks",
     )
   }
-  var showTaskListPicker by remember { mutableStateOf(false) }
+  var showTaskListDropdown by remember { mutableStateOf(false) }
   var showCalendarDropdown by remember { mutableStateOf(false) }
 
   var newSubtaskTitle by remember(sessionKey) { mutableStateOf("") }
@@ -501,15 +501,6 @@ fun ScheduleEditorBottomSheet(
       selectedRule = recurrenceRule,
       onSelect = { recurrenceRule = it },
       onDismiss = { showRepeatDialog = false },
-    )
-  }
-
-  if (showTaskListPicker) {
-    TaskListPickerBottomSheet(
-      taskLists = selectableLists,
-      selectedListName = selectedListName,
-      onSelectList = { chosen -> selectedListName = chosen.name },
-      onDismiss = { showTaskListPicker = false },
     )
   }
 
@@ -804,39 +795,76 @@ fun ScheduleEditorBottomSheet(
               }
             } else {
               val canChangeList = task?.isSubtask != true && selectableLists.isNotEmpty()
-              Surface(
-                onClick = { if (canChangeList) showTaskListPicker = true },
-                enabled = canChangeList,
-                shape = RoundedCornerShape(10.dp),
-                color = Color.Transparent,
-                modifier = Modifier
-                  .widthIn(min = 48.dp)
-                  .heightIn(min = 48.dp)
-                  .testTag("task_editor_list_selector"),
-              ) {
-                Row(
-                  modifier = Modifier.padding(start = 0.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+              Box {
+                Surface(
+                  onClick = { if (canChangeList) showTaskListDropdown = true },
+                  enabled = canChangeList,
+                  shape = RoundedCornerShape(10.dp),
+                  color = Color.Transparent,
+                  modifier = Modifier
+                    .widthIn(min = 48.dp)
+                    .heightIn(min = 48.dp)
+                    .testTag("task_editor_list_selector"),
                 ) {
-                  Text(
-                    text = selectedListName,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (canChangeList) {
-                      MaterialTheme.colorScheme.primary
-                    } else {
-                      MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                  )
-                  if (canChangeList) {
-                    Icon(
-                      imageVector = Icons.Filled.ArrowDropDown,
-                      contentDescription = "Choose task list",
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(20.dp),
+                  Row(
+                    modifier = Modifier.padding(start = 0.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    Text(
+                      text = selectedListName,
+                      style = MaterialTheme.typography.titleSmall,
+                      color = if (canChangeList) {
+                        MaterialTheme.colorScheme.primary
+                      } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                      },
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (canChangeList) {
+                      Icon(
+                        imageVector = Icons.Filled.ArrowDropDown,
+                        contentDescription = "Choose task list",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                      )
+                    }
+                  }
+                }
+
+                DropdownMenu(
+                  expanded = showTaskListDropdown,
+                  onDismissRequest = { showTaskListDropdown = false },
+                ) {
+                  selectableLists.forEach { list ->
+                    val isSelected = list.name.equals(selectedListName, ignoreCase = true)
+                    DropdownMenuItem(
+                      text = {
+                        Text(
+                          text = list.name,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      },
+                      trailingIcon = if (isSelected) {
+                        {
+                          Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                          )
+                        }
+                      } else {
+                        null
+                      },
+                      onClick = {
+                        selectedListName = list.name
+                        showTaskListDropdown = false
+                      },
+                      modifier = Modifier.testTag("task_list_option_${list.name}"),
                     )
                   }
                 }

@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -50,6 +52,7 @@ import com.example.ui.components.agendaSortTimeOn
 import com.example.ui.components.formatEventTimeSummary
 import com.example.ui.components.multiDayPositionOn
 import com.example.ui.screens.CadenceRootScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TasksScreen
 import com.example.ui.theme.CadenceTheme
 import java.time.LocalDate
@@ -430,6 +433,7 @@ class ExampleRobolectricTest {
   fun `tasks share list cards and completed tasks can be swiped to delete`() {
     val today = LocalDate.of(2026, 12, 13)
     var deletedTaskId: Long? = null
+    var renamedTaskList: String? = null
     val tasks = listOf(
       TaskItem(
         id = 101L,
@@ -481,6 +485,7 @@ class ExampleRobolectricTest {
           onRefreshGoogleTasks = {},
           onExecuteSmartAction = {},
           onDeleteCompletedTask = { deletedTaskId = it.id },
+          onRenameTaskList = { _, name -> renamedTaskList = name },
         )
       }
     }
@@ -525,6 +530,59 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("task_row_101").performTouchInput { swipeLeft() }
     composeTestRule.waitForIdle()
     assertEquals(null, deletedTaskId)
+
+    composeTestRule.onNodeWithTag("rename_task_list_Work").performClick()
+    composeTestRule.onNodeWithTag("rename_task_list_name_input").performTextClearance()
+    composeTestRule.onNodeWithTag("rename_task_list_name_input").performTextInput("Projects")
+    composeTestRule.onNodeWithTag("rename_task_list_confirm_button").performClick()
+    assertEquals("Projects", renamedTaskList)
+  }
+
+  @Test
+  fun `settings exposes rename actions only for editable calendars`() {
+    var renamedCalendar: String? = null
+    val editableCalendar = CalendarAccountInfo(
+      id = 1L,
+      displayName = "Work",
+      accountName = "user@example.com",
+      colorInt = 0xFF039BE5.toInt(),
+      googleCalendarId = "work@example.com",
+      canEdit = true,
+    )
+    val readOnlyCalendar = editableCalendar.copy(
+      id = 2L,
+      displayName = "Subscribed",
+      googleCalendarId = "subscribed@example.com",
+      canEdit = false,
+    )
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        SettingsScreen(
+          uiState = AgendaUiState(
+            hasCalendarPermission = true,
+            calendars = listOf(editableCalendar, readOnlyCalendar),
+          ),
+          onConnectGoogleCalendar = {},
+          onRequestContactsPermission = {},
+          onConnectGoogleTasks = {},
+          onSyncGoogleAccounts = {},
+          onOpenGoogleCalendar = {},
+          onRenameCalendar = { _, name -> renamedCalendar = name },
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("rename_calendar_2").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("rename_calendar_1").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("rename_calendar_name_input").performTextClearance()
+    composeTestRule.onNodeWithTag("rename_calendar_name_input").performTextInput("Projects")
+    composeTestRule.onNodeWithTag("rename_calendar_confirm_button").performClick()
+    assertEquals("Projects", renamedCalendar)
   }
 
   @Test
@@ -1490,10 +1548,10 @@ class ExampleRobolectricTest {
 
     taskListSelector.performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("task_list_picker_sheet").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("task_list_picker_sheet").assertDoesNotExist()
     val shoppingBounds = composeTestRule.onNodeWithTag("task_list_option_Shopping").getUnclippedBoundsInRoot()
     val myTasksBounds = composeTestRule.onNodeWithTag("task_list_option_My Tasks").getUnclippedBoundsInRoot()
-    assertTrue("Picker options should follow Tasks screen order", shoppingBounds.top.value < myTasksBounds.top.value)
+    assertTrue("Dropdown options should follow Tasks screen order", shoppingBounds.top.value < myTasksBounds.top.value)
 
     composeTestRule.onNodeWithTag("task_list_option_My Tasks").performClick()
     composeTestRule.waitForIdle()
@@ -2068,18 +2126,20 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `tasks screen supports new task list modal, collapsing cards, and adding task to a list`() {
+  fun `tasks screen supports new task list modal, collapsing cards, and renaming task lists`() {
     val today = LocalDate.of(2026, 12, 14)
-    val tasks = listOf(
-      TaskItem(
-        id = 11L,
-        title = "Quarterly report",
-        notes = "",
-        dueDate = null,
-        dueTime = null,
-        isCompleted = false,
-        listName = "Work",
-        createdAtMillis = 1L,
+    var tasks by mutableStateOf(
+      listOf(
+        TaskItem(
+          id = 11L,
+          title = "Quarterly report",
+          notes = "",
+          dueDate = null,
+          dueTime = null,
+          isCompleted = false,
+          listName = "Work",
+          createdAtMillis = 1L,
+        ),
       ),
     )
     var collapsedKeys by mutableStateOf(emptySet<String>())
@@ -2090,7 +2150,6 @@ class ExampleRobolectricTest {
       )
     )
     var isCreateOpen by mutableStateOf(false)
-    var newTaskTargetList: TaskListInfo? = null
 
     composeTestRule.setContent {
       CadenceTheme(dynamicColor = false) {
@@ -2133,7 +2192,14 @@ class ExampleRobolectricTest {
             lists = lists + TaskListInfo(name = name)
             isCreateOpen = false
           },
-          onOpenNewTaskInList = { newTaskTargetList = it },
+          onRenameTaskList = { taskList, name ->
+            lists = lists.map { existing ->
+              if (existing.stableKey == taskList.stableKey) existing.copy(name = name) else existing
+            }
+            tasks = tasks.map { task ->
+              if (task.listName.equals(taskList.name, ignoreCase = true)) task.copy(listName = name) else task
+            }
+          },
           onToggleTaskListCollapsed = { key ->
             collapsedKeys = if (key in collapsedKeys) collapsedKeys - key else collapsedKeys + key
           },
@@ -2154,10 +2220,15 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("task_row_11").assertIsDisplayed()
 
-    // Add task directly to Personal list
-    composeTestRule.onNodeWithTag("add_task_to_list_Personal").performClick()
+    // Rename Personal list from its header action
+    composeTestRule.onNodeWithTag("rename_task_list_Personal").performClick()
     composeTestRule.waitForIdle()
-    assertEquals("Personal", newTaskTargetList?.name)
+    composeTestRule.onNodeWithTag("rename_task_list_name_input").performTextClearance()
+    composeTestRule.onNodeWithTag("rename_task_list_name_input").performTextInput("Personal Projects")
+    composeTestRule.onNodeWithTag("rename_task_list_confirm_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("task_list_card_Personal Projects").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("task_list_card_Personal").assertDoesNotExist()
 
     // Open New Task List bottom sheet and create a list
     composeTestRule.onNodeWithTag("new_task_list_button").performClick()

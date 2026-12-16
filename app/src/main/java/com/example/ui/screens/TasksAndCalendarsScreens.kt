@@ -36,12 +36,13 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.TaskAlt
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,6 +54,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
@@ -123,24 +125,11 @@ fun TasksScreen(
   onOpenGoogleTasks: (TaskItem?) -> Unit,
   onRefreshGoogleTasks: () -> Unit,
   onSyncGoogleAccounts: () -> Unit = onRefreshGoogleTasks,
+  onDismissGoogleTasksError: () -> Unit = {},
   onExecuteSmartAction: (SmartAction) -> Unit,
   onDeleteCompletedTask: (TaskItem) -> Unit = {},
   onOpenCreateTaskList: () -> Unit = {},
-  onOpenNewTaskInList: (TaskListInfo) -> Unit = { list ->
-    onOpenTaskEditor(
-      TaskItem(
-        id = 0,
-        title = "",
-        notes = "",
-        dueDate = null,
-        dueTime = null,
-        isCompleted = false,
-        listName = list.name.ifBlank { "My Tasks" },
-        createdAtMillis = System.currentTimeMillis(),
-        remoteListId = list.id,
-      )
-    )
-  },
+  onRenameTaskList: (TaskListInfo, String) -> Unit = { _, _ -> },
   onToggleTaskListCollapsed: (String) -> Unit = {},
   onReorderTaskLists: (List<String>) -> Unit = {},
   onDropScheduleItem: (DragSchedulePayload, ScheduleDropTarget) -> Unit = { _, _ -> },
@@ -170,6 +159,7 @@ fun TasksScreen(
   }
 
   val lazyListState = rememberLazyListState()
+  var taskListToRename by remember { mutableStateOf<TaskListInfo?>(null) }
   var draggedListKey by remember { mutableStateOf<String?>(null) }
   var dragOffsetY by remember { mutableFloatStateOf(0f) }
   var orderedKeys by remember { mutableStateOf(allLists.map { it.stableKey }) }
@@ -236,6 +226,34 @@ fun TasksScreen(
           }
         },
       )
+
+      uiState.googleTasksError?.let { errorMessage ->
+        Surface(
+          color = MaterialTheme.colorScheme.errorContainer,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("tasks_screen_error"),
+        ) {
+          Row(
+            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = errorMessage,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onErrorContainer,
+              modifier = Modifier.weight(1f),
+            )
+            TextButton(
+              onClick = onDismissGoogleTasksError,
+              modifier = Modifier.testTag("dismiss_tasks_screen_error"),
+            ) {
+              Text("Dismiss")
+            }
+          }
+        }
+      }
 
       LazyColumn(
         state = lazyListState,
@@ -430,14 +448,14 @@ fun TasksScreen(
                   }
 
                   IconButton(
-                    onClick = { onOpenNewTaskInList(listInfo) },
+                    onClick = { taskListToRename = listInfo },
                     modifier = Modifier
                       .size(48.dp)
-                      .testTag("add_task_to_list_${listInfo.name}"),
+                      .testTag("rename_task_list_${listInfo.name}"),
                   ) {
                     Icon(
-                      imageVector = Icons.Rounded.Add,
-                      contentDescription = "Add task to ${listInfo.name}",
+                      imageVector = Icons.Outlined.Edit,
+                      contentDescription = "Rename ${listInfo.name}",
                       tint = MaterialTheme.colorScheme.onSurfaceVariant,
                       modifier = Modifier.size(20.dp),
                     )
@@ -498,6 +516,21 @@ fun TasksScreen(
         }
       }
     }
+  }
+
+  taskListToRename?.let { list ->
+    RenameNameDialog(
+      title = "Rename task list",
+      initialName = list.name,
+      label = "List name",
+      inputTag = "rename_task_list_name_input",
+      confirmTag = "rename_task_list_confirm_button",
+      onDismiss = { taskListToRename = null },
+      onRename = { newName ->
+        onRenameTaskList(list, newName)
+        taskListToRename = null
+      },
+    )
   }
 }
 
@@ -586,6 +619,7 @@ fun SettingsScreen(
   onSyncGoogleAccounts: () -> Unit,
   onOpenGoogleCalendar: () -> Unit,
   onOpenCreateCalendar: () -> Unit = {},
+  onRenameCalendar: (CalendarAccountInfo, String) -> Unit = { _, _ -> },
   onDismissGoogleTasksError: () -> Unit = {},
   onDismissGoogleCalendarError: () -> Unit = {},
   onToggleCalendarVisibility: (Long) -> Unit,
@@ -598,6 +632,7 @@ fun SettingsScreen(
   onUpdateCalendarEventFilter: (String, Long, String) -> Unit = { _, _, _ -> },
   onRemoveCalendarEventFilter: (String) -> Unit = {},
 ) {
+  var calendarToRename by remember { mutableStateOf<CalendarAccountInfo?>(null) }
   LazyColumn(
     modifier = Modifier
       .fillMaxSize()
@@ -753,6 +788,17 @@ fun SettingsScreen(
                         )
                       }
                     }
+                    if (cal.canEdit) {
+                      IconButton(
+                        onClick = { calendarToRename = cal },
+                        modifier = Modifier.testTag("rename_calendar_${cal.id}"),
+                      ) {
+                        Icon(
+                          imageVector = Icons.Outlined.Edit,
+                          contentDescription = "Rename ${cal.displayName}",
+                        )
+                      }
+                    }
                     Checkbox(
                       checked = cal.isVisible,
                       onCheckedChange = { onToggleCalendarVisibility(cal.id) },
@@ -830,6 +876,63 @@ fun SettingsScreen(
       }
     }
   }
+
+  calendarToRename?.let { calendar ->
+    RenameNameDialog(
+      title = "Rename calendar",
+      initialName = calendar.displayName,
+      label = "Calendar name",
+      inputTag = "rename_calendar_name_input",
+      confirmTag = "rename_calendar_confirm_button",
+      onDismiss = { calendarToRename = null },
+      onRename = { newName ->
+        onRenameCalendar(calendar, newName)
+        calendarToRename = null
+      },
+    )
+  }
+}
+
+@Composable
+private fun RenameNameDialog(
+  title: String,
+  initialName: String,
+  label: String,
+  inputTag: String,
+  confirmTag: String,
+  onDismiss: () -> Unit,
+  onRename: (String) -> Unit,
+) {
+  var name by remember(initialName) { mutableStateOf(initialName) }
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(title) },
+    text = {
+      OutlinedTextField(
+        value = name,
+        onValueChange = { name = it },
+        label = { Text(label) },
+        singleLine = true,
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag(inputTag),
+      )
+    },
+    confirmButton = {
+      TextButton(
+        onClick = { onRename(name.trim()) },
+        enabled = name.isNotBlank(),
+        modifier = Modifier.testTag(confirmTag),
+      ) {
+        Text("Save")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text("Cancel")
+      }
+    },
+  )
 }
 
 @Composable
