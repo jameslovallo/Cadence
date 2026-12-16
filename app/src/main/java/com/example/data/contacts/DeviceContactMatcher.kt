@@ -202,7 +202,7 @@ class AndroidTextClassifierAdapter(
   private val context: Context,
 ) : SystemEntityClassifier {
   override suspend fun extractAddresses(text: String): List<String> = withContext(Dispatchers.Default) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || text.isBlank()) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || text.isBlank()) {
       return@withContext emptyList()
     }
     runCatching {

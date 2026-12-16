@@ -69,7 +69,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w411dp-h915dp")
+@Config(sdk = [36], qualifiers = "h915dp")
 class ExampleRobolectricTest {
 
   @get:Rule val composeTestRule = createComposeRule()
