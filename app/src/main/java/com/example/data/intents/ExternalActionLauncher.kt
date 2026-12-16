@@ -53,6 +53,15 @@ class ExternalActionLauncher(private val context: Context) {
     return launchPreferringPackage(intent, GOOGLE_CALENDAR_PACKAGE, "No Calendar app installed to edit this event.")
   }
 
+  fun openGoogleCalendar(): LaunchOutcome {
+    val launchIntent = context.packageManager.getLaunchIntentForPackage(GOOGLE_CALENDAR_PACKAGE)
+    if (launchIntent != null) {
+      return startSafely(launchIntent, "Unable to open Google Calendar.")
+    }
+    val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://calendar.google.com"))
+    return startSafely(webIntent, "Google Calendar app is not installed.")
+  }
+
   fun openGoogleCalendarInsert(
     title: String = "",
     date: LocalDate = LocalDate.now(),

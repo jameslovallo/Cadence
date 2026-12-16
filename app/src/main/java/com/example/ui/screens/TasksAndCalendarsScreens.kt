@@ -51,7 +51,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
@@ -110,6 +109,7 @@ fun TasksScreen(
   onOpenTaskEditor: (TaskItem?) -> Unit,
   onOpenGoogleTasks: (TaskItem?) -> Unit,
   onRefreshGoogleTasks: () -> Unit,
+  onSyncGoogleAccounts: () -> Unit = onRefreshGoogleTasks,
   onExecuteSmartAction: (SmartAction) -> Unit,
   onDeleteCompletedTask: (TaskItem) -> Unit = {},
   onOpenCreateTaskList: () -> Unit = {},
@@ -212,46 +212,13 @@ fun TasksScreen(
                 )
               }
             }
-            if (uiState.isGoogleTasksConnected) {
-              TooltipBox(
-                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-                tooltip = { PlainTooltip { Text("Sync Google Tasks") } },
-                state = rememberTooltipState(),
-              ) {
-                IconButton(
-                  onClick = onRefreshGoogleTasks,
-                  enabled = !uiState.isSyncingGoogleTasks,
-                  modifier = Modifier.testTag("sync_google_tasks_button"),
-                ) {
-                  if (uiState.isSyncingGoogleTasks) {
-                    CircularProgressIndicator(
-                      modifier = Modifier.size(18.dp),
-                      strokeWidth = 2.dp,
-                    )
-                  } else {
-                    Icon(
-                      imageVector = Icons.Outlined.Refresh,
-                      contentDescription = "Sync Google Tasks",
-                    )
-                  }
-                }
-              }
-            }
-            TooltipBox(
-              positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-              tooltip = { PlainTooltip { Text("Open Google Tasks") } },
-              state = rememberTooltipState(),
-            ) {
-              IconButton(
-                onClick = { onOpenGoogleTasks(null) },
-                modifier = Modifier.testTag("open_google_tasks_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                  contentDescription = "Open Google Tasks",
-                )
-              }
-            }
+            GoogleAccountHeaderActions(
+              uiState = uiState,
+              onSync = onSyncGoogleAccounts,
+              onOpen = { onOpenGoogleTasks(null) },
+              appName = "Google Tasks",
+              openButtonTag = "open_google_tasks_button",
+            )
           }
         },
       )
@@ -560,6 +527,7 @@ fun SettingsScreen(
   onRequestContactsPermission: () -> Unit,
   onConnectGoogleTasks: () -> Unit,
   onSyncGoogleAccounts: () -> Unit,
+  onOpenGoogleCalendar: () -> Unit,
   onDismissGoogleTasksError: () -> Unit = {},
   onDismissGoogleCalendarError: () -> Unit = {},
   onToggleCalendarVisibility: (Long) -> Unit,
@@ -592,9 +560,19 @@ fun SettingsScreen(
           .widthIn(max = 760.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
-        ScreenHeader(title = { ScreenHeaderTitle("Calendars & Preferences") })
+        ScreenHeader(
+          title = { ScreenHeaderTitle("Calendars") },
+          actions = {
+            GoogleAccountHeaderActions(
+              uiState = uiState,
+              onSync = onSyncGoogleAccounts,
+              onOpen = onOpenGoogleCalendar,
+              appName = "Google Calendar",
+              openButtonTag = "open_google_calendar_button",
+            )
+          },
+        )
 
-        // Permissions & Accounts section
         Surface(
           color = MaterialTheme.colorScheme.surfaceContainerLow,
           shape = RoundedCornerShape(20.dp),
@@ -632,10 +610,8 @@ fun SettingsScreen(
             }
             GoogleTasksAccountRow(
               isConnected = uiState.isGoogleTasksConnected,
-              isSyncing = uiState.isSyncingGoogleTasks || uiState.isLoadingEvents,
               errorMessage = uiState.googleTasksError,
               onConnect = onConnectGoogleTasks,
-              onSync = onSyncGoogleAccounts,
               onDismissError = onDismissGoogleTasksError,
             )
             if (!uiState.hasContactsPermission) {
@@ -1005,10 +981,8 @@ private fun EventFilterRow(
 @Composable
 private fun GoogleTasksAccountRow(
   isConnected: Boolean,
-  isSyncing: Boolean,
   errorMessage: String?,
   onConnect: () -> Unit,
-  onSync: () -> Unit,
   onDismissError: () -> Unit,
 ) {
   Column(
@@ -1023,10 +997,10 @@ private fun GoogleTasksAccountRow(
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Column(modifier = Modifier.weight(1f)) {
-        Text("Google Tasks & Calendar", style = MaterialTheme.typography.bodyLarge)
+        Text("Google Tasks", style = MaterialTheme.typography.bodyLarge)
         Text(
           text = errorMessage ?: if (isConnected) {
-            "Sync connected Google Tasks lists and Google Calendar events"
+            "Google Tasks is connected"
           } else {
             "Connect your Google account to display existing Google Tasks"
           },
@@ -1034,13 +1008,7 @@ private fun GoogleTasksAccountRow(
           color = if (errorMessage != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
-      if (isSyncing) {
-        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-      } else if (isConnected) {
-        OutlinedButton(onClick = onSync) {
-          Text("Sync Tasks & Calendar")
-        }
-      } else {
+      if (!isConnected) {
         Button(
           onClick = onConnect,
           modifier = Modifier.testTag("connect_google_tasks_button"),
@@ -1049,7 +1017,7 @@ private fun GoogleTasksAccountRow(
         }
       }
     }
-    if (!isSyncing && errorMessage != null) {
+    if (errorMessage != null) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End,
@@ -1057,6 +1025,63 @@ private fun GoogleTasksAccountRow(
         TextButton(onClick = onDismissError) {
           Text("Dismiss")
         }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GoogleAccountHeaderActions(
+  uiState: AgendaUiState,
+  onSync: () -> Unit,
+  onOpen: () -> Unit,
+  appName: String,
+  openButtonTag: String,
+) {
+  Row(
+    horizontalArrangement = Arrangement.spacedBy(2.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    val isSyncing = uiState.isSyncingGoogleTasks || uiState.isLoadingEvents
+    if (uiState.isGoogleTasksConnected || uiState.hasCalendarPermission) {
+      TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text("Sync Tasks & Calendar") } },
+        state = rememberTooltipState(),
+      ) {
+        IconButton(
+          onClick = onSync,
+          enabled = !isSyncing,
+          modifier = Modifier.testTag("sync_google_accounts_button"),
+        ) {
+          if (isSyncing) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(18.dp),
+              strokeWidth = 2.dp,
+            )
+          } else {
+            Icon(
+              imageVector = Icons.Outlined.Refresh,
+              contentDescription = "Sync Tasks & Calendar",
+            )
+          }
+        }
+      }
+    }
+    TooltipBox(
+      positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+      tooltip = { PlainTooltip { Text("Open $appName") } },
+      state = rememberTooltipState(),
+    ) {
+      IconButton(
+        onClick = onOpen,
+        modifier = Modifier.testTag(openButtonTag),
+      ) {
+        Icon(
+          imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+          contentDescription = "Open $appName",
+        )
       }
     }
   }

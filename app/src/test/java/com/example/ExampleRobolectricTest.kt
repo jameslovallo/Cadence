@@ -697,6 +697,7 @@ class ExampleRobolectricTest {
       remoteListId = "list_personal",
     )
     var openedGoogleTasks = false
+    var syncedGoogleAccounts = false
 
     composeTestRule.setContent {
       CadenceTheme(dynamicColor = false) {
@@ -726,6 +727,7 @@ class ExampleRobolectricTest {
           onEditEventInGoogleCalendar = {},
           onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = { openedGoogleTasks = true },
+          onSyncGoogleAccounts = { syncedGoogleAccounts = true },
           onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
@@ -749,13 +751,17 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Contact matching").assertDoesNotExist()
     composeTestRule.onNodeWithText("Review tax return").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("sync_google_accounts_button").performClick()
+    assertEquals(true, syncedGoogleAccounts)
     composeTestRule.onNodeWithTag("open_google_tasks_button", useUnmergedTree = true).performClick()
     assertEquals(true, openedGoogleTasks)
   }
 
   @Test
-  fun `settings tab removes bottom google calendar and google tasks buttons`() {
+  fun `settings tab uses calendars header with combined account actions`() {
     val today = LocalDate.of(2026, 12, 13)
+    var openedGoogleCalendar = false
+    var syncedGoogleAccounts = false
 
     composeTestRule.setContent {
       CadenceTheme(dynamicColor = false) {
@@ -764,6 +770,8 @@ class ExampleRobolectricTest {
             currentSection = AppSection.SETTINGS,
             today = today,
             selectedDate = today,
+            hasCalendarPermission = true,
+            isGoogleTasksConnected = true,
           ),
           smartActionExtractor = SmartActionExtractor(),
           snackbarHostState = remember { SnackbarHostState() },
@@ -782,6 +790,8 @@ class ExampleRobolectricTest {
           onEditEventInGoogleCalendar = {},
           onCreateEventInGoogleCalendar = {},
           onOpenGoogleTasks = {},
+          onOpenGoogleCalendar = { openedGoogleCalendar = true },
+          onSyncGoogleAccounts = { syncedGoogleAccounts = true },
           onInspectItem = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
@@ -803,8 +813,13 @@ class ExampleRobolectricTest {
     }
 
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Calendars & Preferences").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Calendars").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Calendars & Preferences").assertDoesNotExist()
     composeTestRule.onNodeWithText("Google Calendar").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("sync_google_accounts_button").performClick()
+    assertEquals(true, syncedGoogleAccounts)
+    composeTestRule.onNodeWithTag("open_google_calendar_button", useUnmergedTree = true).performClick()
+    assertEquals(true, openedGoogleCalendar)
   }
 
   @Test
