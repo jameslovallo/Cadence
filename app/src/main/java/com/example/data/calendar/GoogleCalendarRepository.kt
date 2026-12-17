@@ -7,6 +7,7 @@ import com.example.data.local.CalendarEventDao
 import com.example.data.local.CalendarEventEntity
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
+import com.example.domain.model.GoogleCalendarColors
 import com.example.domain.model.GoogleCalendarEventColors
 import com.example.domain.model.resolveCancelledEventTitle
 import com.example.domain.parser.SmartActionExtractor
@@ -547,7 +548,8 @@ class RestGoogleCalendarRepository(
               id = stableId("calendar:$googleCalendarId"),
               displayName = displayName,
               accountName = "Google Calendar",
-              colorInt = parseColor(item.optString("backgroundColor")),
+              colorInt = GoogleCalendarColors.findById(item.optString("colorId"))?.colorInt
+                ?: parseColor(item.optString("backgroundColor")),
               googleCalendarId = googleCalendarId,
               isPrimary = isPrimary,
               canEdit = canEdit,

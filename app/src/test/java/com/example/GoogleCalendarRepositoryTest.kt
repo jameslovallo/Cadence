@@ -569,6 +569,38 @@ class GoogleCalendarRepositoryTest {
   }
 
   @Test
+  fun `loadCalendars maps calendar colorId 14 to modern Peacock instead of classic backgroundColor`() = runBlocking {
+    val client = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val request = chain.request()
+        val body = if (request.url.encodedPath.endsWith("calendarList")) {
+          """
+            {"items":[{"id":"peacock@example.com","summary":"Peacock","colorId":"14","backgroundColor":"#9fe1e7","primary":true,"accessRole":"owner"}]}
+          """.trimIndent()
+        } else {
+          "{\"items\":[]}"
+        }
+        Response.Builder()
+          .request(request)
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body(body.toResponseBody(JSON_MEDIA_TYPE))
+          .build()
+      }
+      .build()
+    val repository = RestGoogleCalendarRepository(
+      smartActionExtractor = SmartActionExtractor(NoOpContactMatcher, NoOpSystemEntityClassifier),
+      client = client,
+    )
+    repository.setAccessToken("calendar-token")
+
+    val calendar = repository.loadCalendars(emptySet()).single()
+
+    assertEquals(0xFF039BE5.toInt(), calendar.colorInt)
+  }
+
+  @Test
   fun `loadCalendars caches accounts locally and refreshes stale cached event calendar names`() = runBlocking {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val database = Room.inMemoryDatabaseBuilder(context, CadenceDatabase::class.java)

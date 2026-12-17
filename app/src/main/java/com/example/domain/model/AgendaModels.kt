@@ -158,6 +158,40 @@ object GoogleCalendarEventColors {
   }
 }
 
+object GoogleCalendarColors {
+  val options = listOf(
+    CalendarEventColorOption("1", "Cocoa", 0xFF795548.toInt()),
+    CalendarEventColorOption("2", "Flamingo", 0xFFE67C73.toInt()),
+    CalendarEventColorOption("3", "Tomato", 0xFFD50000.toInt()),
+    CalendarEventColorOption("4", "Tangerine", 0xFFF4511E.toInt()),
+    CalendarEventColorOption("5", "Pumpkin", 0xFFEF6C00.toInt()),
+    CalendarEventColorOption("6", "Mango", 0xFFF09300.toInt()),
+    CalendarEventColorOption("7", "Eucalyptus", 0xFF009688.toInt()),
+    CalendarEventColorOption("8", "Basil", 0xFF0B8043.toInt()),
+    CalendarEventColorOption("9", "Pistachio", 0xFF7CB342.toInt()),
+    CalendarEventColorOption("10", "Avocado", 0xFFC0CA33.toInt()),
+    CalendarEventColorOption("11", "Citron", 0xFFE4C441.toInt()),
+    CalendarEventColorOption("12", "Banana", 0xFFF6BF26.toInt()),
+    CalendarEventColorOption("13", "Sage", 0xFF33B679.toInt()),
+    CalendarEventColorOption("14", "Peacock", 0xFF039BE5.toInt()),
+    CalendarEventColorOption("15", "Cobalt", 0xFF4285F4.toInt()),
+    CalendarEventColorOption("16", "Blueberry", 0xFF3F51B5.toInt()),
+    CalendarEventColorOption("17", "Lavender", 0xFF7986CB.toInt()),
+    CalendarEventColorOption("18", "Wisteria", 0xFFB39DDB.toInt()),
+    CalendarEventColorOption("19", "Graphite", 0xFF616161.toInt()),
+    CalendarEventColorOption("20", "Birch", 0xFFA79B8E.toInt()),
+    CalendarEventColorOption("21", "Radicchio", 0xFFAD1457.toInt()),
+    CalendarEventColorOption("22", "Cherry Blossom", 0xFFD81B60.toInt()),
+    CalendarEventColorOption("23", "Grape", 0xFF8E24AA.toInt()),
+    CalendarEventColorOption("24", "Amethyst", 0xFF9E69AF.toInt()),
+  )
+
+  fun findById(colorId: String?): CalendarEventColorOption? {
+    val clean = colorId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return options.firstOrNull { it.id == clean }
+  }
+}
+
 data class CalendarEventFilter(
   val id: String,
   val calendarId: Long,
