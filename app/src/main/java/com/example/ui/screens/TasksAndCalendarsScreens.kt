@@ -31,7 +31,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
@@ -124,7 +123,6 @@ fun TasksScreen(
   uiState: AgendaUiState,
   onToggleTaskCompleted: (TaskItem) -> Unit,
   onOpenTaskEditor: (TaskItem?) -> Unit,
-  onOpenGoogleTasks: (TaskItem?) -> Unit,
   onRefreshGoogleTasks: () -> Unit,
   onSyncGoogleAccounts: () -> Unit = onRefreshGoogleTasks,
   onDismissGoogleTasksError: () -> Unit = {},
@@ -221,9 +219,6 @@ fun TasksScreen(
             GoogleAccountHeaderActions(
               uiState = uiState,
               onSync = onSyncGoogleAccounts,
-              onOpen = { onOpenGoogleTasks(null) },
-              appName = "Google Tasks",
-              openButtonTag = "open_google_tasks_button",
             )
           }
         },
@@ -620,7 +615,6 @@ fun SettingsScreen(
   onRequestContactsPermission: () -> Unit,
   onConnectGoogleTasks: () -> Unit,
   onSyncGoogleAccounts: () -> Unit,
-  onOpenGoogleCalendar: () -> Unit,
   onOpenCreateCalendar: () -> Unit = {},
   onRenameCalendar: (CalendarAccountInfo, String) -> Unit = { _, _ -> },
   onDismissGoogleTasksError: () -> Unit = {},
@@ -682,9 +676,6 @@ fun SettingsScreen(
               GoogleAccountHeaderActions(
                 uiState = uiState,
                 onSync = onSyncGoogleAccounts,
-                onOpen = onOpenGoogleCalendar,
-                appName = "Google Calendar",
-                openButtonTag = "open_google_calendar_button",
               )
             }
           },
@@ -1405,9 +1396,6 @@ private fun GoogleTasksAccountRow(
 private fun GoogleAccountHeaderActions(
   uiState: AgendaUiState,
   onSync: () -> Unit,
-  onOpen: () -> Unit,
-  appName: String,
-  openButtonTag: String,
 ) {
   Row(
     horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -1437,21 +1425,6 @@ private fun GoogleAccountHeaderActions(
             )
           }
         }
-      }
-    }
-    TooltipBox(
-      positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-      tooltip = { PlainTooltip { Text("Open $appName") } },
-      state = rememberTooltipState(),
-    ) {
-      IconButton(
-        onClick = onOpen,
-        modifier = Modifier.testTag(openButtonTag),
-      ) {
-        Icon(
-          imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-          contentDescription = "Open $appName",
-        )
       }
     }
   }

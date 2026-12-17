@@ -111,7 +111,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenCreationModal = { openedMode = it },
@@ -230,7 +229,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = { lastAction = it },
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -343,7 +341,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -480,7 +477,6 @@ class ExampleRobolectricTest {
           ),
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
-          onOpenGoogleTasks = {},
           onRefreshGoogleTasks = {},
           onExecuteSmartAction = {},
           onDeleteCompletedTask = { deletedTaskId = it.id },
@@ -578,7 +574,6 @@ class ExampleRobolectricTest {
           onRequestContactsPermission = {},
           onConnectGoogleTasks = {},
           onSyncGoogleAccounts = {},
-          onOpenGoogleCalendar = {},
           onRenameCalendar = { calendar, name ->
             renamedCalendar = calendar
             renamedName = name
@@ -667,7 +662,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -737,7 +731,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -771,7 +764,6 @@ class ExampleRobolectricTest {
       remoteTaskId = "gt_55",
       remoteListId = "list_personal",
     )
-    var openedGoogleTasks = false
     var syncedGoogleAccounts = false
 
     composeTestRule.setContent {
@@ -799,7 +791,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = { openedGoogleTasks = true },
           onSyncGoogleAccounts = { syncedGoogleAccounts = true },
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
@@ -818,14 +809,12 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithText("Review tax return").assertIsDisplayed()
     composeTestRule.onNodeWithTag("sync_google_accounts_button").performClick()
     assertEquals(true, syncedGoogleAccounts)
-    composeTestRule.onNodeWithTag("open_google_tasks_button", useUnmergedTree = true).performClick()
-    assertEquals(true, openedGoogleTasks)
+    composeTestRule.onNodeWithTag("open_google_tasks_button", useUnmergedTree = true).assertDoesNotExist()
   }
 
   @Test
   fun `settings tab uses calendars header with combined account actions`() {
     val today = LocalDate.of(2026, 12, 13)
-    var openedGoogleCalendar = false
     var syncedGoogleAccounts = false
 
     composeTestRule.setContent {
@@ -852,8 +841,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
-          onOpenGoogleCalendar = { openedGoogleCalendar = true },
           onSyncGoogleAccounts = { syncedGoogleAccounts = true },
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
@@ -873,8 +860,7 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithText("Google Calendar").assertDoesNotExist()
     composeTestRule.onNodeWithTag("sync_google_accounts_button").performClick()
     assertEquals(true, syncedGoogleAccounts)
-    composeTestRule.onNodeWithTag("open_google_calendar_button", useUnmergedTree = true).performClick()
-    assertEquals(true, openedGoogleCalendar)
+    composeTestRule.onNodeWithTag("open_google_calendar_button", useUnmergedTree = true).assertDoesNotExist()
   }
 
   @Test
@@ -904,7 +890,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -979,7 +964,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -1061,7 +1045,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -1125,7 +1108,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -1209,7 +1191,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = { calendarRequests++ },
           onRequestContactsPermission = { contactsRequests++ },
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onConnectGoogleTasks = { googleTasksConnects++ },
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
@@ -1304,7 +1285,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -1685,7 +1665,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -1762,7 +1741,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -1854,7 +1832,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -1995,7 +1972,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -2052,7 +2028,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -2129,7 +2104,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = { editedTask = it },
@@ -2215,7 +2189,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -2310,7 +2283,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -2370,7 +2342,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},
@@ -2539,7 +2510,6 @@ class ExampleRobolectricTest {
             onRequestCalendarPermission = {},
             onRequestContactsPermission = {},
             onEditEventInGoogleCalendar = {},
-            onOpenGoogleTasks = {},
             onExecuteSmartAction = {},
             onToggleTaskCompleted = {},
             onOpenTaskEditor = {},
@@ -2626,7 +2596,6 @@ class ExampleRobolectricTest {
           onRequestCalendarPermission = {},
           onRequestContactsPermission = {},
           onEditEventInGoogleCalendar = {},
-          onOpenGoogleTasks = {},
           onExecuteSmartAction = {},
           onToggleTaskCompleted = {},
           onOpenTaskEditor = {},

@@ -509,12 +509,6 @@ class MainActivity : ComponentActivity() {
             onEditEventInGoogleCalendar = { event ->
               viewModel.openEventEditor(event)
             },
-            onOpenGoogleTasks = { task ->
-              handleOutcome(actionLauncher.openGoogleTask(task))
-            },
-            onOpenGoogleCalendar = {
-              handleOutcome(actionLauncher.openGoogleCalendar())
-            },
             onConnectGoogleTasks = {
               hasRetriedGoogleTasksAuthorization = false
               requestGoogleTasksAuthorization(interactive = true)
