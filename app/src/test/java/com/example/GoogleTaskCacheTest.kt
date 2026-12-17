@@ -141,6 +141,67 @@ class GoogleTaskCacheTest {
   }
 
   @Test
+  fun `deleting a Google parent task removes cached subtasks`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val database = Room.inMemoryDatabaseBuilder(context, CadenceDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+    try {
+      val dao = database.googleTaskCacheDao()
+      val parent = TaskItem(
+        id = -1L,
+        title = "Parent task",
+        notes = "",
+        dueDate = null,
+        dueTime = null,
+        isCompleted = false,
+        listName = "Work",
+        createdAtMillis = 1L,
+        remoteTaskId = "task_parent",
+        remoteListId = "list_work",
+      )
+      val child = parent.copy(
+        id = -2L,
+        title = "Child task",
+        createdAtMillis = 2L,
+        remoteTaskId = "task_child",
+        remoteParentTaskId = "task_parent",
+      )
+      dao.replaceSnapshot(
+        tasks = listOf(
+          GoogleTaskCacheEntity.fromDomain(parent),
+          GoogleTaskCacheEntity.fromDomain(child),
+        ),
+        lists = listOf(GoogleTaskListCacheEntity("list_work", "Work")),
+      )
+      val client = OkHttpClient.Builder()
+        .addInterceptor(Interceptor { chain ->
+          Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(204)
+            .message("No Content")
+            .body("".toResponseBody("application/json".toMediaType()))
+            .build()
+        })
+        .build()
+      val repository = RestGoogleTasksRepository(
+        smartActionExtractor = SmartActionExtractor(),
+        client = client,
+        cacheDao = dao,
+      )
+
+      val result = repository.deleteTask("fake-token", "list_work", "task_parent")
+      assertTrue(result.isSuccess)
+
+      val cached = repository.loadCachedTasksAndLists()!!
+      assertTrue(cached.tasks.isEmpty())
+    } finally {
+      database.close()
+    }
+  }
+
+  @Test
   fun `moving a Google task updates the cached list assignment`() = runBlocking {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val database = Room.inMemoryDatabaseBuilder(context, CadenceDatabase::class.java)

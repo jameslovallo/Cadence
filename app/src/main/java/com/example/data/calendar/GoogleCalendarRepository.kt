@@ -385,6 +385,9 @@ class RestGoogleCalendarRepository(
       val eventId = event.googleEventId
         ?: throw IllegalArgumentException("This event does not have a Google event ID.")
       val body = buildEventJsonBody(updatedEvent)
+      if (updatedEvent.recurrenceRule.isNullOrBlank() && !event.recurrenceRule.isNullOrBlank()) {
+        body.put("recurrence", JSONArray())
+      }
       val url = EVENTS_BASE_URL.toHttpUrl().newBuilder()
         .addPathSegment(calendarId)
         .addPathSegment("events")

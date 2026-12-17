@@ -1163,7 +1163,9 @@ class AgendaViewModel(
         )
         googleTasksState.update { syncState ->
           syncState.copy(
-            tasks = syncState.tasks.map { if (it.remoteTaskId == task.remoteTaskId) optimistic else it },
+            tasks = syncState.tasks.map {
+              if (it.remoteListId == task.remoteListId && it.remoteTaskId == task.remoteTaskId) optimistic else it
+            },
           )
         }
         persistGoogleTaskDueTime(optimistic)
@@ -1179,7 +1181,9 @@ class AgendaViewModel(
         ).onFailure { error ->
           googleTasksState.update { syncState ->
             syncState.copy(
-              tasks = syncState.tasks.map { if (it.remoteTaskId == task.remoteTaskId) task else it },
+              tasks = syncState.tasks.map {
+                if (it.remoteListId == task.remoteListId && it.remoteTaskId == task.remoteTaskId) task else it
+              },
               errorMessage = error.message ?: "Failed to move task in Google Tasks.",
             )
           }
@@ -1276,6 +1280,14 @@ class AgendaViewModel(
       )
       val composedNotes = TaskNotesCodec.compose(cleanUserNotes, metadata)
 
+      if (existing != null && existing.isGoogleTask && (existing.remoteTaskId == null || token == null)) {
+        googleTasksState.update { syncState ->
+          syncState.copy(errorMessage = "Connect Google Tasks before editing this task.")
+        }
+        closeTaskEditor()
+        return@launch
+      }
+
       if (existing != null && existing.isGoogleTask && existing.remoteTaskId != null && token != null) {
         val remoteTaskId = existing.remoteTaskId
         val existingListId = existing.remoteListId ?: "@default"
@@ -1316,7 +1328,9 @@ class AgendaViewModel(
           googleTasksState.update { syncState ->
             syncState.copy(
               errorMessage = error?.message ?: "Failed to update task in Google Tasks.",
-              tasks = syncState.tasks.map { if (it.remoteTaskId == remoteTaskId) existing else it },
+              tasks = syncState.tasks.map {
+                if (it.remoteListId == existing.remoteListId && it.remoteTaskId == remoteTaskId) existing else it
+              },
             )
           }
           persistGoogleTaskDueTime(existing)
@@ -1340,7 +1354,9 @@ class AgendaViewModel(
             googleTasksState.update { syncState ->
               syncState.copy(
                 errorMessage = error?.message ?: "Failed to move task in Google Tasks.",
-                tasks = syncState.tasks.map { if (it.remoteTaskId == remoteTaskId) reverted else it },
+                tasks = syncState.tasks.map {
+                  if (it.remoteListId == existing.remoteListId && it.remoteTaskId == remoteTaskId) reverted else it
+                },
               )
             }
             persistGoogleTaskDueTime(reverted)
@@ -1360,7 +1376,7 @@ class AgendaViewModel(
             errorMessage = null,
             tasks = syncState.tasks.map { task ->
               when {
-                task.remoteTaskId == remoteTaskId -> optimistic
+                task.remoteTaskId == remoteTaskId && task.remoteListId == existing.remoteListId -> optimistic
                 shouldMoveRemotely &&
                   destinationListId != null &&
                   task.remoteParentTaskId == remoteTaskId &&
@@ -1393,7 +1409,16 @@ class AgendaViewModel(
         return@launch
       }
 
-      if (id == 0L && token != null && (targetList?.isGoogleList == true || (targetList == null && googleTasksState.value.isConnected))) {
+      val isGoogleDestination = targetList?.isGoogleList == true ||
+        (targetList == null && googleTasksState.value.isConnected)
+      if (id == 0L && isGoogleDestination) {
+        if (token == null) {
+          googleTasksState.update { syncState ->
+            syncState.copy(errorMessage = "Connect Google Tasks before adding tasks to this list.")
+          }
+          closeTaskEditor()
+          return@launch
+        }
         val remoteResult = googleTasksRepository.createTask(
           accessToken = token,
           title = cleanTitle,
@@ -1402,21 +1427,28 @@ class AgendaViewModel(
           listId = resolvedListId,
           listName = resolvedListName,
         )
-        if (remoteResult.isSuccess) {
-          val created = remoteResult.getOrNull()
-          if (created != null) {
-            val withMeta = created.copy(
-              dueTime = dueTime,
-              recurrenceRule = recurrenceRule,
-            )
-            persistGoogleTaskDueTime(withMeta)
-            googleTasksState.update { syncState ->
-              syncState.copy(tasks = listOf(withMeta) + syncState.tasks)
-            }
+        val created = remoteResult.getOrNull()
+        if (created == null) {
+          val error = remoteResult.exceptionOrNull()
+          googleTasksState.update { syncState ->
+            syncState.copy(errorMessage = error?.message ?: "Failed to create task in Google Tasks.")
           }
           closeTaskEditor()
           return@launch
         }
+        val withMeta = created.copy(
+          dueTime = dueTime,
+          recurrenceRule = recurrenceRule,
+        )
+        persistGoogleTaskDueTime(withMeta)
+        googleTasksState.update { syncState ->
+          syncState.copy(
+            errorMessage = null,
+            tasks = listOf(withMeta) + syncState.tasks,
+          )
+        }
+        closeTaskEditor()
+        return@launch
       }
 
       taskRepository.upsertTask(
@@ -1464,7 +1496,16 @@ class AgendaViewModel(
         TaskNotesMetadata(dueTime = dueTime, recurrenceRule = recurrenceRule),
       )
 
-      if (token != null && (targetList?.isGoogleList == true || (targetList == null && googleTasksState.value.isConnected))) {
+      val isGoogleDestination = targetList?.isGoogleList == true ||
+        (targetList == null && googleTasksState.value.isConnected)
+      if (isGoogleDestination) {
+        if (token == null) {
+          googleTasksState.update { syncState ->
+            syncState.copy(errorMessage = "Connect Google Tasks before adding tasks to this list.")
+          }
+          closeTaskEditor()
+          return@launch
+        }
         val remoteParentResult = googleTasksRepository.createTask(
           accessToken = token,
           title = cleanTitle,
@@ -1474,26 +1515,32 @@ class AgendaViewModel(
           listName = resolvedListName,
         )
         val remoteParent = remoteParentResult.getOrNull()
-        if (remoteParent != null) {
-          val parentWithMeta = remoteParent.copy(dueTime = dueTime, recurrenceRule = recurrenceRule)
-          persistGoogleTaskDueTime(parentWithMeta)
-          val createdSubtasks = cleanSubtasks.mapNotNull { subTitle ->
-            googleTasksRepository.createTask(
-              accessToken = token,
-              title = subTitle,
-              notes = "",
-              dueDate = null,
-              listId = remoteParent.remoteListId ?: "@default",
-              parentTaskId = remoteParent.remoteTaskId,
-              listName = remoteParent.listName,
-            ).getOrNull()
-          }
+        if (remoteParent == null) {
+          val error = remoteParentResult.exceptionOrNull()
           googleTasksState.update { syncState ->
-            syncState.copy(tasks = listOf(parentWithMeta) + createdSubtasks + syncState.tasks)
+            syncState.copy(errorMessage = error?.message ?: "Failed to create task in Google Tasks.")
           }
           closeTaskEditor()
           return@launch
         }
+        val parentWithMeta = remoteParent.copy(dueTime = dueTime, recurrenceRule = recurrenceRule)
+        persistGoogleTaskDueTime(parentWithMeta)
+        val createdSubtasks = cleanSubtasks.mapNotNull { subTitle ->
+          googleTasksRepository.createTask(
+            accessToken = token,
+            title = subTitle,
+            notes = "",
+            dueDate = null,
+            listId = remoteParent.remoteListId ?: "@default",
+            parentTaskId = remoteParent.remoteTaskId,
+            listName = remoteParent.listName,
+          ).getOrNull()
+        }
+        googleTasksState.update { syncState ->
+          syncState.copy(tasks = listOf(parentWithMeta) + createdSubtasks + syncState.tasks)
+        }
+        closeTaskEditor()
+        return@launch
       }
 
       val now = System.currentTimeMillis()
@@ -1534,7 +1581,13 @@ class AgendaViewModel(
     if (cleanTitle.isEmpty() || parentTask.isSubtask) return
     viewModelScope.launch {
       val token = googleTasksAccessToken
-      if (parentTask.isGoogleTask && parentTask.remoteTaskId != null && token != null) {
+      if (parentTask.isGoogleTask && parentTask.remoteTaskId != null) {
+        if (token == null) {
+          googleTasksState.update { syncState ->
+            syncState.copy(errorMessage = "Connect Google Tasks before adding subtasks.")
+          }
+          return@launch
+        }
         val remoteResult = googleTasksRepository.createTask(
           accessToken = token,
           title = cleanTitle,
@@ -1546,7 +1599,11 @@ class AgendaViewModel(
         )
         remoteResult.onSuccess { created ->
           googleTasksState.update { syncState ->
-            syncState.copy(tasks = syncState.tasks + created)
+            syncState.copy(errorMessage = null, tasks = syncState.tasks + created)
+          }
+        }.onFailure { error ->
+          googleTasksState.update { syncState ->
+            syncState.copy(errorMessage = error.message ?: "Failed to add subtask in Google Tasks.")
           }
         }
       } else if (!parentTask.isGoogleTask && parentTask.id != 0L) {
@@ -1581,11 +1638,17 @@ class AgendaViewModel(
       val remoteTaskId = task.remoteTaskId
       val remoteListId = task.remoteListId
       val token = googleTasksAccessToken
-      if (remoteTaskId != null && remoteListId != null && token != null) {
+      if (task.isGoogleTask) {
+        if (remoteTaskId == null || remoteListId == null || token == null) {
+          googleTasksState.update { syncState ->
+            syncState.copy(errorMessage = "Connect Google Tasks before updating tasks.")
+          }
+          return@launch
+        }
         googleTasksState.update { syncState ->
           syncState.copy(
             tasks = syncState.tasks.map { existing ->
-              if (existing.remoteTaskId == remoteTaskId) {
+              if (existing.remoteListId == remoteListId && existing.remoteTaskId == remoteTaskId) {
                 existing.copy(
                   isCompleted = targetCompleted,
                   lastCompletedDate = nextLastCompleted,
@@ -1622,7 +1685,7 @@ class AgendaViewModel(
             syncState.copy(
               errorMessage = error.message ?: "Failed to update task in Google Tasks.",
               tasks = syncState.tasks.map { existing ->
-                if (existing.remoteTaskId == remoteTaskId) {
+                if (existing.remoteListId == remoteListId && existing.remoteTaskId == remoteTaskId) {
                   existing.copy(
                     isCompleted = task.isCompleted,
                     lastCompletedDate = task.lastCompletedDate,
@@ -1665,19 +1728,43 @@ class AgendaViewModel(
         val remoteTaskId = existing.remoteTaskId
         val remoteListId = existing.remoteListId
         val token = googleTasksAccessToken
-        if (remoteTaskId != null && remoteListId != null && token != null) {
-          googleTasksState.update { syncState ->
-            syncState.copy(tasks = syncState.tasks.filterNot { it.remoteTaskId == remoteTaskId })
+        if (remoteTaskId == null || remoteListId == null || token == null) {
+          googleTasksState.update {
+            it.copy(errorMessage = "Google Tasks access is required to delete this task.")
           }
-          googleTasksRepository.deleteTask(token, remoteListId, remoteTaskId)
-            .onFailure { error ->
-              googleTasksState.update { syncState ->
-                syncState.copy(
-                  errorMessage = error.message ?: "Failed to delete task in Google Tasks.",
-                  tasks = syncState.tasks + existing,
-                )
-              }
+          return@launch
+        }
+        val removedTasks = (listOf(existing) + googleTasksState.value.tasks.filter { task ->
+          task.remoteListId == remoteListId && task.remoteParentTaskId == remoteTaskId
+        }).distinctBy { it.remoteTaskId }
+        googleTasksState.update { syncState ->
+          syncState.copy(
+            tasks = syncState.tasks.filterNot { task ->
+              task.remoteListId == remoteListId &&
+                (task.remoteTaskId == remoteTaskId || task.remoteParentTaskId == remoteTaskId)
+            },
+          )
+        }
+        val deleteResult = googleTasksRepository.deleteTask(token, remoteListId, remoteTaskId)
+        if (deleteResult.isFailure) {
+          val error = deleteResult.exceptionOrNull()
+          googleTasksState.update { syncState ->
+            syncState.copy(
+              errorMessage = error?.message ?: "Failed to delete task in Google Tasks.",
+              tasks = syncState.tasks + removedTasks.filterNot { removed ->
+                syncState.tasks.any { existingTask ->
+                  existingTask.remoteListId == removed.remoteListId &&
+                    existingTask.remoteTaskId == removed.remoteTaskId
+                }
+              },
+            )
+          }
+        } else {
+          removedTasks.forEach { removed ->
+            removed.remoteTaskId?.let { removedTaskId ->
+              taskRepository.saveGoogleTaskDueTime(remoteListId, removedTaskId, null)
             }
+          }
         }
       } else {
         taskRepository.deleteTask(taskId)
@@ -1703,23 +1790,38 @@ class AgendaViewModel(
           return@launch
         }
 
+        val removedTasks = (listOf(task) + googleTasksState.value.tasks.filter { existing ->
+          existing.remoteListId == remoteListId && existing.remoteParentTaskId == remoteTaskId
+        }).distinctBy { it.remoteTaskId }
         googleTasksState.update { syncState ->
-          syncState.copy(tasks = syncState.tasks.filterNot { it.remoteTaskId == remoteTaskId })
+          syncState.copy(
+            tasks = syncState.tasks.filterNot { existing ->
+              existing.remoteListId == remoteListId &&
+                (existing.remoteTaskId == remoteTaskId || existing.remoteParentTaskId == remoteTaskId)
+            },
+          )
         }
-        googleTasksRepository.deleteTask(token, remoteListId, remoteTaskId)
-          .onFailure { error ->
-            googleTasksState.update { syncState ->
-              syncState.copy(
-                errorMessage = error.message ?: "Failed to delete task in Google Tasks.",
-                tasks = if (syncState.tasks.any { it.remoteTaskId == remoteTaskId }) {
-                  syncState.tasks
-                } else {
-                  syncState.tasks + task
-                },
-              )
-            }
-            return@launch
+        val deleteResult = googleTasksRepository.deleteTask(token, remoteListId, remoteTaskId)
+        if (deleteResult.isFailure) {
+          val error = deleteResult.exceptionOrNull()
+          googleTasksState.update { syncState ->
+            syncState.copy(
+              errorMessage = error?.message ?: "Failed to delete task in Google Tasks.",
+              tasks = syncState.tasks + removedTasks.filterNot { removed ->
+                syncState.tasks.any { existingTask ->
+                  existingTask.remoteListId == removed.remoteListId &&
+                    existingTask.remoteTaskId == removed.remoteTaskId
+                }
+              },
+            )
           }
+          return@launch
+        }
+        removedTasks.forEach { removed ->
+          removed.remoteTaskId?.let { removedTaskId ->
+            taskRepository.saveGoogleTaskDueTime(remoteListId, removedTaskId, null)
+          }
+        }
       } else {
         taskRepository.deleteTask(task.id)
       }

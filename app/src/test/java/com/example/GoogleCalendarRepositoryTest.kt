@@ -165,6 +165,54 @@ class GoogleCalendarRepositoryTest {
   }
 
   @Test
+  fun `clearing event recurrence sends an empty recurrence array`() = runBlocking {
+    val requests = Collections.synchronizedList(mutableListOf<Request>())
+    val client = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val request = chain.request()
+        requests.add(request)
+        Response.Builder()
+          .request(request)
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body("{}".toResponseBody(JSON_MEDIA_TYPE))
+          .build()
+      }
+      .build()
+    val repository = RestGoogleCalendarRepository(
+      smartActionExtractor = SmartActionExtractor(NoOpContactMatcher, NoOpSystemEntityClassifier),
+      client = client,
+    )
+    repository.setAccessToken("calendar-token")
+    val event = CalendarEvent(
+      id = 100L,
+      calendarId = 200L,
+      calendarName = "Work",
+      title = "Daily standup",
+      description = "",
+      location = "",
+      startMillis = 1_000L,
+      endMillis = 2_000L,
+      allDay = false,
+      colorInt = 0,
+      googleCalendarId = "work@example.com",
+      googleEventId = "event-123",
+      recurrenceRule = "RRULE:FREQ=DAILY",
+    )
+
+    repository.updateEvent(event, event.copy(recurrenceRule = null))
+
+    val request = requests.single()
+    assertEquals("PATCH", request.method)
+    val buffer = Buffer()
+    request.body!!.writeTo(buffer)
+    val body = JSONObject(buffer.readUtf8())
+    assertTrue(body.has("recurrence"))
+    assertEquals(0, body.getJSONArray("recurrence").length())
+  }
+
+  @Test
   fun `renameCalendar updates the calendar list display override`() = runBlocking {
     val requests = Collections.synchronizedList(mutableListOf<Request>())
     val client = OkHttpClient.Builder()
