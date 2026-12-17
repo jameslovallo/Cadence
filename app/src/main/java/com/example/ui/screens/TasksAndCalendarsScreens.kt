@@ -459,7 +459,7 @@ fun TasksScreen(
                       imageVector = Icons.Outlined.Edit,
                       contentDescription = "Rename ${listInfo.name}",
                       tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                      modifier = Modifier.size(20.dp),
+                      modifier = Modifier.size(18.dp),
                     )
                   }
                 }
@@ -808,7 +808,7 @@ fun SettingsScreen(
                         imageVector = Icons.Outlined.Edit,
                         contentDescription = "Rename ${cal.displayName}",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                       )
                     }
                     Checkbox(
