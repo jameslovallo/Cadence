@@ -243,7 +243,8 @@ fun EventAgendaRow(
 
     // Subtle inline action buttons
     if (primaryActions.isNotEmpty()) {
-      Spacer(modifier = Modifier.width(6.dp))
+      // Match the gap between the left status circle and the text.
+      Spacer(modifier = Modifier.width(15.dp))
       Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -527,7 +528,8 @@ fun TaskAgendaRow(
     }
 
     if (primaryActions.isNotEmpty()) {
-      Spacer(modifier = Modifier.width(6.dp))
+      // Match the gap between the left status circle and the text.
+      Spacer(modifier = Modifier.width(15.dp))
       Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
