@@ -232,7 +232,7 @@ class GoogleCalendarRepositoryTest {
             """.trimIndent()
             path.endsWith("/events") && request.url.pathSegments.getOrNull(3) == SUBSCRIBED_CALENDAR -> """
               {"items":[{"id":"holiday_1","summary":"Holiday","start":{"date":"2026-05-04"},"end":{"date":"2026-05-05"}}]}
-            "".trimIndent()
+            """.trimIndent()
             path.endsWith("/events") -> """{"items":[]}"""
             else -> "{}"
           }
