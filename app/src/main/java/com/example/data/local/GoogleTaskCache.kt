@@ -125,6 +125,12 @@ interface GoogleTaskCacheDao {
   @Query("DELETE FROM google_task_cache WHERE remoteListId = :remoteListId AND remoteTaskId = :remoteTaskId")
   suspend fun deleteTask(remoteListId: String, remoteTaskId: String)
 
+  @Query(
+    "UPDATE google_task_cache SET remoteListId = :toListId, listName = :toListName " +
+      "WHERE remoteListId = :fromListId AND (remoteTaskId = :taskId OR remoteParentTaskId = :taskId)",
+  )
+  suspend fun moveTask(fromListId: String, taskId: String, toListId: String, toListName: String)
+
   @Transaction
   suspend fun replaceSnapshot(
     tasks: List<GoogleTaskCacheEntity>,

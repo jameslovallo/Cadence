@@ -139,4 +139,69 @@ class GoogleTaskCacheTest {
       database.close()
     }
   }
+
+  @Test
+  fun `moving a Google task updates the cached list assignment`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val database = Room.inMemoryDatabaseBuilder(context, CadenceDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+    try {
+      val dao = database.googleTaskCacheDao()
+      dao.replaceSnapshot(
+        tasks = listOf(
+          GoogleTaskCacheEntity.fromDomain(
+            TaskItem(
+              id = -1L,
+              title = "Move me",
+              notes = "",
+              dueDate = null,
+              dueTime = null,
+              isCompleted = false,
+              listName = "Work",
+              createdAtMillis = 1L,
+              remoteTaskId = "task_move",
+              remoteListId = "list_work",
+            ),
+          ),
+        ),
+        lists = listOf(
+          GoogleTaskListCacheEntity("list_work", "Work"),
+          GoogleTaskListCacheEntity("list_personal", "Personal"),
+        ),
+      )
+      val client = OkHttpClient.Builder()
+        .addInterceptor(Interceptor { chain ->
+          Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body("{}".toResponseBody("application/json".toMediaType()))
+            .build()
+        })
+        .build()
+      val repository = RestGoogleTasksRepository(
+        smartActionExtractor = SmartActionExtractor(),
+        client = client,
+        cacheDao = dao,
+      )
+
+      val result = repository.moveTask(
+        accessToken = "fake-token",
+        fromListId = "list_work",
+        taskId = "task_move",
+        toListId = "list_personal",
+        toListName = "Personal",
+      )
+      assertTrue(result.isSuccess)
+
+      val cached = repository.loadCachedTasksAndLists()!!
+      val moved = cached.tasks.single()
+      assertEquals("list_personal", moved.remoteListId)
+      assertEquals("Personal", moved.listName)
+    } finally {
+      database.close()
+    }
+  }
 }

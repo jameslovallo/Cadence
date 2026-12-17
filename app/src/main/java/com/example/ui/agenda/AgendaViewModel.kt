@@ -1257,10 +1257,17 @@ class AgendaViewModel(
         ?: internalState.value.editingTask?.takeIf { it.id == id && id != 0L }
       val targetList = latestTaskLists.firstOrNull { it.name.equals(listName, ignoreCase = true) }
       val resolvedListName = targetList?.name ?: listName.ifBlank { existing?.listName ?: "My Tasks" }
-      val resolvedListId = existing?.remoteListId
-        ?: internalState.value.editingTask?.remoteListId
-        ?: targetList?.id
-        ?: "@default"
+      val targetListId = targetList?.id?.takeIf { it.isNotBlank() }
+      val resolvedListId = if (existing != null) {
+        targetListId
+          ?: existing.remoteListId
+          ?: internalState.value.editingTask?.remoteListId
+          ?: "@default"
+      } else {
+        targetListId
+          ?: internalState.value.editingTask?.remoteListId
+          ?: "@default"
+      }
       val metadata = TaskNotesMetadata(
         dueTime = dueTime,
         recurrenceRule = recurrenceRule,
@@ -1270,40 +1277,123 @@ class AgendaViewModel(
       val composedNotes = TaskNotesCodec.compose(cleanUserNotes, metadata)
 
       if (existing != null && existing.isGoogleTask && existing.remoteTaskId != null && token != null) {
+        val remoteTaskId = existing.remoteTaskId
+        val existingListId = existing.remoteListId ?: "@default"
+        val listChanged = !resolvedListName.equals(existing.listName, ignoreCase = true)
+        val isGoogleDestination = targetList?.isGoogleList == true && targetListId != null
+        if (listChanged && !isGoogleDestination) {
+          googleTasksState.update { syncState ->
+            syncState.copy(errorMessage = "Google Tasks can only move tasks to a Google task list.")
+          }
+          closeTaskEditor()
+          return@launch
+        }
+        val shouldMoveRemotely = listChanged && isGoogleDestination && targetListId != existingListId
+        val destinationListId = if (shouldMoveRemotely) targetListId else existing.remoteListId
+        val destinationListName = if (shouldMoveRemotely) resolvedListName else existing.listName
         val optimistic = existing.copy(
           title = cleanTitle,
           notes = cleanUserNotes,
           dueDate = dueDate,
           dueTime = dueTime,
-          listName = resolvedListName,
+          listName = destinationListName,
+          remoteListId = destinationListId,
           recurrenceRule = recurrenceRule,
           smartActions = smartActionExtractor.extractForTask(cleanTitle, cleanUserNotes),
         )
-        googleTasksState.update { syncState ->
-          syncState.copy(
-            tasks = syncState.tasks.map { if (it.remoteTaskId == existing.remoteTaskId) optimistic else it }
-          )
-        }
-        persistGoogleTaskDueTime(optimistic)
-        googleTasksRepository.updateTask(
+        val updateResult = googleTasksRepository.updateTask(
           accessToken = token,
-          listId = resolvedListId,
-          taskId = existing.remoteTaskId,
+          listId = existingListId,
+          taskId = remoteTaskId,
           title = cleanTitle,
           notes = composedNotes,
           dueDate = dueDate,
           isCompleted = existing.isCompleted,
-          listName = resolvedListName,
-        ).onFailure { error ->
+          listName = existing.listName,
+        )
+        if (updateResult.isFailure) {
+          val error = updateResult.exceptionOrNull()
           googleTasksState.update { syncState ->
-            syncState.copy(errorMessage = error.message ?: "Failed to update task in Google Tasks.")
+            syncState.copy(
+              errorMessage = error?.message ?: "Failed to update task in Google Tasks.",
+              tasks = syncState.tasks.map { if (it.remoteTaskId == remoteTaskId) existing else it },
+            )
+          }
+          persistGoogleTaskDueTime(existing)
+          closeTaskEditor()
+          return@launch
+        }
+        if (shouldMoveRemotely && destinationListId != null) {
+          val moveResult = googleTasksRepository.moveTask(
+            accessToken = token,
+            fromListId = existingListId,
+            taskId = remoteTaskId,
+            toListId = destinationListId,
+            toListName = destinationListName,
+          )
+          if (moveResult.isFailure) {
+            val error = moveResult.exceptionOrNull()
+            val reverted = optimistic.copy(
+              listName = existing.listName,
+              remoteListId = existing.remoteListId,
+            )
+            googleTasksState.update { syncState ->
+              syncState.copy(
+                errorMessage = error?.message ?: "Failed to move task in Google Tasks.",
+                tasks = syncState.tasks.map { if (it.remoteTaskId == remoteTaskId) reverted else it },
+              )
+            }
+            persistGoogleTaskDueTime(reverted)
+            closeTaskEditor()
+            return@launch
           }
         }
+        val movedSubtasks = if (shouldMoveRemotely && destinationListId != null) {
+          googleTasksState.value.tasks.filter { task ->
+            task.remoteParentTaskId == remoteTaskId && task.remoteListId == existing.remoteListId
+          }
+        } else {
+          emptyList()
+        }
+        googleTasksState.update { syncState ->
+          syncState.copy(
+            errorMessage = null,
+            tasks = syncState.tasks.map { task ->
+              when {
+                task.remoteTaskId == remoteTaskId -> optimistic
+                shouldMoveRemotely &&
+                  destinationListId != null &&
+                  task.remoteParentTaskId == remoteTaskId &&
+                  task.remoteListId == existing.remoteListId -> task.copy(
+                    listName = destinationListName,
+                    remoteListId = destinationListId,
+                  )
+                else -> task
+              }
+            },
+          )
+        }
+        if (shouldMoveRemotely && destinationListId != null) {
+          existing.remoteListId?.let { oldListId ->
+            taskRepository.saveGoogleTaskDueTime(oldListId, remoteTaskId, null)
+            movedSubtasks.forEach { subtask ->
+              subtask.remoteTaskId?.let { subtaskId ->
+                taskRepository.saveGoogleTaskDueTime(oldListId, subtaskId, null)
+              }
+            }
+          }
+          movedSubtasks.forEach { subtask ->
+            persistGoogleTaskDueTime(
+              subtask.copy(listName = destinationListName, remoteListId = destinationListId),
+            )
+          }
+        }
+        persistGoogleTaskDueTime(optimistic)
         closeTaskEditor()
         return@launch
       }
 
-      if (id == 0L && token != null && (targetList?.isGoogleList == true || googleTasksState.value.isConnected)) {
+      if (id == 0L && token != null && (targetList?.isGoogleList == true || (targetList == null && googleTasksState.value.isConnected))) {
         val remoteResult = googleTasksRepository.createTask(
           accessToken = token,
           title = cleanTitle,
@@ -1366,13 +1456,15 @@ class AgendaViewModel(
       val token = googleTasksAccessToken
       val targetList = latestTaskLists.firstOrNull { it.name.equals(listName, ignoreCase = true) }
       val resolvedListName = targetList?.name ?: listName.ifBlank { "My Tasks" }
-      val resolvedListId = internalState.value.editingTask?.remoteListId ?: targetList?.id ?: "@default"
+      val resolvedListId = targetList?.id?.takeIf { it.isNotBlank() }
+        ?: internalState.value.editingTask?.remoteListId
+        ?: "@default"
       val composedNotes = TaskNotesCodec.compose(
         cleanUserNotes,
         TaskNotesMetadata(dueTime = dueTime, recurrenceRule = recurrenceRule),
       )
 
-      if (token != null && (targetList?.isGoogleList == true || googleTasksState.value.isConnected)) {
+      if (token != null && (targetList?.isGoogleList == true || (targetList == null && googleTasksState.value.isConnected))) {
         val remoteParentResult = googleTasksRepository.createTask(
           accessToken = token,
           title = cleanTitle,

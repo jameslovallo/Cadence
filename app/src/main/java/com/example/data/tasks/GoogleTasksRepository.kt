@@ -68,6 +68,13 @@ interface GoogleTasksRepository {
     isCompleted: Boolean? = null,
     listName: String? = null,
   ): Result<TaskItem> = Result.failure(UnsupportedOperationException())
+  suspend fun moveTask(
+    accessToken: String,
+    fromListId: String,
+    taskId: String,
+    toListId: String,
+    toListName: String,
+  ): Result<Unit> = Result.failure(UnsupportedOperationException())
   suspend fun createTaskList(
     accessToken: String,
     title: String,
@@ -364,6 +371,47 @@ class RestGoogleTasksRepository(
       }
     }
     cacheTaskResult(result)
+  }
+
+  override suspend fun moveTask(
+    accessToken: String,
+    fromListId: String,
+    taskId: String,
+    toListId: String,
+    toListName: String,
+  ): Result<Unit> = withContext(Dispatchers.IO) {
+    val result = runCatching {
+      val url = BASE_URL.toHttpUrl().newBuilder()
+        .addPathSegment("lists")
+        .addPathSegment(fromListId)
+        .addPathSegment("tasks")
+        .addPathSegment(taskId)
+        .addPathSegment("move")
+        .addQueryParameter("destinationTasklist", toListId)
+        .build()
+      val request = Request.Builder()
+        .url(url)
+        .header("Authorization", "Bearer $accessToken")
+        .post(ByteArray(0).toRequestBody(null))
+        .build()
+      client.newCall(request).execute().use { response ->
+        val bodyStr = response.body?.string().orEmpty()
+        if (!response.isSuccessful) {
+          throw requestError("move", response.code, bodyStr)
+        }
+      }
+    }
+    if (result.isSuccess) {
+      runCatching {
+        cacheDao?.moveTask(
+          fromListId = fromListId,
+          taskId = taskId,
+          toListId = toListId,
+          toListName = toListName.trim().ifBlank { "Google Tasks" },
+        )
+      }
+    }
+    result
   }
 
   override suspend fun createTaskList(

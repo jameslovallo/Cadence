@@ -381,4 +381,69 @@ class GoogleTasksRepositoryTest {
     assertEquals("RRULE:FREQ=WEEKLY", task.recurrenceRule)
     assertTrue(task.isRecurring)
   }
+
+  @Test
+  fun `moveTask posts to the destination task list move endpoint`() = runBlocking {
+    var capturedRequest: Request? = null
+    val fakeClient = OkHttpClient.Builder()
+      .addInterceptor(Interceptor { chain ->
+        capturedRequest = chain.request()
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body("""{"id":"task_move","title":"Move me"}""".toResponseBody("application/json".toMediaType()))
+          .build()
+      })
+      .build()
+    val repo = RestGoogleTasksRepository(SmartActionExtractor(), fakeClient)
+
+    val result = repo.moveTask(
+      accessToken = "fake-token",
+      fromListId = "list_work",
+      taskId = "task_move",
+      toListId = "list_personal",
+      toListName = "Personal",
+    )
+
+    assertTrue(result.isSuccess)
+    val request = requireNotNull(capturedRequest)
+    assertEquals("POST", request.method)
+    assertEquals(
+      listOf("tasks", "v1", "lists", "list_work", "tasks", "task_move", "move"),
+      request.url.pathSegments,
+    )
+    assertEquals("list_personal", request.url.queryParameter("destinationTasklist"))
+    assertEquals("Bearer fake-token", request.header("Authorization"))
+  }
+
+  @Test
+  fun `moveTask surfaces the Google API error message`() = runBlocking {
+    val fakeClient = OkHttpClient.Builder()
+      .addInterceptor(Interceptor { chain ->
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(400)
+          .message("Bad Request")
+          .body(
+            """{"error":{"message":"Recurrent tasks cannot currently be moved between lists."}}"""
+              .toResponseBody("application/json".toMediaType()),
+          )
+          .build()
+      })
+      .build()
+    val repo = RestGoogleTasksRepository(SmartActionExtractor(), fakeClient)
+
+    val error = repo.moveTask(
+      accessToken = "fake-token",
+      fromListId = "list_work",
+      taskId = "task_move",
+      toListId = "list_personal",
+      toListName = "Personal",
+    ).exceptionOrNull()
+
+    assertTrue(error?.message?.contains("Recurrent tasks cannot currently be moved between lists.") == true)
+  }
 }
