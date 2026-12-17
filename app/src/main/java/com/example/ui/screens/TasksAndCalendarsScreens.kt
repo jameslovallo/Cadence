@@ -88,6 +88,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -779,25 +780,34 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                      Text(cal.displayName, style = MaterialTheme.typography.bodyLarge)
+                      Text(
+                        text = cal.displayName,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
                       if (cal.accountName.isNotBlank()) {
                         Text(
-                          cal.accountName,
+                          text = cal.accountName,
                           style = MaterialTheme.typography.bodySmall,
                           color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
                         )
                       }
                     }
-                    if (cal.canEdit) {
-                      IconButton(
-                        onClick = { calendarToRename = cal },
-                        modifier = Modifier.testTag("rename_calendar_${cal.id}"),
-                      ) {
-                        Icon(
-                          imageVector = Icons.Outlined.Edit,
-                          contentDescription = "Rename ${cal.displayName}",
-                        )
-                      }
+                    IconButton(
+                      onClick = { calendarToRename = cal },
+                      modifier = Modifier
+                        .size(48.dp)
+                        .testTag("rename_calendar_${cal.id}"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = "Rename ${cal.displayName}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                      )
                     }
                     Checkbox(
                       checked = cal.isVisible,
@@ -882,6 +892,11 @@ fun SettingsScreen(
       title = "Rename calendar",
       initialName = calendar.displayName,
       label = "Calendar name",
+      supportingText = if (!calendar.canEdit) {
+        "Changes only how this calendar appears in your calendar list."
+      } else {
+        null
+      },
       inputTag = "rename_calendar_name_input",
       confirmTag = "rename_calendar_confirm_button",
       onDismiss = { calendarToRename = null },
@@ -898,12 +913,21 @@ private fun RenameNameDialog(
   title: String,
   initialName: String,
   label: String,
+  supportingText: String? = null,
   inputTag: String,
   confirmTag: String,
   onDismiss: () -> Unit,
   onRename: (String) -> Unit,
 ) {
   var name by remember(initialName) { mutableStateOf(initialName) }
+
+  fun submit() {
+    val clean = name.trim()
+    if (clean.isNotEmpty()) {
+      onRename(clean)
+    }
+  }
+
   AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(title) },
@@ -913,6 +937,17 @@ private fun RenameNameDialog(
         onValueChange = { name = it },
         label = { Text(label) },
         singleLine = true,
+        keyboardOptions = KeyboardOptions(
+          capitalization = KeyboardCapitalization.Sentences,
+          imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { submit() }),
+        supportingText = if (supportingText != null) {
+          { Text(supportingText) }
+        } else {
+          null
+        },
+        shape = RoundedCornerShape(14.dp),
         modifier = Modifier
           .fillMaxWidth()
           .testTag(inputTag),
@@ -920,7 +955,7 @@ private fun RenameNameDialog(
     },
     confirmButton = {
       TextButton(
-        onClick = { onRename(name.trim()) },
+        onClick = { submit() },
         enabled = name.isNotBlank(),
         modifier = Modifier.testTag(confirmTag),
       ) {

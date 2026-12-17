@@ -104,13 +104,16 @@ class RestGoogleCalendarRepository(
     val token = accessToken ?: throw GoogleCalendarAuthorizationException(
       "Connect Google Calendar to rename calendars.",
     )
-    val googleCalendarId = calendar.googleCalendarId
+    val googleCalendarId = calendar.googleCalendarId?.takeIf { it.isNotBlank() }
       ?: throw IllegalArgumentException("This calendar does not have a Google Calendar ID.")
-    require(calendar.canEdit) { "You do not have permission to rename this calendar." }
+    val cleanTitle = title.trim()
+    require(cleanTitle.isNotEmpty()) { "Calendar name cannot be empty." }
+    // summaryOverride is the display name in the user's calendar list. It works for
+    // subscribed and other read-only calendars too, without changing the source calendar.
     val url = CALENDAR_LIST_URL.toHttpUrl().newBuilder()
       .addPathSegment(googleCalendarId)
       .build()
-    val payload = JSONObject().put("summaryOverride", title.trim())
+    val payload = JSONObject().put("summaryOverride", cleanTitle)
     val request = Request.Builder()
       .url(url)
       .header("Authorization", "Bearer $token")
@@ -119,10 +122,14 @@ class RestGoogleCalendarRepository(
     val renamedCalendar = client.newCall(request).execute().use { response ->
       handleMutationError("rename calendar", response)
       val body = response.body?.string().orEmpty()
-      val summaryOverride = runCatching { JSONObject(body).optString("summaryOverride") }
-        .getOrNull()
-        ?.takeIf { it.isNotBlank() }
-        ?: title.trim()
+      val responseJson = runCatching { JSONObject(body) }.getOrNull()
+      val summaryOverride = responseJson?.let { json ->
+        if (json.has("summaryOverride") && !json.isNull("summaryOverride")) {
+          json.optString("summaryOverride").trim().takeIf { it.isNotEmpty() }
+        } else {
+          null
+        }
+      } ?: cleanTitle
       calendar.copy(displayName = summaryOverride)
     }
     lastLoadedCalendars = lastLoadedCalendars.map { loaded ->

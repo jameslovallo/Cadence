@@ -1675,7 +1675,7 @@ class AgendaViewModel(
 
   fun renameTaskList(taskList: TaskListInfo, title: String) {
     val cleanTitle = title.trim()
-    if (cleanTitle.isEmpty() || cleanTitle.equals(taskList.name, ignoreCase = true)) return
+    if (cleanTitle.isEmpty() || cleanTitle == taskList.name) return
     viewModelScope.launch {
       if (taskList.isGoogleList) {
         val token = googleTasksAccessToken
@@ -1690,6 +1690,8 @@ class AgendaViewModel(
           .onSuccess { renamedList ->
             googleTasksState.update { syncState ->
               syncState.copy(
+                errorMessage = null,
+                needsReauthorization = false,
                 lists = syncState.lists.map { existing ->
                   if (existing.id == listId) renamedList else existing
                 },
@@ -1715,6 +1717,8 @@ class AgendaViewModel(
         runCatching {
           taskRepository.renameTaskList(taskList.name, cleanTitle)
           preferencesRepository.renameTaskList(taskList.name, cleanTitle, renameCustomList = true)
+        }.onSuccess {
+          googleTasksState.update { it.copy(errorMessage = null) }
         }.onFailure { error ->
           googleTasksState.update {
             it.copy(errorMessage = error.message ?: "Failed to rename task list.")

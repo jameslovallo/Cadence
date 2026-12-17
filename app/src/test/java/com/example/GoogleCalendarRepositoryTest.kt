@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.calendar.GoogleCalendarAuthorizationException
 import com.example.data.calendar.RestGoogleCalendarRepository
 import com.example.data.local.CadenceDatabase
+import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
 import com.example.domain.parser.SmartActionExtractor
 import com.example.domain.parser.NoOpContactMatcher
@@ -184,7 +185,7 @@ class GoogleCalendarRepositoryTest {
       client = client,
     )
     repository.setAccessToken("calendar-token")
-    val calendar = com.example.domain.model.CalendarAccountInfo(
+    val calendar = CalendarAccountInfo(
       id = 42L,
       displayName = "Work",
       accountName = "Google Calendar",
@@ -202,6 +203,182 @@ class GoogleCalendarRepositoryTest {
     assertEquals("Bearer calendar-token", request.header("Authorization"))
     val body = Buffer().also { request.body!!.writeTo(it) }.readUtf8()
     assertEquals("Projects", JSONObject(body).getString("summaryOverride"))
+  }
+
+  @Test
+  fun `renameCalendar supports subscribed read-only calendars and updates cached names`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val database = Room.inMemoryDatabaseBuilder(context, CadenceDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+    try {
+      val requests = Collections.synchronizedList(mutableListOf<Request>())
+      val client = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+          val request = chain.request()
+          requests.add(request)
+          val path = request.url.encodedPath
+          val isSubscribedPatch = request.method == "PATCH" &&
+            request.url.pathSegments.lastOrNull() == SUBSCRIBED_CALENDAR
+          val body = when {
+            request.method == "GET" && path.endsWith("calendarList") -> """
+              {"items":[
+                {"id":"primary@example.com","summary":"Primary","backgroundColor":"#112233","primary":true,"accessRole":"owner"},
+                {"id":"$SUBSCRIBED_CALENDAR","summary":"Holidays","backgroundColor":"#0B8043","accessRole":"reader"}
+              ]}
+            """.trimIndent()
+            isSubscribedPatch -> """
+              {"id":"$SUBSCRIBED_CALENDAR","summaryOverride":"Family Holidays"}
+            """.trimIndent()
+            path.endsWith("/events") && request.url.pathSegments.getOrNull(3) == SUBSCRIBED_CALENDAR -> """
+              {"items":[{"id":"holiday_1","summary":"Holiday","start":{"date":"2026-05-04"},"end":{"date":"2026-05-05"}}]}
+            "".trimIndent()
+            path.endsWith("/events") -> """{"items":[]}"""
+            else -> "{}"
+          }
+          val code = if (request.method == "PATCH" && !isSubscribedPatch) 404 else 200
+          Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(code)
+            .message(if (code == 404) "Not Found" else "OK")
+            .body(body.toResponseBody(JSON_MEDIA_TYPE))
+            .build()
+        }
+        .build()
+      val repository = RestGoogleCalendarRepository(
+        smartActionExtractor = SmartActionExtractor(NoOpContactMatcher, NoOpSystemEntityClassifier),
+        calendarEventDao = database.calendarEventDao(),
+        client = client,
+        calendarAccountDao = database.calendarAccountDao(),
+      )
+      repository.setAccessToken("calendar-token")
+
+      val subscribed = repository.loadCalendars(emptySet()).first { it.googleCalendarId == SUBSCRIBED_CALENDAR }
+      assertFalse(subscribed.canEdit)
+      assertEquals("Holidays", subscribed.displayName)
+      val events = repository.loadEvents(
+        startDate = LocalDate.of(2026, 5, 4),
+        endDate = LocalDate.of(2026, 5, 4),
+        hiddenCalendarIds = emptySet(),
+      )
+      repository.cacheEvents(LocalDate.of(2026, 5, 4), LocalDate.of(2026, 5, 4), events)
+      assertEquals("Holidays", events.single().calendarName)
+
+      val renamed = repository.renameCalendar(subscribed, "Family Holidays")
+
+      assertEquals("Family Holidays", renamed.displayName)
+      assertFalse(renamed.canEdit)
+      assertFalse(renamed.isPrimary)
+      assertEquals(subscribed.id, renamed.id)
+      val request = requests.single { it.method == "PATCH" }
+      assertEquals(SUBSCRIBED_CALENDAR, request.url.pathSegments.last())
+      assertEquals("calendarList", request.url.pathSegments[request.url.pathSegments.size - 2])
+      assertEquals("Bearer calendar-token", request.header("Authorization"))
+      val body = Buffer().also { request.body!!.writeTo(it) }.readUtf8()
+      assertEquals("Family Holidays", JSONObject(body).getString("summaryOverride"))
+
+      val cachedCalendars = repository.loadCachedCalendars(emptySet())
+      val cachedSubscribed = cachedCalendars.first { it.id == subscribed.id }
+      assertEquals("Family Holidays", cachedSubscribed.displayName)
+      assertFalse(cachedSubscribed.canEdit)
+      val cachedEvents = repository.loadCachedEvents(
+        startDate = LocalDate.of(2026, 5, 4),
+        endDate = LocalDate.of(2026, 5, 4),
+        hiddenCalendarIds = emptySet(),
+      )
+      assertEquals("Family Holidays", cachedEvents.single().calendarName)
+    } finally {
+      database.close()
+    }
+  }
+
+  @Test
+  fun `renameCalendar falls back to trimmed title when response omits summaryOverride`() = runBlocking {
+    val requests = Collections.synchronizedList(mutableListOf<Request>())
+    val client = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val request = chain.request()
+        requests.add(request)
+        Response.Builder()
+          .request(request)
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body("{}".toResponseBody(JSON_MEDIA_TYPE))
+          .build()
+      }
+      .build()
+    val repository = RestGoogleCalendarRepository(
+      smartActionExtractor = SmartActionExtractor(NoOpContactMatcher, NoOpSystemEntityClassifier),
+      client = client,
+    )
+    repository.setAccessToken("calendar-token")
+    val calendar = CalendarAccountInfo(
+      id = 42L,
+      displayName = "Work",
+      accountName = "Google Calendar",
+      colorInt = 0,
+      googleCalendarId = "work@example.com",
+      canEdit = true,
+    )
+
+    val renamedCalendar = repository.renameCalendar(calendar, "  Projects  ")
+
+    assertEquals("Projects", renamedCalendar.displayName)
+    val request = requests.single()
+    assertEquals("Projects", JSONObject(Buffer().also { request.body!!.writeTo(it) }.readUtf8()).getString("summaryOverride"))
+  }
+
+  @Test
+  fun `renameCalendar validates connection and id and surfaces API errors`() = runBlocking {
+    val calendar = CalendarAccountInfo(
+      id = 42L,
+      displayName = "Work",
+      accountName = "Google Calendar",
+      colorInt = 0,
+      googleCalendarId = "work@example.com",
+      canEdit = true,
+    )
+    val disconnected = RestGoogleCalendarRepository(
+      smartActionExtractor = SmartActionExtractor(NoOpContactMatcher, NoOpSystemEntityClassifier),
+      client = OkHttpClient(),
+    )
+    val authError = runCatching { disconnected.renameCalendar(calendar, "Projects") }.exceptionOrNull()
+    assertTrue(authError is GoogleCalendarAuthorizationException)
+    assertTrue(authError?.message?.contains("Connect Google Calendar") == true)
+
+    val client = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        Response.Builder()
+          .request(chain.request())
+          .protocol(Protocol.HTTP_1_1)
+          .code(400)
+          .message("Bad Request")
+          .body("""{"error":{"message":"Calendar cannot be renamed"}}""".toResponseBody(JSON_MEDIA_TYPE))
+          .build()
+      }
+      .build()
+    val repository = RestGoogleCalendarRepository(
+      smartActionExtractor = SmartActionExtractor(NoOpContactMatcher, NoOpSystemEntityClassifier),
+      client = client,
+    )
+    repository.setAccessToken("calendar-token")
+
+    val missingIdError = runCatching {
+      repository.renameCalendar(calendar.copy(googleCalendarId = null), "Projects")
+    }.exceptionOrNull()
+    assertTrue(missingIdError is IllegalArgumentException)
+
+    val blankTitleError = runCatching {
+      repository.renameCalendar(calendar, "   ")
+    }.exceptionOrNull()
+    assertTrue(blankTitleError is IllegalArgumentException)
+
+    val apiError = runCatching {
+      repository.renameCalendar(calendar, "Projects")
+    }.exceptionOrNull()
+    assertTrue(apiError?.message?.contains("Calendar cannot be renamed") == true)
   }
 
   @Test

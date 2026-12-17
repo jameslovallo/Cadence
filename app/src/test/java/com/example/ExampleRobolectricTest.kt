@@ -538,21 +538,33 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `settings exposes rename actions only for editable calendars`() {
-    var renamedCalendar: String? = null
-    val editableCalendar = CalendarAccountInfo(
+  fun `settings exposes rename actions for all calendars including subscribed calendars`() {
+    var renamedCalendar: CalendarAccountInfo? = null
+    var renamedName: String? = null
+    val primaryCalendar = CalendarAccountInfo(
       id = 1L,
       displayName = "Work",
       accountName = "user@example.com",
       colorInt = 0xFF039BE5.toInt(),
       googleCalendarId = "work@example.com",
+      isPrimary = true,
       canEdit = true,
     )
-    val readOnlyCalendar = editableCalendar.copy(
+    val subscribedCalendar = CalendarAccountInfo(
       id = 2L,
-      displayName = "Subscribed",
-      googleCalendarId = "subscribed@example.com",
+      displayName = "Holidays",
+      accountName = "Google Calendar",
+      colorInt = 0xFF0B8043.toInt(),
+      googleCalendarId = "en.usa#holiday@group.v.calendar.google.com",
       canEdit = false,
+    )
+    val secondaryCalendar = CalendarAccountInfo(
+      id = 3L,
+      displayName = "Family",
+      accountName = "user@example.com",
+      colorInt = 0xFF7986CB.toInt(),
+      googleCalendarId = "family@group.calendar.google.com",
+      canEdit = true,
     )
 
     composeTestRule.setContent {
@@ -560,14 +572,17 @@ class ExampleRobolectricTest {
         SettingsScreen(
           uiState = AgendaUiState(
             hasCalendarPermission = true,
-            calendars = listOf(editableCalendar, readOnlyCalendar),
+            calendars = listOf(primaryCalendar, subscribedCalendar, secondaryCalendar),
           ),
           onConnectGoogleCalendar = {},
           onRequestContactsPermission = {},
           onConnectGoogleTasks = {},
           onSyncGoogleAccounts = {},
           onOpenGoogleCalendar = {},
-          onRenameCalendar = { _, name -> renamedCalendar = name },
+          onRenameCalendar = { calendar, name ->
+            renamedCalendar = calendar
+            renamedName = name
+          },
           onToggleCalendarVisibility = {},
           onSetShowCompletedTasks = {},
           onSetUse24HourFormat = {},
@@ -576,12 +591,31 @@ class ExampleRobolectricTest {
       }
     }
 
-    composeTestRule.onNodeWithTag("rename_calendar_2").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("rename_calendar_1").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("rename_calendar_1").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("rename_calendar_2").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("rename_calendar_3").performScrollTo().assertIsDisplayed()
+
+    // Subscribed calendars can get a personal display name override.
+    composeTestRule.onNodeWithTag("rename_calendar_2").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("rename_calendar_name_input").assert(hasText("Holidays"))
+    composeTestRule
+      .onNodeWithText("Changes only how this calendar appears in your calendar list.")
+      .assertIsDisplayed()
     composeTestRule.onNodeWithTag("rename_calendar_name_input").performTextClearance()
-    composeTestRule.onNodeWithTag("rename_calendar_name_input").performTextInput("Projects")
+    composeTestRule.onNodeWithTag("rename_calendar_name_input").performTextInput("Family Holidays")
     composeTestRule.onNodeWithTag("rename_calendar_confirm_button").performClick()
-    assertEquals("Projects", renamedCalendar)
+    composeTestRule.waitForIdle()
+    assertEquals(subscribedCalendar, renamedCalendar)
+    assertEquals("Family Holidays", renamedName)
+
+    // Editable calendars use the same rename flow.
+    composeTestRule.onNodeWithTag("rename_calendar_3").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("rename_calendar_name_input").performTextClearance()
+    composeTestRule.onNodeWithTag("rename_calendar_name_input").performTextInput("Family Projects")
+    composeTestRule.onNodeWithTag("rename_calendar_confirm_button").performClick()
+    composeTestRule.waitForIdle()
+    assertEquals(secondaryCalendar, renamedCalendar)
+    assertEquals("Family Projects", renamedName)
   }
 
   @Test

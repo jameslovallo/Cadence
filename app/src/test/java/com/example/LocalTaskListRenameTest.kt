@@ -30,6 +30,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -130,6 +131,33 @@ class LocalTaskListRenameTest {
       }
     } finally {
       Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun `renaming task list migrates preferences for custom lists, order, collapse, and fallback name`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val dataStoreScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    val prefsFile = File(context.filesDir, "task_list_prefs_rename_${UUID.randomUUID()}.preferences_pb")
+    try {
+      val preferencesRepository = UserPreferencesRepository(
+        PreferenceDataStoreFactory.create(scope = dataStoreScope) { prefsFile },
+      )
+      preferencesRepository.addCustomTaskList("Errands")
+      preferencesRepository.setTaskListOrder(listOf("errands", "work"))
+      preferencesRepository.toggleTaskListCollapsed("errands")
+
+      preferencesRepository.renameTaskList("Errands", "Shopping", renameCustomList = true)
+      preferencesRepository.renameTaskList("My Tasks", "Personal", renameCustomList = true)
+
+      val prefs = preferencesRepository.preferences.first()
+      assertEquals(listOf("Shopping"), prefs.customTaskLists)
+      assertEquals(listOf("shopping", "work"), prefs.taskListOrder)
+      assertEquals(setOf("shopping"), prefs.collapsedTaskLists)
+      assertEquals("Personal", prefs.defaultTaskListName)
+    } finally {
+      dataStoreScope.cancel()
+      prefsFile.delete()
     }
   }
 }
