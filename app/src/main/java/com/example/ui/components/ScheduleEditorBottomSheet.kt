@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +41,6 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -516,71 +514,6 @@ fun ScheduleEditorBottomSheet(
         .verticalScroll(rememberScrollState())
         .padding(bottom = 28.dp),
     ) {
-      // Top Action Bar (X on left, Delete + Save pill on right)
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(start = 4.dp, end = 16.dp, bottom = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        IconButton(
-          onClick = onDismiss,
-          modifier = Modifier.testTag("editor_close_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Outlined.Close,
-            contentDescription = "Close editor",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          if (isTaskMode && task != null && task.id != 0L) {
-            IconButton(
-              onClick = { onDeleteTask(task.id) },
-              modifier = Modifier.testTag("task_delete_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Outlined.DeleteOutline,
-                contentDescription = "Delete task",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          } else if (!isTaskMode && event != null && event.googleEventId != null && isEventEditable) {
-            IconButton(
-              onClick = { onDeleteEvent(event) },
-              enabled = !isSavingEvent,
-              modifier = Modifier.testTag("event_delete_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Outlined.DeleteOutline,
-                contentDescription = "Delete event",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          }
-
-          if (isTaskMode || isEventEditable) {
-            Button(
-              onClick = { handleSave() },
-              enabled = title.isNotBlank() && !isSavingEvent,
-              shape = CircleShape,
-              contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
-              modifier = Modifier.testTag(if (isTaskMode) "task_save_button" else "event_save_button"),
-            ) {
-              Text(
-                text = if (isSavingEvent) "Saving…" else "Save",
-                style = MaterialTheme.typography.labelLarge,
-              )
-            }
-          }
-        }
-      }
-
       if (!isTaskMode && isSubscribedReadOnly) {
         Surface(
           color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1359,6 +1292,43 @@ fun ScheduleEditorBottomSheet(
           )
         }
       }
+
+      ModalActionBar(
+        onClose = onDismiss,
+        closeContentDescription = "Close editor",
+        closeTestTag = "editor_close_button",
+        onSave = if (isTaskMode || isEventEditable) ({ handleSave() }) else null,
+        saveText = if (isSavingEvent) "Saving…" else "Save",
+        saveEnabled = title.isNotBlank() && !isSavingEvent,
+        saveTestTag = if (isTaskMode) "task_save_button" else "event_save_button",
+        actions = {
+          if (isTaskMode && task != null && task.id != 0L) {
+            IconButton(
+              onClick = { onDeleteTask(task.id) },
+              modifier = Modifier.testTag("task_delete_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.DeleteOutline,
+                contentDescription = "Delete task",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          } else if (!isTaskMode && event != null && event.googleEventId != null && isEventEditable) {
+            IconButton(
+              onClick = { onDeleteEvent(event) },
+              enabled = !isSavingEvent,
+              modifier = Modifier.testTag("event_delete_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.DeleteOutline,
+                contentDescription = "Delete event",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        },
+        modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 16.dp),
+      )
     }
   }
 }

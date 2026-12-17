@@ -42,7 +42,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -110,6 +110,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.ui.components.DragSchedulePayload
+import com.example.ui.components.ModalActionBar
 import com.example.ui.components.LocalLargeScreenDragDropState
 import com.example.ui.components.ScheduleDropTarget
 import com.example.ui.components.isTaskEditable
@@ -526,6 +527,7 @@ fun TasksScreen(
       label = "List name",
       inputTag = "rename_task_list_name_input",
       confirmTag = "rename_task_list_confirm_button",
+      closeTag = "rename_task_list_close_button",
       onDismiss = { taskListToRename = null },
       onRename = { newName ->
         onRenameTaskList(list, newName)
@@ -899,6 +901,7 @@ fun SettingsScreen(
       },
       inputTag = "rename_calendar_name_input",
       confirmTag = "rename_calendar_confirm_button",
+      closeTag = "rename_calendar_close_button",
       onDismiss = { calendarToRename = null },
       onRename = { newName ->
         onRenameCalendar(calendar, newName)
@@ -908,6 +911,7 @@ fun SettingsScreen(
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RenameNameDialog(
   title: String,
@@ -916,6 +920,7 @@ private fun RenameNameDialog(
   supportingText: String? = null,
   inputTag: String,
   confirmTag: String,
+  closeTag: String? = null,
   onDismiss: () -> Unit,
   onRename: (String) -> Unit,
 ) {
@@ -928,46 +933,52 @@ private fun RenameNameDialog(
     }
   }
 
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text(title) },
-    text = {
-      OutlinedTextField(
-        value = name,
-        onValueChange = { name = it },
-        label = { Text(label) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(
-          capitalization = KeyboardCapitalization.Sentences,
-          imeAction = ImeAction.Done,
-        ),
-        keyboardActions = KeyboardActions(onDone = { submit() }),
-        supportingText = if (supportingText != null) {
-          { Text(supportingText) }
-        } else {
-          null
-        },
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
-          .fillMaxWidth()
-          .testTag(inputTag),
-      )
-    },
-    confirmButton = {
-      TextButton(
-        onClick = { submit() },
-        enabled = name.isNotBlank(),
-        modifier = Modifier.testTag(confirmTag),
-      ) {
-        Text("Save")
+  BasicAlertDialog(onDismissRequest = onDismiss) {
+    Surface(
+      shape = MaterialTheme.shapes.extraLarge,
+      color = MaterialTheme.colorScheme.surfaceContainerHigh,
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Column(modifier = Modifier.padding(24.dp)) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.headlineSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        OutlinedTextField(
+          value = name,
+          onValueChange = { name = it },
+          label = { Text(label) },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Sentences,
+            imeAction = ImeAction.Done,
+          ),
+          keyboardActions = KeyboardActions(onDone = { submit() }),
+          supportingText = if (supportingText != null) {
+            { Text(supportingText) }
+          } else {
+            null
+          },
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag(inputTag),
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        ModalActionBar(
+          onClose = onDismiss,
+          closeContentDescription = "Close",
+          closeTestTag = closeTag,
+          onSave = { submit() },
+          saveText = "Save",
+          saveEnabled = name.isNotBlank(),
+          saveTestTag = confirmTag,
+        )
       }
-    },
-    dismissButton = {
-      TextButton(onClick = onDismiss) {
-        Text("Cancel")
-      }
-    },
-  )
+    }
+  }
 }
 
 @Composable

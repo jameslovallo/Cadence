@@ -2,21 +2,16 @@ package com.example.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -91,23 +85,15 @@ fun CreateTaskListBottomSheet(
           .testTag("new_task_list_name_input"),
       )
 
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        TextButton(onClick = onDismiss) {
-          Text("Cancel")
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Button(
-          onClick = { submit() },
-          enabled = name.isNotBlank(),
-          modifier = Modifier.testTag("create_task_list_confirm_button"),
-        ) {
-          Text("Create")
-        }
-      }
+      ModalActionBar(
+        onClose = onDismiss,
+        closeContentDescription = "Close",
+        closeTestTag = "create_task_list_close_button",
+        onSave = { submit() },
+        saveText = "Create",
+        saveEnabled = name.isNotBlank(),
+        saveTestTag = "create_task_list_confirm_button",
+      )
     }
   }
 }
@@ -169,23 +155,15 @@ fun CreateCalendarBottomSheet(
           .testTag("new_calendar_name_input"),
       )
 
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        TextButton(onClick = onDismiss) {
-          Text("Cancel")
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Button(
-          onClick = { submit() },
-          enabled = name.isNotBlank(),
-          modifier = Modifier.testTag("create_calendar_confirm_button"),
-        ) {
-          Text("Create")
-        }
-      }
+      ModalActionBar(
+        onClose = onDismiss,
+        closeContentDescription = "Close",
+        closeTestTag = "create_calendar_close_button",
+        onSave = { submit() },
+        saveText = "Create",
+        saveEnabled = name.isNotBlank(),
+        saveTestTag = "create_calendar_confirm_button",
+      )
     }
   }
 }

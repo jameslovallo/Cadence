@@ -2144,10 +2144,15 @@ class ExampleRobolectricTest {
     }
 
     composeTestRule.waitForIdle()
-    // Streak badge is shown on task details line
+    // Streak badge replaces the repeat icon + Daily label with the mode_heat icon + streak
+    composeTestRule.onNodeWithTag("task_recurring_801", useUnmergedTree = true)
+      .assertIsDisplayed()
+      .assert(hasAnyDescendant(androidx.compose.ui.test.hasContentDescription("Daily streak")))
     composeTestRule.onNodeWithTag("task_streak_801", useUnmergedTree = true)
       .assertIsDisplayed()
-      .assert(hasText("🔥 5"))
+      .assert(hasText("5"))
+    composeTestRule.onNodeWithText("Daily", useUnmergedTree = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("🔥", substring = true, useUnmergedTree = true).assertDoesNotExist()
 
     // Clicking even a Google Task opens the in-app TaskEditorBottomSheet without showing raw metadata JSON
     composeTestRule.onNodeWithTag("task_row_801").performClick()

@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,10 +46,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
@@ -56,6 +59,9 @@ import com.example.domain.model.TaskNotesCodec
 import com.example.domain.model.computeDailyStreak
 import com.example.domain.model.formatRecurrenceLabel
 import com.example.domain.model.isDailyRecurrence
+import com.example.ui.theme.LocalCadenceDarkTheme
+import com.example.ui.theme.StreakIconDark
+import com.example.ui.theme.StreakIconLight
 import com.example.ui.theme.rememberEventAccentColor
 import java.time.Instant
 import java.time.LocalDate
@@ -449,7 +455,7 @@ fun TaskAgendaRow(
                 .testTag("task_due_${task.id}"),
             )
           }
-          if (recurrenceLabel != null) {
+          if (recurrenceLabel != null && !isDaily) {
             Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -471,17 +477,30 @@ fun TaskAgendaRow(
             }
           }
           if (isDaily) {
-            Text(
-              text = "🔥 $streakDays",
-              style = MaterialTheme.typography.bodySmall,
-              color = if (streakDays > 0) {
-                MaterialTheme.colorScheme.primary
-              } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-              },
-              maxLines = 1,
-              modifier = Modifier.testTag("task_streak_${task.id}"),
-            )
+            val darkTheme = LocalCadenceDarkTheme.current ?: isSystemInDarkTheme()
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(3.dp),
+              modifier = Modifier.testTag("task_recurring_${task.id}"),
+            ) {
+              Icon(
+                painter = painterResource(id = R.drawable.ic_mode_heat),
+                contentDescription = "Daily streak",
+                tint = if (darkTheme) StreakIconDark else StreakIconLight,
+                modifier = Modifier.size(14.dp),
+              )
+              Text(
+                text = "$streakDays",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (streakDays > 0) {
+                  MaterialTheme.colorScheme.primary
+                } else {
+                  MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                modifier = Modifier.testTag("task_streak_${task.id}"),
+              )
+            }
           }
           if (cleanNotes.isNotEmpty()) {
             if (dateLabel != null || recurrenceLabel != null || isDaily) {
