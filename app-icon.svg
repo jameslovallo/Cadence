@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Checklist app icon">
+  <defs>
+    <linearGradient id="bar-gradient" x1="397" y1="0" x2="853" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8D6DF1" />
+      <stop offset="1" stop-color="#2063E8" />
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="#FFFFFF" />
+  <circle cx="256" cy="392.5" r="70.5" fill="#8C6CF0" />
+  <rect x="397" y="322" width="456" height="142" rx="71" fill="url(#bar-gradient)" />
+  <path d="M199 633 L243 677 L337 583" fill="none" stroke="#8C6CF0" stroke-width="44" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="397" y="554" width="456" height="142" rx="71" fill="url(#bar-gradient)" />
+</svg>
