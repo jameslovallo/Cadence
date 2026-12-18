@@ -4,20 +4,27 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Monochrome checklist icon for Android 13+ themed icons -->
-    <path
-        android:fillColor="#FF000000"
-        android:pathData="M24.842,43.631 a6.248,6.248 0 1,0 12.496,0 a6.248,6.248 0 1,0 -12.496,0 Z" />
-    <path
-        android:fillColor="#FF000000"
-        android:pathData="M49.878,37.383 H77.708 A6.2925,6.2925 0 0 1 84.0,43.6755 A6.2925,6.2925 0 0 1 77.708,49.968 H49.878 A6.2925,6.2925 0 0 1 43.586,43.6755 A6.2925,6.2925 0 0 1 49.878,37.383 Z" />
-    <path
-        android:pathData="M26.038,64.945 L29.938,68.845 L38.269,60.514"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="3.9"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:fillColor="#FF000000"
-        android:pathData="M49.878,57.944 H77.708 A6.2925,6.2925 0 0 1 84.0,64.2365 A6.2925,6.2925 0 0 1 77.708,70.529 H49.878 A6.2925,6.2925 0 0 1 43.586,64.2365 A6.2925,6.2925 0 0 1 49.878,57.944 Z" />
+    <!-- Monochrome checklist icon for Android 13+ themed icons.
+         Scaled to 75% around the 108x108 canvas center. -->
+    <group
+        android:scaleX="0.75"
+        android:scaleY="0.75"
+        android:translateX="13.5"
+        android:translateY="13.5">
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M24.842,43.631 a6.248,6.248 0 1,0 12.496,0 a6.248,6.248 0 1,0 -12.496,0 Z" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M49.878,37.383 H77.708 A6.2925,6.2925 0 0 1 84.0,43.6755 A6.2925,6.2925 0 0 1 77.708,49.968 H49.878 A6.2925,6.2925 0 0 1 43.586,43.6755 A6.2925,6.2925 0 0 1 49.878,37.383 Z" />
+        <path
+            android:pathData="M26.038,64.945 L29.938,68.845 L38.269,60.514"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="3.9"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M49.878,57.944 H77.708 A6.2925,6.2925 0 0 1 84.0,64.2365 A6.2925,6.2925 0 0 1 77.708,70.529 H49.878 A6.2925,6.2925 0 0 1 43.586,64.2365 A6.2925,6.2925 0 0 1 49.878,57.944 Z" />
+    </group>
 </vector>
