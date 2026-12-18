@@ -1239,7 +1239,7 @@ fun ScheduleEditorBottomSheet(
                       placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                       singleLine = true,
                       keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.None,
+                        capitalization = KeyboardCapitalization.Sentences,
                         imeAction = ImeAction.Done,
                       ),
                       keyboardActions = KeyboardActions(onDone = { submitInvitees() }),

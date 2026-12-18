@@ -41,7 +41,6 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,6 +52,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
@@ -64,6 +64,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
@@ -85,6 +86,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -453,7 +455,7 @@ fun TasksScreen(
                   ) {
                     Icon(
                       imageVector = Icons.Outlined.Edit,
-                      contentDescription = "Rename ${listInfo.name}",
+                      contentDescription = "Edit ${listInfo.name}",
                       tint = MaterialTheme.colorScheme.onSurfaceVariant,
                       modifier = Modifier.size(18.dp),
                     )
@@ -518,7 +520,7 @@ fun TasksScreen(
 
   taskListToRename?.let { list ->
     RenameNameDialog(
-      title = "Rename task list",
+      title = "Edit task list",
       initialName = list.name,
       label = "List name",
       inputTag = "rename_task_list_name_input",
@@ -929,7 +931,10 @@ private fun RenameNameDialog(
   onRename: (String) -> Unit,
   onDelete: (() -> Unit)? = null,
 ) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var name by remember(initialName) { mutableStateOf(initialName) }
+  val focusRequester = remember { FocusRequester() }
+  val keyboardController = LocalSoftwareKeyboardController.current
 
   fun submit() {
     val clean = name.trim()
@@ -938,53 +943,60 @@ private fun RenameNameDialog(
     }
   }
 
-  BasicAlertDialog(onDismissRequest = onDismiss) {
-    Surface(
-      shape = MaterialTheme.shapes.extraLarge,
-      color = MaterialTheme.colorScheme.surfaceContainerHigh,
-      modifier = Modifier.fillMaxWidth(),
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+  ) {
+    LaunchedEffect(Unit) {
+      focusRequester.requestFocus()
+      keyboardController?.show()
+    }
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp)
+        .padding(bottom = 28.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      Column(modifier = Modifier.padding(24.dp)) {
-        Text(
-          text = title,
-          style = MaterialTheme.typography.headlineSmall,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        OutlinedTextField(
-          value = name,
-          onValueChange = { name = it },
-          label = { Text(label) },
-          singleLine = true,
-          keyboardOptions = KeyboardOptions(
-            capitalization = KeyboardCapitalization.Sentences,
-            imeAction = ImeAction.Done,
-          ),
-          keyboardActions = KeyboardActions(onDone = { submit() }),
-          supportingText = if (supportingText != null) {
-            { Text(supportingText) }
-          } else {
-            null
-          },
-          shape = RoundedCornerShape(14.dp),
-          modifier = Modifier
-            .fillMaxWidth()
-            .testTag(inputTag),
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        ModalActionBar(
-          onClose = onDismiss,
-          closeText = "Close",
-          closeTestTag = closeTag,
-          deleteText = "Delete",
-          onDelete = onDelete,
-          deleteTestTag = deleteTag,
-          onSave = { submit() },
-          saveText = "Save",
-          saveEnabled = name.isNotBlank(),
-          saveTestTag = confirmTag,
-        )
-      }
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      OutlinedTextField(
+        value = name,
+        onValueChange = { name = it },
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+          capitalization = KeyboardCapitalization.Sentences,
+          imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { submit() }),
+        supportingText = if (supportingText != null) {
+          { Text(supportingText) }
+        } else {
+          null
+        },
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .focusRequester(focusRequester)
+          .testTag(inputTag),
+      )
+      ModalActionBar(
+        onClose = onDismiss,
+        closeText = "Close",
+        closeTestTag = closeTag,
+        deleteText = "Delete",
+        onDelete = onDelete,
+        deleteTestTag = deleteTag,
+        onSave = { submit() },
+        saveText = "Save",
+        saveEnabled = name.isNotBlank(),
+        saveTestTag = confirmTag,
+      )
     }
   }
 }
@@ -1227,7 +1239,10 @@ private fun EventFilterRow(
         color = MaterialTheme.colorScheme.onSurface,
       ),
       cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-      keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+      keyboardOptions = KeyboardOptions(
+        capitalization = KeyboardCapitalization.Sentences,
+        imeAction = ImeAction.Done,
+      ),
       keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
       interactionSource = interactionSource,
       modifier = Modifier

@@ -1876,7 +1876,7 @@ class AgendaViewModel(
         val listId = taskList.id
         if (token.isNullOrBlank() || listId.isNullOrBlank()) {
           googleTasksState.update {
-            it.copy(errorMessage = "Connect Google Tasks before renaming this list.")
+            it.copy(errorMessage = "Connect Google Tasks before editing this list.")
           }
           return@launch
         }
@@ -1901,7 +1901,7 @@ class AgendaViewModel(
             googleTasksState.update {
               it.copy(
                 isConnected = it.isConnected && !needsReauthorization,
-                errorMessage = error.message ?: "Failed to rename task list.",
+                errorMessage = error.message ?: "Failed to edit task list.",
                 needsReauthorization = needsReauthorization,
               )
             }
@@ -1915,7 +1915,7 @@ class AgendaViewModel(
           googleTasksState.update { it.copy(errorMessage = null) }
         }.onFailure { error ->
           googleTasksState.update {
-            it.copy(errorMessage = error.message ?: "Failed to rename task list.")
+            it.copy(errorMessage = error.message ?: "Failed to edit task list.")
           }
         }
       }
