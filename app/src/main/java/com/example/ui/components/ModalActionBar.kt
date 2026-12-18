@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -51,6 +52,8 @@ fun ModalActionBar(
         imageVector = Icons.Outlined.Close,
         contentDescription = closeContentDescription,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        // Match the size of the modal row icons so the close glyph aligns with them.
+        modifier = Modifier.size(22.dp),
       )
     }
     Spacer(modifier = Modifier.weight(1f))
