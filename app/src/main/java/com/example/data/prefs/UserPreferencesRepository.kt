@@ -186,6 +186,46 @@ class UserPreferencesRepository internal constructor(
     }
   }
 
+  suspend fun removeTaskList(name: String) {
+    val key = name.trim().lowercase()
+    if (key.isEmpty()) return
+    dataStore.edit { prefs ->
+      val remainingCustomLists = decodeStringList(prefs[KEY_CUSTOM_TASK_LISTS])
+        .filterNot { it.trim().equals(name.trim(), ignoreCase = true) }
+      prefs[KEY_CUSTOM_TASK_LISTS] = encodeStringList(remainingCustomLists)
+      val taskListOrder = decodeStringList(prefs[KEY_TASK_LIST_ORDER])
+      prefs[KEY_TASK_LIST_ORDER] = encodeStringList(
+        taskListOrder.filterNot { it.trim().lowercase() == key },
+      )
+      val collapsedTaskLists = prefs[KEY_COLLAPSED_TASK_LISTS]?.toMutableSet() ?: mutableSetOf()
+      if (collapsedTaskLists.remove(key)) {
+        prefs[KEY_COLLAPSED_TASK_LISTS] = collapsedTaskLists
+      }
+      val defaultTaskListName = prefs[KEY_DEFAULT_TASK_LIST_NAME]
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?: "My Tasks"
+      if (defaultTaskListName.lowercase() == key) {
+        prefs[KEY_DEFAULT_TASK_LIST_NAME] = remainingCustomLists.firstOrNull() ?: "My Tasks"
+      }
+    }
+  }
+
+  suspend fun removeCalendar(calendarId: Long) {
+    dataStore.edit { prefs ->
+      val hiddenCalendarIds = prefs[KEY_HIDDEN_CALENDAR_IDS]?.toMutableSet() ?: mutableSetOf()
+      if (hiddenCalendarIds.remove(calendarId.toString())) {
+        prefs[KEY_HIDDEN_CALENDAR_IDS] = hiddenCalendarIds
+      }
+      if (prefs[KEY_DEFAULT_CALENDAR_ID] == calendarId) {
+        prefs.remove(KEY_DEFAULT_CALENDAR_ID)
+      }
+      val eventFilters = decodeEventFilters(prefs[KEY_EVENT_FILTERS])
+        .filterNot { it.calendarId == calendarId }
+      prefs[KEY_EVENT_FILTERS] = encodeEventFilters(eventFilters)
+    }
+  }
+
   suspend fun setTaskListOrder(orderedKeys: List<String>) {
     val clean = orderedKeys.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
     dataStore.edit { prefs ->

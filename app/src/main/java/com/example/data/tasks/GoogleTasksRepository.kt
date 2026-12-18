@@ -84,6 +84,10 @@ interface GoogleTasksRepository {
     listId: String,
     title: String,
   ): Result<TaskListInfo> = Result.failure(UnsupportedOperationException())
+  suspend fun deleteTaskList(
+    accessToken: String,
+    listId: String,
+  ): Result<Unit> = Result.failure(UnsupportedOperationException())
 }
 
 class GoogleTasksAuthorizationException(message: String) : IOException(message)
@@ -477,6 +481,38 @@ class RestGoogleTasksRepository(
       runCatching {
         cacheDao?.upsertList(GoogleTaskListCacheEntity.fromDomain(renamedList))
         cacheDao?.renameTaskListTasks(listId, renamedList.name)
+      }
+    }
+    result
+  }
+
+  override suspend fun deleteTaskList(
+    accessToken: String,
+    listId: String,
+  ): Result<Unit> = withContext(Dispatchers.IO) {
+    val result = runCatching {
+      val url = BASE_URL.toHttpUrl().newBuilder()
+        .addPathSegment("users")
+        .addPathSegment("@me")
+        .addPathSegment("lists")
+        .addPathSegment(listId)
+        .build()
+      val request = Request.Builder()
+        .url(url)
+        .header("Authorization", "Bearer $accessToken")
+        .delete()
+        .build()
+      client.newCall(request).execute().use { response ->
+        val body = response.body?.string().orEmpty()
+        if (!response.isSuccessful) {
+          throw requestError("delete list", response.code, body)
+        }
+      }
+    }
+    if (result.isSuccess) {
+      runCatching {
+        cacheDao?.deleteTaskListTasks(listId)
+        cacheDao?.deleteTaskList(listId)
       }
     }
     result

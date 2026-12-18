@@ -555,7 +555,9 @@ class MainActivity : ComponentActivity() {
             onCloseCreateCalendar = viewModel::closeCreateCalendar,
             onCreateCalendar = viewModel::createCalendar,
             onRenameTaskList = viewModel::renameTaskList,
+            onDeleteTaskList = viewModel::deleteTaskList,
             onRenameCalendar = viewModel::renameCalendar,
+            onDeleteCalendar = viewModel::deleteCalendar,
             onToggleTaskListCollapsed = viewModel::toggleTaskListCollapsed,
             onReorderTaskLists = viewModel::setTaskListOrder,
           )

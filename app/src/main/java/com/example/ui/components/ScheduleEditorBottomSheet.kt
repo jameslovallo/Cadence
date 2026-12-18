@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
@@ -1293,41 +1292,24 @@ fun ScheduleEditorBottomSheet(
         }
       }
 
+      val deleteAction: (() -> Unit)? = when {
+        isTaskMode && task != null && task.id != 0L -> ({ onDeleteTask(task.id) })
+        !isTaskMode && event != null && event.googleEventId != null && isEventEditable -> ({ onDeleteEvent(event) })
+        else -> null
+      }
       ModalActionBar(
         onClose = onDismiss,
-        closeContentDescription = "Close editor",
+        closeText = "Close",
         closeTestTag = "editor_close_button",
+        deleteText = "Delete",
+        onDelete = deleteAction,
+        deleteEnabled = !isSavingEvent,
+        deleteTestTag = if (isTaskMode) "task_delete_button" else "event_delete_button",
         onSave = if (isTaskMode || isEventEditable) ({ handleSave() }) else null,
         saveText = if (isSavingEvent) "Saving…" else "Save",
         saveEnabled = title.isNotBlank() && !isSavingEvent,
         saveTestTag = if (isTaskMode) "task_save_button" else "event_save_button",
-        actions = {
-          if (isTaskMode && task != null && task.id != 0L) {
-            IconButton(
-              onClick = { onDeleteTask(task.id) },
-              modifier = Modifier.testTag("task_delete_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Outlined.DeleteOutline,
-                contentDescription = "Delete task",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          } else if (!isTaskMode && event != null && event.googleEventId != null && isEventEditable) {
-            IconButton(
-              onClick = { onDeleteEvent(event) },
-              enabled = !isSavingEvent,
-              modifier = Modifier.testTag("event_delete_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Outlined.DeleteOutline,
-                contentDescription = "Delete event",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          }
-        },
-        modifier = Modifier.padding(start = 4.dp, end = 12.dp, top = 16.dp),
+        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 16.dp),
       )
     }
   }

@@ -4,11 +4,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
@@ -60,7 +62,8 @@ internal fun EditorDatePickerDialog(
   DatePickerDialog(
     onDismissRequest = onDismiss,
     confirmButton = {
-      TextButton(
+      EditorDialogButton(
+        text = "Set",
         onClick = {
           val selected = datePickerState.selectedDateMillis?.let { millis ->
             Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
@@ -68,23 +71,18 @@ internal fun EditorDatePickerDialog(
           onConfirm(selected)
         },
         modifier = Modifier.testTag("editor_date_picker_confirm"),
-      ) {
-        Text("Set")
-      }
+      )
     },
     dismissButton = {
       Row {
         if (allowClear && initialDate != null) {
-          TextButton(
+          EditorDialogButton(
+            text = "Clear",
             onClick = { onConfirm(null) },
             modifier = Modifier.testTag("editor_date_picker_clear"),
-          ) {
-            Text("Clear")
-          }
+          )
         }
-        TextButton(onClick = onDismiss) {
-          Text("Cancel")
-        }
+        EditorDialogButton(text = "Cancel", onClick = onDismiss)
       }
     },
   ) {
@@ -110,26 +108,22 @@ internal fun EditorTimePickerDialog(
   AlertDialog(
     onDismissRequest = onDismiss,
     confirmButton = {
-      TextButton(
+      EditorDialogButton(
+        text = "Set",
         onClick = { onConfirm(LocalTime.of(timePickerState.hour, timePickerState.minute)) },
         modifier = Modifier.testTag("editor_time_picker_confirm"),
-      ) {
-        Text("Set")
-      }
+      )
     },
     dismissButton = {
       Row {
         if (allowClear) {
-          TextButton(
+          EditorDialogButton(
+            text = "Clear",
             onClick = { onConfirm(null) },
             modifier = Modifier.testTag("editor_time_picker_clear"),
-          ) {
-            Text("Clear")
-          }
+          )
         }
-        TextButton(onClick = onDismiss) {
-          Text("Cancel")
-        }
+        EditorDialogButton(text = "Cancel", onClick = onDismiss)
       }
     },
     text = {
@@ -174,10 +168,27 @@ internal fun EditorRepeatDialog(
       }
     },
     confirmButton = {
-      TextButton(onClick = onDismiss) {
-        Text("Cancel")
-      }
+      EditorDialogButton(text = "Cancel", onClick = onDismiss)
     },
   )
+}
+
+@Composable
+private fun EditorDialogButton(
+  text: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  TextButton(
+    onClick = onClick,
+    shape = CircleShape,
+    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    modifier = modifier.heightIn(min = 48.dp),
+  ) {
+    Text(
+      text = text,
+      style = MaterialTheme.typography.labelLarge,
+    )
+  }
 }
 

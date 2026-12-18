@@ -87,7 +87,7 @@ fun CreateTaskListBottomSheet(
 
       ModalActionBar(
         onClose = onDismiss,
-        closeContentDescription = "Close",
+        closeText = "Close",
         closeTestTag = "create_task_list_close_button",
         onSave = { submit() },
         saveText = "Create",
@@ -157,7 +157,7 @@ fun CreateCalendarBottomSheet(
 
       ModalActionBar(
         onClose = onDismiss,
-        closeContentDescription = "Close",
+        closeText = "Close",
         closeTestTag = "create_calendar_close_button",
         onSave = { submit() },
         saveText = "Create",

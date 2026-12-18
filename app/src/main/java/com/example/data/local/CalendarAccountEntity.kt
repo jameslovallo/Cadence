@@ -53,6 +53,9 @@ interface CalendarAccountDao {
   @Query("DELETE FROM calendar_accounts")
   suspend fun deleteAll()
 
+  @Query("DELETE FROM calendar_accounts WHERE id = :calendarId")
+  suspend fun deleteById(calendarId: Long)
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertAll(calendars: List<CalendarAccountEntity>)
 

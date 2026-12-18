@@ -13,6 +13,7 @@ interface TaskRepository {
   suspend fun saveGoogleTaskDueTime(remoteListId: String, remoteTaskId: String, dueTime: LocalTime?) = Unit
   suspend fun upsertTask(task: TaskItem): Long
   suspend fun renameTaskList(oldName: String, newName: String) = Unit
+  suspend fun deleteTaskList(listName: String) = Unit
   suspend fun setCompleted(taskId: Long, completed: Boolean)
   suspend fun deleteTask(taskId: Long)
 }
@@ -66,6 +67,10 @@ class RoomTaskRepository(
 
   override suspend fun renameTaskList(oldName: String, newName: String) {
     taskDao.renameTaskList(oldName, newName)
+  }
+
+  override suspend fun deleteTaskList(listName: String) {
+    taskDao.deleteTaskList(listName)
   }
 
   override suspend fun setCompleted(taskId: Long, completed: Boolean) {

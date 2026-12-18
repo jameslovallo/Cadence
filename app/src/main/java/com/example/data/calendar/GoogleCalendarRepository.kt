@@ -141,6 +141,36 @@ class RestGoogleCalendarRepository(
     renamedCalendar
   }
 
+  override suspend fun deleteCalendar(calendar: CalendarAccountInfo) =
+    withContext(Dispatchers.IO) {
+      val token = accessToken ?: throw GoogleCalendarAuthorizationException(
+        "Connect Google Calendar to delete calendars.",
+      )
+      val googleCalendarId = calendar.googleCalendarId?.takeIf { it.isNotBlank() }
+        ?: throw IllegalArgumentException("This calendar does not have a Google Calendar ID.")
+      // Owned calendars are deleted for everyone; subscribed calendars are removed from the
+      // user's calendar list.
+      val baseUrl = if (calendar.canEdit) EVENTS_BASE_URL else CALENDAR_LIST_URL
+      val url = baseUrl.toHttpUrl().newBuilder()
+        .addPathSegment(googleCalendarId)
+        .build()
+      val request = Request.Builder()
+        .url(url)
+        .header("Authorization", "Bearer $token")
+        .delete()
+        .build()
+      client.newCall(request).execute().use { response ->
+        if (response.code != 404 && response.code != 410) {
+          handleMutationError("delete calendar", response)
+        }
+      }
+      lastLoadedCalendars = lastLoadedCalendars.filterNot {
+        it.googleCalendarId == googleCalendarId
+      }
+      runCatching { calendarAccountDao?.deleteById(calendar.id) }
+      runCatching { calendarEventDao?.deleteByCalendarId(calendar.id) }
+    }
+
   override suspend fun loadCachedEvents(
     startDate: LocalDate,
     endDate: LocalDate,

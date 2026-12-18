@@ -130,6 +130,7 @@ fun TasksScreen(
   onDeleteCompletedTask: (TaskItem) -> Unit = {},
   onOpenCreateTaskList: () -> Unit = {},
   onRenameTaskList: (TaskListInfo, String) -> Unit = { _, _ -> },
+  onDeleteTaskList: (TaskListInfo) -> Unit = {},
   onToggleTaskListCollapsed: (String) -> Unit = {},
   onReorderTaskLists: (List<String>) -> Unit = {},
   onDropScheduleItem: (DragSchedulePayload, ScheduleDropTarget) -> Unit = { _, _ -> },
@@ -523,9 +524,14 @@ fun TasksScreen(
       inputTag = "rename_task_list_name_input",
       confirmTag = "rename_task_list_confirm_button",
       closeTag = "rename_task_list_close_button",
+      deleteTag = "rename_task_list_delete_button",
       onDismiss = { taskListToRename = null },
       onRename = { newName ->
         onRenameTaskList(list, newName)
+        taskListToRename = null
+      },
+      onDelete = {
+        onDeleteTaskList(list)
         taskListToRename = null
       },
     )
@@ -617,6 +623,7 @@ fun SettingsScreen(
   onSyncGoogleAccounts: () -> Unit,
   onOpenCreateCalendar: () -> Unit = {},
   onRenameCalendar: (CalendarAccountInfo, String) -> Unit = { _, _ -> },
+  onDeleteCalendar: (CalendarAccountInfo) -> Unit = {},
   onDismissGoogleTasksError: () -> Unit = {},
   onDismissGoogleCalendarError: () -> Unit = {},
   onToggleCalendarVisibility: (Long) -> Unit,
@@ -893,9 +900,14 @@ fun SettingsScreen(
       inputTag = "rename_calendar_name_input",
       confirmTag = "rename_calendar_confirm_button",
       closeTag = "rename_calendar_close_button",
+      deleteTag = "rename_calendar_delete_button",
       onDismiss = { calendarToRename = null },
       onRename = { newName ->
         onRenameCalendar(calendar, newName)
+        calendarToRename = null
+      },
+      onDelete = {
+        onDeleteCalendar(calendar)
         calendarToRename = null
       },
     )
@@ -912,8 +924,10 @@ private fun RenameNameDialog(
   inputTag: String,
   confirmTag: String,
   closeTag: String? = null,
+  deleteTag: String? = null,
   onDismiss: () -> Unit,
   onRename: (String) -> Unit,
+  onDelete: (() -> Unit)? = null,
 ) {
   var name by remember(initialName) { mutableStateOf(initialName) }
 
@@ -960,8 +974,11 @@ private fun RenameNameDialog(
         Spacer(modifier = Modifier.height(16.dp))
         ModalActionBar(
           onClose = onDismiss,
-          closeContentDescription = "Close",
+          closeText = "Close",
           closeTestTag = closeTag,
+          deleteText = "Delete",
+          onDelete = onDelete,
+          deleteTestTag = deleteTag,
           onSave = { submit() },
           saveText = "Save",
           saveEnabled = name.isNotBlank(),

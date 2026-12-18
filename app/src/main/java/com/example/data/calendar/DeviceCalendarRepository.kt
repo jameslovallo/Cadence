@@ -52,6 +52,9 @@ interface CalendarRepository {
   suspend fun renameCalendar(calendar: CalendarAccountInfo, title: String): CalendarAccountInfo {
     throw UnsupportedOperationException("Calendar renaming is not supported by this provider.")
   }
+  suspend fun deleteCalendar(calendar: CalendarAccountInfo) {
+    throw UnsupportedOperationException("Calendar deletion is not supported by this provider.")
+  }
   suspend fun createEvent(googleCalendarId: String, newEvent: CalendarEvent): CalendarEvent {
     throw UnsupportedOperationException("Calendar event creation is not supported by this provider.")
   }
@@ -235,6 +238,10 @@ class DeviceCalendarRepository(
       }
       calendars
     }
+
+  override suspend fun deleteCalendar(calendar: CalendarAccountInfo) {
+    throw UnsupportedOperationException("Connect Google Calendar to delete calendars.")
+  }
 
   override suspend fun loadEvents(
     startDate: LocalDate,

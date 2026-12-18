@@ -1922,6 +1922,70 @@ class AgendaViewModel(
     }
   }
 
+  fun deleteTaskList(taskList: TaskListInfo) {
+    viewModelScope.launch {
+      if (taskList.isGoogleList) {
+        val token = googleTasksAccessToken
+        val listId = taskList.id
+        if (token.isNullOrBlank() || listId.isNullOrBlank()) {
+          googleTasksState.update {
+            it.copy(errorMessage = "Connect Google Tasks before deleting this list.")
+          }
+          return@launch
+        }
+        googleTasksRepository.deleteTaskList(token, listId)
+          .onSuccess {
+            val removedTasks = googleTasksState.value.tasks.filter { it.remoteListId == listId }
+            googleTasksState.update { syncState ->
+              syncState.copy(
+                errorMessage = null,
+                needsReauthorization = false,
+                lists = syncState.lists.filterNot { it.id == listId },
+                tasks = syncState.tasks.filterNot { it.remoteListId == listId },
+              )
+            }
+            removedTasks.forEach { removed ->
+              removed.remoteTaskId?.let { taskId ->
+                taskRepository.saveGoogleTaskDueTime(listId, taskId, null)
+              }
+            }
+            preferencesRepository.removeTaskList(taskList.name)
+          }
+          .onFailure { error ->
+            val needsReauthorization = error is GoogleTasksAuthorizationException
+            googleTasksState.update {
+              it.copy(
+                isConnected = it.isConnected && !needsReauthorization,
+                errorMessage = error.message ?: "Failed to delete task list.",
+                needsReauthorization = needsReauthorization,
+              )
+            }
+            if (needsReauthorization) googleTasksAccessToken = null
+          }
+      } else {
+        runCatching {
+          taskRepository.deleteTaskList(taskList.name)
+          preferencesRepository.removeTaskList(taskList.name)
+        }.onSuccess {
+          googleTasksState.update { it.copy(errorMessage = null) }
+        }.onFailure { error ->
+          googleTasksState.update {
+            it.copy(errorMessage = error.message ?: "Failed to delete task list.")
+          }
+        }
+      }
+      val editingTask = internalState.value.editingTask
+      if (editingTask != null) {
+        val isInDeletedList = if (taskList.isGoogleList) {
+          editingTask.remoteListId == taskList.id
+        } else {
+          editingTask.listName.equals(taskList.name, ignoreCase = true)
+        }
+        if (isInDeletedList) closeTaskEditor()
+      }
+    }
+  }
+
   fun openCreateCalendar() {
     internalState.update { it.copy(isCreateCalendarOpen = true) }
   }
@@ -1999,6 +2063,39 @@ class AgendaViewModel(
             it.copy(
               hasCalendarPermission = it.hasCalendarPermission && !needsReauthorization,
               calendarError = error.message ?: "Unable to rename calendar.",
+              googleCalendarNeedsReauthorization = needsReauthorization,
+            )
+          }
+        }
+    }
+  }
+
+  fun deleteCalendar(calendar: CalendarAccountInfo) {
+    viewModelScope.launch {
+      runCatching { calendarRepository.deleteCalendar(calendar) }
+        .onSuccess {
+          internalState.update { state ->
+            state.copy(
+              calendarError = null,
+              calendars = state.calendars.filterNot { it.id == calendar.id },
+              eventsByDate = state.eventsByDate
+                .mapValues { (_, events) -> events.filterNot { it.calendarId == calendar.id } }
+                .filterValues { it.isNotEmpty() },
+            )
+          }
+          preferencesRepository.removeCalendar(calendar.id)
+          refreshTrigger.update { it + 1 }
+        }
+        .onFailure { error ->
+          val needsReauthorization = error is GoogleCalendarAuthorizationException
+          if (needsReauthorization) {
+            googleCalendarAccessToken = null
+            calendarRepository.setAccessToken(null)
+          }
+          internalState.update {
+            it.copy(
+              hasCalendarPermission = it.hasCalendarPermission && !needsReauthorization,
+              calendarError = error.message ?: "Unable to delete calendar.",
               googleCalendarNeedsReauthorization = needsReauthorization,
             )
           }

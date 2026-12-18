@@ -21,6 +21,9 @@ interface TaskDao {
   @Query("UPDATE tasks SET listName = :newName WHERE lower(listName) = lower(:oldName)")
   suspend fun renameTaskList(oldName: String, newName: String)
 
+  @Query("DELETE FROM tasks WHERE lower(listName) = lower(:listName)")
+  suspend fun deleteTaskList(listName: String)
+
   @Query("UPDATE tasks SET isCompleted = :completed WHERE id = :taskId")
   suspend fun setCompleted(taskId: Long, completed: Boolean)
 
