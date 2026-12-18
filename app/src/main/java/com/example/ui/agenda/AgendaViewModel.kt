@@ -13,6 +13,7 @@ import com.example.data.tasks.GoogleTasksRepository
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.CreationMode
+import com.example.domain.model.InvitationResponse
 import com.example.domain.model.TaskItem
 import com.example.domain.model.TaskListInfo
 import com.example.domain.model.TaskNotesCodec
@@ -1199,6 +1200,66 @@ class AgendaViewModel(
         )
       }
     }
+  }
+
+  fun respondToInvitation(event: CalendarEvent, response: InvitationResponse) {
+    if (!event.isAwaitingInvitationResponse) return
+    val token = googleCalendarAccessToken
+    if (token.isNullOrBlank()) {
+      internalState.update {
+        it.copy(calendarError = "Connect Google Calendar to respond to invitations.")
+      }
+      return
+    }
+    if (event.googleCalendarId.isNullOrBlank() || event.googleEventId.isNullOrBlank()) return
+    val selfEmail = event.selfAttendeeEmail?.takeIf { it.isNotBlank() } ?: return
+    val updatedEvent = event.copy(
+      selfResponseStatus = response.apiValue,
+      attendeeResponseStatuses = event.attendeeResponseStatuses
+        .filterKeys { !it.equals(selfEmail, ignoreCase = true) } + (selfEmail to response.apiValue),
+    )
+    val previousEventsByDate = internalState.value.eventsByDate
+    val previousInspectedItem = internalState.value.inspectedItem
+    internalState.update { state ->
+      state.copy(
+        eventsByDate = replaceEventEverywhere(state.eventsByDate, updatedEvent),
+        inspectedItem = if ((state.inspectedItem as? InspectableItem.Event)?.event?.id == event.id) {
+          InspectableItem.Event(updatedEvent)
+        } else {
+          state.inspectedItem
+        },
+        calendarError = null,
+      )
+    }
+    viewModelScope.launch {
+      runCatching { calendarRepository.respondToInvitation(event, response) }
+        .onSuccess {
+          refreshTrigger.update { it + 1 }
+        }
+        .onFailure { error ->
+          val needsReauthorization = error is GoogleCalendarAuthorizationException
+          if (needsReauthorization) {
+            googleCalendarAccessToken = null
+            calendarRepository.setAccessToken(null)
+          }
+          internalState.update { state ->
+            state.copy(
+              hasCalendarPermission = state.hasCalendarPermission && !needsReauthorization,
+              eventsByDate = previousEventsByDate,
+              inspectedItem = previousInspectedItem,
+              calendarError = error.message ?: "Unable to update your invitation response.",
+              googleCalendarNeedsReauthorization = needsReauthorization,
+            )
+          }
+        }
+    }
+  }
+
+  private fun replaceEventEverywhere(
+    eventsByDate: Map<LocalDate, List<CalendarEvent>>,
+    updatedEvent: CalendarEvent,
+  ): Map<LocalDate, List<CalendarEvent>> = eventsByDate.mapValues { (_, events) ->
+    events.map { existing -> if (existing.id == updatedEvent.id) updatedEvent else existing }
   }
 
   fun deleteEvent(event: CalendarEvent) {

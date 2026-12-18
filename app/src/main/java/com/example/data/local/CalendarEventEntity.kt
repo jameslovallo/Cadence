@@ -5,6 +5,7 @@ import androidx.room.Entity
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.resolveCancelledEventTitle
 import org.json.JSONArray
+import org.json.JSONObject
 
 @Entity(tableName = "calendar_events", primaryKeys = ["id", "startMillis"])
 data class CalendarEventEntity(
@@ -29,6 +30,10 @@ data class CalendarEventEntity(
   @ColumnInfo(defaultValue = "NULL") val visibility: String? = null,
   @ColumnInfo(defaultValue = "NULL") val transparency: String? = null,
   @ColumnInfo(defaultValue = "0") val isCancelled: Boolean = false,
+  @ColumnInfo(defaultValue = "0") val isInvitation: Boolean = false,
+  @ColumnInfo(defaultValue = "NULL") val selfAttendeeEmail: String? = null,
+  @ColumnInfo(defaultValue = "NULL") val selfResponseStatus: String? = null,
+  @ColumnInfo(defaultValue = "'{}'") val attendeeResponseStatusesJson: String = "{}",
 ) {
   fun toDomain(): CalendarEvent {
     val (resolvedTitle, resolvedCancelled) = resolveCancelledEventTitle(title, isCancelled)
@@ -56,6 +61,10 @@ data class CalendarEventEntity(
       visibility = visibility,
       transparency = transparency,
       isCancelled = resolvedCancelled,
+      isInvitation = isInvitation,
+      selfAttendeeEmail = selfAttendeeEmail,
+      selfResponseStatus = selfResponseStatus,
+      attendeeResponseStatuses = decodeAttendeeResponseStatuses(attendeeResponseStatusesJson),
     )
   }
 
@@ -83,6 +92,19 @@ data class CalendarEventEntity(
         visibility = event.visibility,
         transparency = event.transparency,
         isCancelled = event.isCancelled,
+        isInvitation = event.isInvitation,
+        selfAttendeeEmail = event.selfAttendeeEmail,
+        selfResponseStatus = event.selfResponseStatus,
+        attendeeResponseStatusesJson = JSONObject(event.attendeeResponseStatuses).toString(),
       )
+
+    private fun decodeAttendeeResponseStatuses(raw: String): Map<String, String> =
+      runCatching {
+        val json = JSONObject(raw)
+        json.keys().asSequence().mapNotNull { email ->
+          val status = json.optString(email).trim()
+          if (status.isNotEmpty()) email to status else null
+        }.toMap()
+      }.getOrDefault(emptyMap())
   }
 }

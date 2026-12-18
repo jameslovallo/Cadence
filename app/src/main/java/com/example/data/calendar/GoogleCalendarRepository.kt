@@ -9,6 +9,8 @@ import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.GoogleCalendarColors
 import com.example.domain.model.GoogleCalendarEventColors
+import com.example.domain.model.INVITATION_STATUS_NEEDS_ACTION
+import com.example.domain.model.InvitationResponse
 import com.example.domain.model.resolveCancelledEventTitle
 import com.example.domain.parser.SmartActionExtractor
 import java.io.IOException
@@ -293,6 +295,41 @@ class RestGoogleCalendarRepository(
             val startTimeZone = startObject.optString("timeZone").takeIf { it.isNotBlank() }
             val visibility = item.optString("visibility").takeIf { it.isNotBlank() }
             val transparency = item.optString("transparency").takeIf { it.isNotBlank() }
+            val currentUserEmail = lastLoadedCalendars.firstOrNull { it.isPrimary }
+              ?.googleCalendarId
+              ?.trim()
+              ?.takeIf { it.contains("@") }
+            val organizer = item.optJSONObject("organizer")
+            val organizerEmail = organizer?.optString("email")?.trim()?.takeIf { it.isNotBlank() }
+            val attendeeObjects = item.optJSONArray("attendees")
+            val attendeeEmails = mutableListOf<String>()
+            val attendeeStatuses = linkedMapOf<String, String>()
+            var selfEmail: String? = null
+            if (attendeeObjects != null) {
+              for (attendeeIndex in 0 until attendeeObjects.length()) {
+                val attendee = attendeeObjects.optJSONObject(attendeeIndex) ?: continue
+                val email = attendee.optString("email").trim().takeIf { it.isNotBlank() } ?: continue
+                attendeeEmails.add(email)
+                val status = attendee.optString("responseStatus").trim().takeIf { it.isNotBlank() }
+                if (status != null) attendeeStatuses[email] = status
+                val isSelfAttendee = attendee.optBoolean("self", false) ||
+                  (currentUserEmail != null && email.equals(currentUserEmail, ignoreCase = true))
+                if (isSelfAttendee && selfEmail == null) selfEmail = email
+              }
+            }
+            val organizerIsSelf = organizer?.optBoolean("self", false) == true ||
+              (organizerEmail != null && (
+                organizerEmail.equals(selfEmail, ignoreCase = true) ||
+                  (currentUserEmail != null && organizerEmail.equals(currentUserEmail, ignoreCase = true))
+                ))
+            val isInvitation = selfEmail != null && !organizerIsSelf
+            val selfResponseStatus = if (isInvitation) {
+              attendeeStatuses.entries.firstOrNull { it.key.equals(selfEmail, ignoreCase = true) }
+                ?.value
+                ?: INVITATION_STATUS_NEEDS_ACTION
+            } else {
+              null
+            }
             events.add(
               CalendarEvent(
                 id = stableId("event:${googleCalendarId}:$eventId"),
@@ -313,18 +350,17 @@ class RestGoogleCalendarRepository(
                 googleCalendarId = googleCalendarId,
                 googleEventId = eventId,
                 googleHtmlLink = item.optString("htmlLink").takeIf { it.isNotBlank() },
-                attendees = item.optJSONArray("attendees")?.let { attendees ->
-                  (0 until attendees.length()).mapNotNull { attendeeIndex ->
-                    attendees.optJSONObject(attendeeIndex)?.optString("email")
-                      ?.takeIf { it.isNotBlank() }
-                  }.distinct()
-                }.orEmpty(),
+                attendees = attendeeEmails.distinct(),
                 recurrenceRule = recurrenceRule,
                 colorId = eventColorId,
                 timeZoneId = startTimeZone,
                 visibility = visibility,
                 transparency = transparency,
                 isCancelled = isCancelled,
+                isInvitation = isInvitation,
+                selfAttendeeEmail = if (isInvitation) selfEmail else null,
+                selfResponseStatus = selfResponseStatus,
+                attendeeResponseStatuses = attendeeStatuses,
               ),
             )
           }
@@ -462,6 +498,56 @@ class RestGoogleCalendarRepository(
       }
     }
 
+  override suspend fun respondToInvitation(event: CalendarEvent, response: InvitationResponse) =
+    withContext(Dispatchers.IO) {
+      val token = accessToken ?: throw GoogleCalendarAuthorizationException(
+        "Connect Google Calendar to respond to invitations.",
+      )
+      val calendarId = event.googleCalendarId
+        ?: throw IllegalArgumentException("This event does not have a Google Calendar ID.")
+      val eventId = event.googleEventId
+        ?: throw IllegalArgumentException("This event does not have a Google event ID.")
+      val selfEmail = event.selfAttendeeEmail?.takeIf { it.isNotBlank() }
+        ?: throw IllegalArgumentException("This event does not identify your invitation email.")
+      val attendeesJson = JSONArray()
+      var selfIncluded = false
+      event.attendees.distinctBy { it.lowercase() }.forEach { email ->
+        val attendee = JSONObject().put("email", email)
+        val status = if (email.equals(selfEmail, ignoreCase = true)) {
+          selfIncluded = true
+          response.apiValue
+        } else {
+          event.attendeeResponseStatuses.entries
+            .firstOrNull { it.key.equals(email, ignoreCase = true) }
+            ?.value
+        }
+        if (!status.isNullOrBlank()) attendee.put("responseStatus", status)
+        attendeesJson.put(attendee)
+      }
+      if (!selfIncluded) {
+        attendeesJson.put(
+          JSONObject()
+            .put("email", selfEmail)
+            .put("responseStatus", response.apiValue),
+        )
+      }
+      val body = JSONObject().put("attendees", attendeesJson)
+      val url = EVENTS_BASE_URL.toHttpUrl().newBuilder()
+        .addPathSegment(calendarId)
+        .addPathSegment("events")
+        .addPathSegment(eventId)
+        .addQueryParameter("sendUpdates", "all")
+        .build()
+      val request = Request.Builder()
+        .url(url)
+        .header("Authorization", "Bearer $token")
+        .patch(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+        .build()
+      client.newCall(request).execute().use { httpResponse ->
+        handleMutationError("respond to invitation", httpResponse)
+      }
+    }
+
   private fun buildEventJsonBody(event: CalendarEvent): JSONObject {
     val zone = event.timeZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
       ?: ZoneId.systemDefault()
@@ -499,7 +585,12 @@ class RestGoogleCalendarRepository(
         "attendees",
         JSONArray().apply {
           event.attendees.distinctBy { it.lowercase() }.forEach { email ->
-            put(JSONObject().put("email", email))
+            val attendee = JSONObject().put("email", email)
+            val status = event.attendeeResponseStatuses.entries
+              .firstOrNull { it.key.equals(email, ignoreCase = true) }
+              ?.value
+            if (!status.isNullOrBlank()) attendee.put("responseStatus", status)
+            put(attendee)
           }
         },
       )

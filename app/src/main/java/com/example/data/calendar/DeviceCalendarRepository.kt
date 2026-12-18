@@ -13,6 +13,7 @@ import com.example.data.local.CalendarEventDao
 import com.example.data.local.CalendarEventEntity
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
+import com.example.domain.model.InvitationResponse
 import com.example.domain.model.resolveCancelledEventTitle
 import com.example.domain.parser.SmartActionExtractor
 import java.time.LocalDate
@@ -63,6 +64,9 @@ interface CalendarRepository {
   }
   suspend fun deleteEvent(event: CalendarEvent): Unit {
     throw UnsupportedOperationException("Calendar event deletion is not supported by this provider.")
+  }
+  suspend fun respondToInvitation(event: CalendarEvent, response: InvitationResponse) {
+    throw UnsupportedOperationException("Responding to invitations is not supported by this provider.")
   }
   fun observeCalendarChanges(): Flow<Unit>
 }

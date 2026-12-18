@@ -81,6 +81,16 @@ fun orderEditableCalendars(
   return listOf(defaultCalendar) + editable.filterNot { it.id == effectiveDefaultId }
 }
 
+const val INVITATION_STATUS_NEEDS_ACTION = "needsAction"
+const val INVITATION_STATUS_ACCEPTED = "accepted"
+const val INVITATION_STATUS_DECLINED = "declined"
+const val INVITATION_STATUS_TENTATIVE = "tentative"
+
+enum class InvitationResponse(val apiValue: String) {
+  ACCEPTED(INVITATION_STATUS_ACCEPTED),
+  DECLINED(INVITATION_STATUS_DECLINED),
+}
+
 data class CalendarEvent(
   val id: Long,
   val calendarId: Long,
@@ -103,7 +113,16 @@ data class CalendarEvent(
   val visibility: String? = null,
   val transparency: String? = null,
   val isCancelled: Boolean = false,
-)
+  val isInvitation: Boolean = false,
+  val selfAttendeeEmail: String? = null,
+  val selfResponseStatus: String? = null,
+  val attendeeResponseStatuses: Map<String, String> = emptyMap(),
+) {
+  val isAwaitingInvitationResponse: Boolean
+    get() = isInvitation &&
+      selfResponseStatus != INVITATION_STATUS_ACCEPTED &&
+      selfResponseStatus != INVITATION_STATUS_DECLINED
+}
 
 private val CANCELLED_TITLE_PREFIXES = listOf("Canceled: ", "Cancelled: ")
 private val CANCELLED_TITLE_BARE = listOf("Canceled:", "Cancelled:")

@@ -60,6 +60,17 @@ class CalendarEventCacheTest {
       assertEquals(firstOccurrence, CalendarEventEntity.fromDomain(firstOccurrence.toDomain(), 10L))
       assertTrue(secondOccurrence.toDomain().isCancelled)
 
+      val invitationEntity = firstOccurrence.copy(
+        isInvitation = true,
+        selfAttendeeEmail = "me@example.com",
+        selfResponseStatus = "needsAction",
+        attendeeResponseStatusesJson = """{"me@example.com":"needsAction"}""",
+      )
+      val invitationDomain = invitationEntity.toDomain()
+      assertTrue(invitationDomain.isAwaitingInvitationResponse)
+      assertEquals("me@example.com", invitationDomain.selfAttendeeEmail)
+      assertEquals(mapOf("me@example.com" to "needsAction"), invitationDomain.attendeeResponseStatuses)
+
       val canceledPrefix = firstOccurrence.copy(
         title = "Canceled: Weekly Review",
         isCancelled = false,

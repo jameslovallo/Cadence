@@ -92,6 +92,7 @@ import androidx.window.core.layout.WindowWidthSizeClass
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.CreationMode
+import com.example.domain.model.InvitationResponse
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
 import com.example.domain.model.TaskListInfo
@@ -171,6 +172,7 @@ fun CadenceRootScreen(
   onDeleteEvent: (CalendarEvent) -> Unit = {},
   onRescheduleEvent: (CalendarEvent, LocalDate, LocalDate) -> Unit = { _, _, _ -> },
   onRescheduleTask: (TaskItem, LocalDate?) -> Unit = { _, _ -> },
+  onRespondToInvitation: (CalendarEvent, InvitationResponse) -> Unit = { _, _ -> },
   onToggleCalendarVisibility: (Long) -> Unit,
   onSetShowCompletedTasks: (Boolean) -> Unit,
   onSetUse24HourFormat: (Boolean) -> Unit,
@@ -275,6 +277,7 @@ fun CadenceRootScreen(
             onDeleteCalendar = onDeleteCalendar,
             onToggleTaskListCollapsed = onToggleTaskListCollapsed,
             onReorderTaskLists = onReorderTaskLists,
+            onRespondToInvitation = onRespondToInvitation,
             onDropScheduleItem = handleScheduleDrop,
             modifier = Modifier
               .width(380.dp)
@@ -345,6 +348,7 @@ fun CadenceRootScreen(
       onDeleteCalendar = onDeleteCalendar,
       onToggleTaskListCollapsed = onToggleTaskListCollapsed,
       onReorderTaskLists = onReorderTaskLists,
+      onRespondToInvitation = onRespondToInvitation,
       modifier = Modifier.fillMaxSize(),
     )
   }
@@ -461,6 +465,7 @@ private fun CadenceSidebarShell(
   onDeleteCalendar: (CalendarAccountInfo) -> Unit,
   onToggleTaskListCollapsed: (String) -> Unit,
   onReorderTaskLists: (List<String>) -> Unit,
+  onRespondToInvitation: (CalendarEvent, InvitationResponse) -> Unit = { _, _ -> },
   onDropScheduleItem: (DragSchedulePayload, ScheduleDropTarget) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
 ) {
@@ -496,6 +501,7 @@ private fun CadenceSidebarShell(
               onTaskClick = { task -> onOpenTaskEditor(task) },
               onToggleTaskCompleted = onToggleTaskCompleted,
               onExecuteSmartAction = onExecuteSmartAction,
+              onRespondToInvitation = onRespondToInvitation,
               onDropScheduleItem = onDropScheduleItem,
             )
           }
@@ -729,6 +735,7 @@ private fun AgendaPrimaryPane(
   onTaskClick: (TaskItem) -> Unit,
   onToggleTaskCompleted: (TaskItem) -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
+  onRespondToInvitation: (CalendarEvent, InvitationResponse) -> Unit = { _, _ -> },
   onDropScheduleItem: (DragSchedulePayload, ScheduleDropTarget) -> Unit = { _, _ -> },
 ) {
   var scrollRequestId by remember { mutableStateOf(0) }
@@ -809,6 +816,7 @@ private fun AgendaPrimaryPane(
       onTaskClick = onTaskClick,
       onToggleTaskCompleted = onToggleTaskCompleted,
       onExecuteSmartAction = onExecuteSmartAction,
+      onRespondToInvitation = onRespondToInvitation,
       onCreateEvent = onCreateEvent,
       onCreateTask = onCreateTask,
       onDropScheduleItem = onDropScheduleItem,
@@ -967,6 +975,7 @@ private fun AgendaStreamList(
   onExecuteSmartAction: (SmartAction) -> Unit,
   onCreateEvent: () -> Unit,
   onCreateTask: () -> Unit,
+  onRespondToInvitation: (CalendarEvent, InvitationResponse) -> Unit = { _, _ -> },
   onDropScheduleItem: (DragSchedulePayload, ScheduleDropTarget) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
 ) {
@@ -1050,6 +1059,7 @@ private fun AgendaStreamList(
         onTaskClick = onTaskClick,
         onToggleTaskCompleted = onToggleTaskCompleted,
         onExecuteSmartAction = onExecuteSmartAction,
+        onRespondToInvitation = onRespondToInvitation,
         onDropScheduleItem = onDropScheduleItem,
       )
     }
@@ -1176,6 +1186,7 @@ private fun DayAgendaSection(
   onTaskClick: (TaskItem) -> Unit,
   onToggleTaskCompleted: (TaskItem) -> Unit,
   onExecuteSmartAction: (SmartAction) -> Unit,
+  onRespondToInvitation: (CalendarEvent, InvitationResponse) -> Unit = { _, _ -> },
   onDropScheduleItem: (DragSchedulePayload, ScheduleDropTarget) -> Unit,
 ) {
   val dragDropState = LocalLargeScreenDragDropState.current
@@ -1288,6 +1299,12 @@ private fun DayAgendaSection(
               isSelected = false,
               onClick = { onEventClick(event) },
               onSmartAction = onExecuteSmartAction,
+              onAcceptInvitation = {
+                onRespondToInvitation(event, InvitationResponse.ACCEPTED)
+              },
+              onDeclineInvitation = {
+                onRespondToInvitation(event, InvitationResponse.DECLINED)
+              },
               modifier = Modifier
                 .graphicsLayer { alpha = if (isBeingDragged) 0.35f else 1f }
                 .scheduleDragSource(

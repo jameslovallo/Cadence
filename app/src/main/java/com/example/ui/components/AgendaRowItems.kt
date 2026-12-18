@@ -26,6 +26,8 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -131,6 +133,8 @@ fun EventAgendaRow(
   onSmartAction: (SmartAction) -> Unit,
   modifier: Modifier = Modifier,
   displayDate: LocalDate? = null,
+  onAcceptInvitation: (() -> Unit)? = null,
+  onDeclineInvitation: (() -> Unit)? = null,
 ) {
   val accentColor = rememberEventAccentColor(event.colorInt)
 
@@ -238,20 +242,80 @@ fun EventAgendaRow(
       }
     }
 
-    // Subtle inline action buttons
-    if (primaryActions.isNotEmpty()) {
+    // Invitation response buttons and subtle inline smart action buttons
+    val showInvitationActions = event.isAwaitingInvitationResponse &&
+      (onAcceptInvitation != null || onDeclineInvitation != null)
+    if (showInvitationActions || primaryActions.isNotEmpty()) {
       // Match the gap between the left status circle and the text.
       Spacer(modifier = Modifier.width(15.dp))
       Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
+        if (showInvitationActions) {
+          onAcceptInvitation?.let { onAccept ->
+            InvitationActionButton(
+              icon = Icons.Rounded.Check,
+              contentDescription = "Accept invitation",
+              tint = MaterialTheme.colorScheme.primary,
+              testTag = "event_accept_invitation_${event.id}",
+              onClick = onAccept,
+            )
+          }
+          onDeclineInvitation?.let { onDecline ->
+            InvitationActionButton(
+              icon = Icons.Rounded.Close,
+              contentDescription = "Decline invitation",
+              tint = MaterialTheme.colorScheme.error,
+              testTag = "event_decline_invitation_${event.id}",
+              onClick = onDecline,
+            )
+          }
+        }
         primaryActions.forEach { action ->
           SubtleLineActionButton(
             action = action,
             onClick = { onSmartAction(action) },
           )
         }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InvitationActionButton(
+  icon: ImageVector,
+  contentDescription: String,
+  tint: Color,
+  testTag: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  TooltipBox(
+    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+    tooltip = { PlainTooltip { Text(contentDescription) } },
+    state = rememberTooltipState(),
+  ) {
+    Surface(
+      onClick = onClick,
+      shape = RoundedCornerShape(10.dp),
+      color = MaterialTheme.colorScheme.surfaceContainerHigh,
+      contentColor = tint,
+      modifier = modifier
+        .height(34.dp)
+        .testTag(testTag),
+    ) {
+      Box(
+        modifier = Modifier.widthIn(min = 48.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = icon,
+          contentDescription = contentDescription,
+          modifier = Modifier.size(18.dp),
+        )
       }
     }
   }

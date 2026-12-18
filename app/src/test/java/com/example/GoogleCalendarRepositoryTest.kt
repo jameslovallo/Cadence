@@ -8,6 +8,7 @@ import com.example.data.calendar.RestGoogleCalendarRepository
 import com.example.data.local.CadenceDatabase
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
+import com.example.domain.model.InvitationResponse
 import com.example.domain.parser.SmartActionExtractor
 import com.example.domain.parser.NoOpContactMatcher
 import com.example.domain.parser.NoOpSystemEntityClassifier
@@ -99,6 +100,74 @@ class GoogleCalendarRepositoryTest {
     assertNotNull(primaryEventRequests.first().url.queryParameter("timeMin"))
     assertEquals("events-page-2", primaryEventRequests.last().url.queryParameter("pageToken"))
     assertTrue(requests.all { it.header("Authorization") == "Bearer calendar-token" })
+  }
+
+  @Test
+  fun `loads invitations and responds through the Google Calendar API`() = runBlocking {
+    val requests = Collections.synchronizedList(mutableListOf<Request>())
+    val client = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val request = chain.request()
+        requests.add(request)
+        val path = request.url.encodedPath
+        val body = when {
+          path.endsWith("calendarList") -> """
+            {"items":[{"id":"me@example.com","summary":"Me","primary":true,"accessRole":"owner"}]}
+          """.trimIndent()
+          path.endsWith("/events") -> """
+            {"items":[
+              {"id":"invite_1","summary":"Design review","start":{"dateTime":"2026-05-04T10:00:00Z"},"end":{"dateTime":"2026-05-04T10:30:00Z"},"organizer":{"email":"boss@example.com"},"attendees":[{"email":"me@example.com","self":true,"responseStatus":"needsAction"},{"email":"guest@example.com","responseStatus":"accepted"}]},
+              {"id":"mine_1","summary":"My event","start":{"dateTime":"2026-05-04T11:00:00Z"},"end":{"dateTime":"2026-05-04T11:30:00Z"},"organizer":{"email":"me@example.com","self":true},"attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},{"email":"guest@example.com"}]}
+            ]}
+          """.trimIndent()
+          else -> "{}"
+        }
+        Response.Builder()
+          .request(request)
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body(body.toResponseBody(JSON_MEDIA_TYPE))
+          .build()
+      }
+      .build()
+    val repository = RestGoogleCalendarRepository(
+      smartActionExtractor = SmartActionExtractor(NoOpContactMatcher, NoOpSystemEntityClassifier),
+      client = client,
+    )
+    repository.setAccessToken("calendar-token")
+
+    val events = repository.loadEvents(
+      startDate = LocalDate.of(2026, 5, 4),
+      endDate = LocalDate.of(2026, 5, 10),
+      hiddenCalendarIds = emptySet(),
+    )
+    val invitation = events.first { it.googleEventId == "invite_1" }
+    assertTrue(invitation.isInvitation)
+    assertTrue(invitation.isAwaitingInvitationResponse)
+    assertEquals("me@example.com", invitation.selfAttendeeEmail)
+    assertEquals("needsAction", invitation.selfResponseStatus)
+    val ownEvent = events.first { it.googleEventId == "mine_1" }
+    assertFalse(ownEvent.isInvitation)
+    assertFalse(ownEvent.isAwaitingInvitationResponse)
+
+    repository.respondToInvitation(invitation, InvitationResponse.ACCEPTED)
+
+    val patchRequest = requests.last()
+    assertEquals("PATCH", patchRequest.method)
+    assertEquals("me@example.com", patchRequest.url.pathSegments[3])
+    assertEquals("invite_1", patchRequest.url.pathSegments.last())
+    assertEquals("all", patchRequest.url.queryParameter("sendUpdates"))
+    val buffer = Buffer()
+    patchRequest.body!!.writeTo(buffer)
+    val body = JSONObject(buffer.readUtf8())
+    val attendees = body.getJSONArray("attendees")
+    assertEquals(2, attendees.length())
+    assertEquals("me@example.com", attendees.getJSONObject(0).getString("email"))
+    assertEquals("accepted", attendees.getJSONObject(0).getString("responseStatus"))
+    assertEquals("guest@example.com", attendees.getJSONObject(1).getString("email"))
+    assertEquals("accepted", attendees.getJSONObject(1).getString("responseStatus"))
+    assertFalse(invitation.copy(selfResponseStatus = "accepted").isAwaitingInvitationResponse)
   }
 
   @Test
