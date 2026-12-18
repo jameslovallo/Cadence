@@ -3,7 +3,6 @@ package com.example.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,15 +52,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.model.CalendarEvent
+import com.example.domain.model.GoogleCalendarColors
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
 import com.example.domain.model.TaskNotesCodec
 import com.example.domain.model.computeDailyStreak
 import com.example.domain.model.formatRecurrenceLabel
 import com.example.domain.model.isDailyRecurrence
-import com.example.ui.theme.LocalCadenceDarkTheme
-import com.example.ui.theme.StreakIconDark
-import com.example.ui.theme.StreakIconLight
 import com.example.ui.theme.rememberEventAccentColor
 import java.time.Instant
 import java.time.LocalDate
@@ -381,6 +378,11 @@ fun TaskAgendaRow(
         dateLabel != null || recurrenceLabel != null || isDaily || cleanNotes.isNotEmpty()
 
       if (timeLabel != null || listLabel.isNotEmpty() || hasTrailingDetails) {
+        // Details order: time, repeat/streak, list, date, notes.
+        val hasRepeat = recurrenceLabel != null || isDaily
+        val hasList = listLabel.isNotEmpty()
+        val hasDate = dateLabel != null
+        val hasNotes = cleanNotes.isNotEmpty()
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -395,7 +397,7 @@ fun TaskAgendaRow(
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier
                 .then(
-                  if (listLabel.isEmpty() && !hasTrailingDetails) {
+                  if (!hasRepeat && !hasList && !hasDate && !hasNotes) {
                     Modifier.weight(1f, fill = false)
                   } else {
                     Modifier
@@ -403,7 +405,7 @@ fun TaskAgendaRow(
                 )
                 .testTag("task_due_${task.id}"),
             )
-            if (listLabel.isNotEmpty() || hasTrailingDetails) {
+            if (hasRepeat || hasList || hasDate || hasNotes) {
               Text(
                 text = "•",
                 style = MaterialTheme.typography.bodySmall,
@@ -411,50 +413,6 @@ fun TaskAgendaRow(
                 maxLines = 1,
               )
             }
-          }
-          if (listLabel.isNotEmpty()) {
-            Text(
-              text = listLabel,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier
-                .then(
-                  if (!hasTrailingDetails) {
-                    Modifier.weight(1f, fill = false)
-                  } else {
-                    Modifier
-                  },
-                )
-                .testTag("task_list_${task.id}"),
-            )
-            if (hasTrailingDetails) {
-              Text(
-                text = "•",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-              )
-            }
-          }
-          if (dateLabel != null) {
-            Text(
-              text = dateLabel,
-              style = MaterialTheme.typography.bodySmall,
-              color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier
-                .then(
-                  if (recurrenceLabel == null && !isDaily && cleanNotes.isEmpty()) {
-                    Modifier.weight(1f, fill = false)
-                  } else {
-                    Modifier
-                  },
-                )
-                .testTag("task_due_${task.id}"),
-            )
           }
           if (recurrenceLabel != null && !isDaily) {
             Row(
@@ -476,9 +434,20 @@ fun TaskAgendaRow(
                 overflow = TextOverflow.Ellipsis,
               )
             }
+            if (hasList || hasDate || hasNotes) {
+              Text(
+                text = "•",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+              )
+            }
           }
           if (isDaily) {
-            val darkTheme = LocalCadenceDarkTheme.current ?: isSystemInDarkTheme()
+            // Use the Google Calendar Mango color with the same theme resolution as calendar colors.
+            val streakIconTint = rememberEventAccentColor(
+              GoogleCalendarColors.findById("6")?.colorInt ?: 0,
+            )
             Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -487,7 +456,7 @@ fun TaskAgendaRow(
               Icon(
                 painter = painterResource(id = R.drawable.ic_mode_heat),
                 contentDescription = "Daily streak",
-                tint = if (darkTheme) StreakIconDark else StreakIconLight,
+                tint = streakIconTint,
                 modifier = Modifier.size(14.dp),
               )
               Text(
@@ -502,9 +471,7 @@ fun TaskAgendaRow(
                 modifier = Modifier.testTag("task_streak_${task.id}"),
               )
             }
-          }
-          if (cleanNotes.isNotEmpty()) {
-            if (dateLabel != null || recurrenceLabel != null || isDaily) {
+            if (hasList || hasDate || hasNotes) {
               Text(
                 text = "•",
                 style = MaterialTheme.typography.bodySmall,
@@ -512,6 +479,60 @@ fun TaskAgendaRow(
                 maxLines = 1,
               )
             }
+          }
+          if (hasList) {
+            Text(
+              text = listLabel,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier
+                .then(
+                  if (!hasDate && !hasNotes) {
+                    Modifier.weight(1f, fill = false)
+                  } else {
+                    Modifier
+                  },
+                )
+                .testTag("task_list_${task.id}"),
+            )
+            if (hasDate || hasNotes) {
+              Text(
+                text = "•",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+              )
+            }
+          }
+          if (dateLabel != null) {
+            Text(
+              text = dateLabel,
+              style = MaterialTheme.typography.bodySmall,
+              color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier
+                .then(
+                  if (!hasNotes) {
+                    Modifier.weight(1f, fill = false)
+                  } else {
+                    Modifier
+                  },
+                )
+                .testTag("task_due_${task.id}"),
+            )
+            if (hasNotes) {
+              Text(
+                text = "•",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+              )
+            }
+          }
+          if (hasNotes) {
             Text(
               text = cleanNotes,
               style = MaterialTheme.typography.bodySmall,

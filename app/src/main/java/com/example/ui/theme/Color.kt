@@ -58,7 +58,3 @@ val OutlineVariantDark = Color(0xFF41484D)
 
 val ErrorLight = Color(0xFFBA1A1A)
 val ErrorDark = Color(0xFFFFB4AB)
-
-// Daily task streak icon accent
-val StreakIconLight = Color(0xFFA65E19)
-val StreakIconDark = Color(0xFFF2CDA2)
