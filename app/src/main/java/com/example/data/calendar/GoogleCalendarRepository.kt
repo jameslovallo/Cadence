@@ -141,7 +141,7 @@ class RestGoogleCalendarRepository(
     renamedCalendar
   }
 
-  override suspend fun deleteCalendar(calendar: CalendarAccountInfo) =
+  override suspend fun deleteCalendar(calendar: CalendarAccountInfo): Unit =
     withContext(Dispatchers.IO) {
       val token = accessToken ?: throw GoogleCalendarAuthorizationException(
         "Connect Google Calendar to delete calendars.",
@@ -169,6 +169,7 @@ class RestGoogleCalendarRepository(
       }
       runCatching { calendarAccountDao?.deleteById(calendar.id) }
       runCatching { calendarEventDao?.deleteByCalendarId(calendar.id) }
+      Unit
     }
 
   override suspend fun loadCachedEvents(
