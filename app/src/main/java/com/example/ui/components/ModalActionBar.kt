@@ -24,7 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.CadenceTheme
 
 private val MODAL_ACTION_HEIGHT = 48.dp
 private val MODAL_ACTION_CONTENT_PADDING = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
@@ -134,6 +136,18 @@ private fun ModalTextActionButton(
     Text(
       text = text,
       style = MaterialTheme.typography.labelLarge,
+    )
+  }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ModalActionBarPreview() {
+  CadenceTheme(dynamicColor = false) {
+    ModalActionBar(
+      onClose = {},
+      onDelete = {},
+      onSave = {},
     )
   }
 }

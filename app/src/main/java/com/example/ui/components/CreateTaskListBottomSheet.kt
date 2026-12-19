@@ -26,7 +26,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.CadenceTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,7 +80,7 @@ fun CreateTaskListBottomSheet(
           imeAction = ImeAction.Done,
         ),
         keyboardActions = KeyboardActions(onDone = { submit() }),
-        shape = RoundedCornerShape(14.dp),
+        shape = MaterialTheme.shapes.medium,
         modifier = Modifier
           .fillMaxWidth()
           .focusRequester(focusRequester)
@@ -148,7 +150,7 @@ fun CreateCalendarBottomSheet(
           imeAction = ImeAction.Done,
         ),
         keyboardActions = KeyboardActions(onDone = { submit() }),
-        shape = RoundedCornerShape(14.dp),
+        shape = MaterialTheme.shapes.medium,
         modifier = Modifier
           .fillMaxWidth()
           .focusRequester(focusRequester)
@@ -165,5 +167,27 @@ fun CreateCalendarBottomSheet(
         saveTestTag = "create_calendar_confirm_button",
       )
     }
+  }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun CreateTaskListBottomSheetPreview() {
+  CadenceTheme(dynamicColor = false) {
+    CreateTaskListBottomSheet(
+      onDismiss = {},
+      onCreateList = {},
+    )
+  }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun CreateCalendarBottomSheetPreview() {
+  CadenceTheme(dynamicColor = false) {
+    CreateCalendarBottomSheet(
+      onDismiss = {},
+      onCreateCalendar = {},
+    )
   }
 }

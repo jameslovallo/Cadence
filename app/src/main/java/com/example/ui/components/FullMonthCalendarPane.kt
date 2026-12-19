@@ -439,7 +439,7 @@ private fun FullCalendarEventPill(
       .fillMaxWidth()
       .height(20.dp)
       .graphicsLayer { alpha = if (isBeingDragged) 0.35f else 1f }
-      .clip(RoundedCornerShape(4.dp))
+      .clip(MaterialTheme.shapes.extraSmall)
       .background(accentColor.copy(alpha = if (event.isCancelled) 0.08f else 0.16f))
       .scheduleDragSource(
         enabled = isEditable,
@@ -457,7 +457,7 @@ private fun FullCalendarEventPill(
       modifier = Modifier
         .width(3.dp)
         .height(12.dp)
-        .clip(RoundedCornerShape(2.dp))
+        .clip(MaterialTheme.shapes.extraSmall)
         .background(if (event.isCancelled) accentColor.copy(alpha = 0.45f) else accentColor),
     )
     Text(
@@ -495,7 +495,7 @@ private fun FullCalendarTaskPill(
       .fillMaxWidth()
       .height(20.dp)
       .graphicsLayer { alpha = if (isBeingDragged) 0.35f else 1f }
-      .clip(RoundedCornerShape(4.dp))
+      .clip(MaterialTheme.shapes.extraSmall)
       .background(
         MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (task.isCompleted) 0.25f else 0.5f),
       )

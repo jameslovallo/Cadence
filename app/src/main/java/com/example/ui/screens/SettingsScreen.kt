@@ -121,502 +121,6 @@ import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TasksScreen(
-  uiState: AgendaUiState,
-  onToggleTaskCompleted: (TaskItem) -> Unit,
-  onOpenTaskEditor: (TaskItem?) -> Unit,
-  onRefreshGoogleTasks: () -> Unit,
-  onSyncGoogleAccounts: () -> Unit = onRefreshGoogleTasks,
-  onDismissGoogleTasksError: () -> Unit = {},
-  onExecuteSmartAction: (SmartAction) -> Unit,
-  onDeleteCompletedTask: (TaskItem) -> Unit = {},
-  onOpenCreateTaskList: () -> Unit = {},
-  onRenameTaskList: (TaskListInfo, String) -> Unit = { _, _ -> },
-  onDeleteTaskList: (TaskListInfo) -> Unit = {},
-  onToggleTaskListCollapsed: (String) -> Unit = {},
-  onReorderTaskLists: (List<String>) -> Unit = {},
-  onDropScheduleItem: (DragSchedulePayload, ScheduleDropTarget) -> Unit = { _, _ -> },
-) {
-  val horizontalPad = 16.dp
-  val groupedTasks = remember(uiState.tasks) {
-    uiState.tasks.groupBy { it.listName.trim().ifBlank { "My Tasks" }.lowercase() }
-  }
-  val allLists = remember(uiState.taskLists, uiState.tasks) {
-    val result = mutableListOf<TaskListInfo>()
-    val seenKeys = mutableSetOf<String>()
-    uiState.taskLists.forEach { list ->
-      val cleanName = list.name.trim().ifBlank { "My Tasks" }
-      val candidate = list.copy(name = cleanName)
-      if (seenKeys.add(candidate.stableKey)) {
-        result.add(candidate)
-      }
-    }
-    uiState.tasks.forEach { task ->
-      val cleanName = task.listName.trim().ifBlank { "My Tasks" }
-      val key = cleanName.lowercase()
-      if (seenKeys.add(key)) {
-        result.add(TaskListInfo(id = task.remoteListId, name = cleanName, isGoogleList = task.remoteListId != null))
-      }
-    }
-    result
-  }
-
-  val lazyListState = rememberLazyListState()
-  var taskListToRename by remember { mutableStateOf<TaskListInfo?>(null) }
-  var draggedListKey by remember { mutableStateOf<String?>(null) }
-  var dragOffsetY by remember { mutableFloatStateOf(0f) }
-  var orderedKeys by remember { mutableStateOf(allLists.map { it.stableKey }) }
-
-  LaunchedEffect(allLists, draggedListKey) {
-    if (draggedListKey == null) {
-      val incoming = allLists.map { it.stableKey }
-      if (orderedKeys != incoming) {
-        orderedKeys = incoming
-      }
-    }
-  }
-
-  val listByKey = remember(allLists) { allLists.associateBy { it.stableKey } }
-  val displayedLists = remember(orderedKeys, listByKey, allLists) {
-    val fromOrder = orderedKeys.mapNotNull { listByKey[it] }
-    val remaining = allLists.filter { it.stableKey !in orderedKeys }
-    fromOrder + remaining
-  }
-  val currentOnReorder by rememberUpdatedState(onReorderTaskLists)
-
-  Column(
-    modifier = Modifier
-      .fillMaxSize()
-      .statusBarsPadding()
-      .padding(horizontal = horizontalPad, vertical = 8.dp),
-    horizontalAlignment = Alignment.Start,
-  ) {
-    Column(
-      modifier = Modifier
-        .fillMaxSize()
-        .widthIn(max = 760.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      ScreenHeader(
-        title = { ScreenHeaderTitle("Tasks") },
-        actions = {
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            TooltipBox(
-              positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-              tooltip = { PlainTooltip { Text("New task list") } },
-              state = rememberTooltipState(),
-            ) {
-              IconButton(
-                onClick = onOpenCreateTaskList,
-                modifier = Modifier.testTag("new_task_list_button"),
-              ) {
-                Icon(
-                  imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
-                  contentDescription = "New task list",
-                )
-              }
-            }
-            GoogleAccountHeaderActions(
-              uiState = uiState,
-              onSync = onSyncGoogleAccounts,
-            )
-          }
-        },
-      )
-
-      uiState.googleTasksError?.let { errorMessage ->
-        Surface(
-          color = MaterialTheme.colorScheme.errorContainer,
-          shape = RoundedCornerShape(14.dp),
-          modifier = Modifier
-            .fillMaxWidth()
-            .testTag("tasks_screen_error"),
-        ) {
-          Row(
-            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              text = errorMessage,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onErrorContainer,
-              modifier = Modifier.weight(1f),
-            )
-            TextButton(
-              onClick = onDismissGoogleTasksError,
-              modifier = Modifier.testTag("dismiss_tasks_screen_error"),
-            ) {
-              Text("Dismiss")
-            }
-          }
-        }
-      }
-
-      LazyColumn(
-        state = lazyListState,
-        modifier = Modifier.weight(1f),
-        contentPadding = PaddingValues(bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        if (displayedLists.isEmpty()) {
-          item {
-            Surface(
-              color = MaterialTheme.colorScheme.surfaceContainerLow,
-              shape = RoundedCornerShape(16.dp),
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              Column(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Outlined.TaskAlt,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.size(32.dp),
-                )
-                Text(
-                  text = "No task lists",
-                  style = MaterialTheme.typography.titleMedium,
-                  textAlign = TextAlign.Center,
-                )
-                FilledTonalButton(onClick = onOpenCreateTaskList) {
-                  Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                  Spacer(modifier = Modifier.width(6.dp))
-                  Text("New task list")
-                }
-              }
-            }
-          }
-        } else {
-          items(displayedLists, key = { "task_list_${it.stableKey}" }) { listInfo ->
-            val listKey = listInfo.stableKey
-            val listTasks = groupedTasks[listKey].orEmpty()
-            val organizedListTasks = remember(listTasks) { organizeTasksWithSubtasks(listTasks) }
-            val isCollapsed = listKey in uiState.preferences.collapsedTaskLists
-            val isDragging = draggedListKey == listKey
-            val dragDropState = LocalLargeScreenDragDropState.current
-            val isDropHovered = dragDropState?.hoveredTarget == ScheduleDropTarget.TaskListDrop(listInfo)
-            val dropOutlineColor = MaterialTheme.colorScheme.tertiary
-            val cardColor by animateColorAsState(
-              targetValue = if (isDropHovered) {
-                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
-              } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-              },
-              label = "task_list_drop_bg_$listKey",
-            )
-
-            Surface(
-              color = cardColor,
-              shape = RoundedCornerShape(16.dp),
-              tonalElevation = if (isDragging) 4.dp else 0.dp,
-              shadowElevation = if (isDragging) 6.dp else 0.dp,
-              modifier = Modifier
-                .fillMaxWidth()
-                .scheduleDropTarget(ScheduleDropTarget.TaskListDrop(listInfo), priority = 1)
-                .drawBehind {
-                  if (isDropHovered) {
-                    val strokePx = 2.dp.toPx()
-                    val inset = strokePx / 2f
-                    drawRoundRect(
-                      color = dropOutlineColor,
-                      topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
-                      size = androidx.compose.ui.geometry.Size(
-                        width = (size.width - strokePx).coerceAtLeast(0f),
-                        height = (size.height - strokePx).coerceAtLeast(0f),
-                      ),
-                      cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
-                      style = Stroke(width = strokePx),
-                    )
-                  }
-                }
-                .then(if (!isDragging) Modifier.animateItem() else Modifier)
-                .zIndex(if (isDragging) 1f else 0f)
-                .graphicsLayer { translationY = if (isDragging) dragOffsetY else 0f }
-                .testTag("task_list_card_${listInfo.name}"),
-            ) {
-              Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Box(
-                    modifier = Modifier
-                      .size(48.dp)
-                      .pointerInput(listKey) {
-                        detectVerticalDragGestures(
-                          onDragStart = {
-                            draggedListKey = listKey
-                            dragOffsetY = 0f
-                          },
-                          onDragEnd = {
-                            val finalOrder = orderedKeys
-                            draggedListKey = null
-                            dragOffsetY = 0f
-                            currentOnReorder(finalOrder)
-                          },
-                          onDragCancel = {
-                            draggedListKey = null
-                            dragOffsetY = 0f
-                          },
-                          onVerticalDrag = { change, dragAmount ->
-                            change.consume()
-                            dragOffsetY += dragAmount
-                            val currentIdx = orderedKeys.indexOf(listKey)
-                            if (currentIdx < 0) return@detectVerticalDragGestures
-                            val visibleInfos = lazyListState.layoutInfo.visibleItemsInfo
-                            val currentInfo = visibleInfos.firstOrNull {
-                              it.key == "task_list_$listKey"
-                            } ?: return@detectVerticalDragGestures
-                            val draggedCenter = currentInfo.offset + dragOffsetY + currentInfo.size / 2f
-
-                            val prevInfo = if (currentIdx > 0) {
-                              visibleInfos.firstOrNull { it.key == "task_list_${orderedKeys[currentIdx - 1]}" }
-                            } else null
-                            val nextInfo = if (currentIdx < orderedKeys.lastIndex) {
-                              visibleInfos.firstOrNull { it.key == "task_list_${orderedKeys[currentIdx + 1]}" }
-                            } else null
-
-                            if (prevInfo != null && draggedCenter < prevInfo.offset + prevInfo.size / 2f) {
-                              val mutable = orderedKeys.toMutableList()
-                              val moved = mutable.removeAt(currentIdx)
-                              mutable.add(currentIdx - 1, moved)
-                              orderedKeys = mutable
-                              dragOffsetY += (currentInfo.offset - prevInfo.offset)
-                            } else if (nextInfo != null && draggedCenter > nextInfo.offset + nextInfo.size / 2f) {
-                              val mutable = orderedKeys.toMutableList()
-                              val moved = mutable.removeAt(currentIdx)
-                              mutable.add(currentIdx + 1, moved)
-                              orderedKeys = mutable
-                              dragOffsetY += (currentInfo.offset - nextInfo.offset)
-                            }
-                          },
-                        )
-                      }
-                      .testTag("drag_handle_list_${listInfo.name}"),
-                    contentAlignment = Alignment.Center,
-                  ) {
-                    Icon(
-                      imageVector = Icons.Rounded.DragHandle,
-                      contentDescription = "Reorder ${listInfo.name}",
-                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                      modifier = Modifier.size(18.dp),
-                    )
-                  }
-
-                  Row(
-                    modifier = Modifier
-                      .weight(1f)
-                      .heightIn(min = 48.dp)
-                      .clip(RoundedCornerShape(10.dp))
-                      .clickable { onToggleTaskListCollapsed(listKey) }
-                      .padding(horizontal = 4.dp, vertical = 8.dp)
-                      .testTag("toggle_collapse_list_${listInfo.name}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                  ) {
-                    Icon(
-                      imageVector = if (isCollapsed) {
-                        Icons.AutoMirrored.Outlined.KeyboardArrowRight
-                      } else {
-                        Icons.Outlined.ExpandMore
-                      },
-                      contentDescription = if (isCollapsed) "Expand ${listInfo.name}" else "Collapse ${listInfo.name}",
-                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                      modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                      text = listInfo.name,
-                      style = MaterialTheme.typography.titleSmall,
-                      color = MaterialTheme.colorScheme.onSurface,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                      modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Text(
-                      text = "${listTasks.size}",
-                      style = MaterialTheme.typography.labelMedium,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  }
-
-                  IconButton(
-                    onClick = { taskListToRename = listInfo },
-                    modifier = Modifier
-                      .size(48.dp)
-                      .testTag("rename_task_list_${listInfo.name}"),
-                  ) {
-                    Icon(
-                      imageVector = Icons.Outlined.Edit,
-                      contentDescription = "Edit ${listInfo.name}",
-                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                      modifier = Modifier.size(18.dp),
-                    )
-                  }
-                }
-
-                AnimatedVisibility(visible = !isCollapsed && organizedListTasks.isNotEmpty()) {
-                  Column(
-                    modifier = Modifier
-                      .fillMaxWidth()
-                      .padding(bottom = 4.dp),
-                  ) {
-                    organizedListTasks.forEach { task ->
-                      key(task.id) {
-                        val isTaskDraggable = isTaskEditable(task, uiState.isGoogleTasksConnected)
-                        val isBeingDragged = dragDropState?.isDraggingTask(task.id) == true
-                        TaskListItemRow(
-                          task = task,
-                          today = uiState.today,
-                          use24HourFormat = uiState.preferences.use24HourFormat,
-                          isSubtask = false,
-                          onToggleComplete = { onToggleTaskCompleted(task) },
-                          onClick = { onOpenTaskEditor(task) },
-                          onDeleteCompletedTask = { onDeleteCompletedTask(task) },
-                          onSmartAction = onExecuteSmartAction,
-                          modifier = Modifier
-                            .graphicsLayer { alpha = if (isBeingDragged) 0.35f else 1f }
-                            .scheduleDragSource(
-                              enabled = isTaskDraggable,
-                              dragKey = "tasks_screen_${task.id}",
-                              payloadProvider = {
-                                DragSchedulePayload.Task(task = task, sourceDate = task.dueDate)
-                              },
-                              onDrop = onDropScheduleItem,
-                            ),
-                        )
-                      }
-                      task.subtasks.forEach { subtask ->
-                        key(subtask.id) {
-                          TaskListItemRow(
-                            task = subtask,
-                            today = uiState.today,
-                            use24HourFormat = uiState.preferences.use24HourFormat,
-                            isSubtask = true,
-                            onToggleComplete = { onToggleTaskCompleted(subtask) },
-                            onClick = { onOpenTaskEditor(subtask) },
-                            onDeleteCompletedTask = { onDeleteCompletedTask(subtask) },
-                            onSmartAction = onExecuteSmartAction,
-                          )
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  taskListToRename?.let { list ->
-    RenameNameDialog(
-      title = "Edit task list",
-      initialName = list.name,
-      label = "List name",
-      inputTag = "rename_task_list_name_input",
-      confirmTag = "rename_task_list_confirm_button",
-      closeTag = "rename_task_list_close_button",
-      deleteTag = "rename_task_list_delete_button",
-      onDismiss = { taskListToRename = null },
-      onRename = { newName ->
-        onRenameTaskList(list, newName)
-        taskListToRename = null
-      },
-      onDelete = {
-        onDeleteTaskList(list)
-        taskListToRename = null
-      },
-    )
-  }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TaskListItemRow(
-  task: TaskItem,
-  today: LocalDate,
-  use24HourFormat: Boolean,
-  isSubtask: Boolean = false,
-  onToggleComplete: () -> Unit,
-  onClick: () -> Unit,
-  onDeleteCompletedTask: () -> Unit,
-  onSmartAction: (SmartAction) -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  if (!task.isCompleted) {
-    TaskAgendaRow(
-      task = task,
-      today = today,
-      use24HourFormat = use24HourFormat,
-      isSelected = false,
-      onToggleComplete = onToggleComplete,
-      onClick = onClick,
-      onSmartAction = onSmartAction,
-      modifier = modifier,
-      isSubtask = isSubtask,
-      showListName = false,
-    )
-  } else {
-    val dismissState = rememberSwipeToDismissBoxState(
-      confirmValueChange = { targetValue ->
-        if (targetValue == SwipeToDismissBoxValue.EndToStart) {
-          onDeleteCompletedTask()
-        }
-        false
-      },
-    )
-    SwipeToDismissBox(
-      state = dismissState,
-      modifier = modifier
-        .fillMaxWidth()
-        .testTag("task_swipe_container_${task.id}"),
-      enableDismissFromStartToEnd = false,
-      backgroundContent = {
-        Box(
-          modifier = Modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.errorContainer)
-            .padding(horizontal = 16.dp),
-          contentAlignment = Alignment.CenterEnd,
-        ) {
-          Icon(
-            imageVector = Icons.Outlined.Delete,
-            contentDescription = "Delete completed task",
-            tint = MaterialTheme.colorScheme.onErrorContainer,
-          )
-        }
-      },
-    ) {
-      Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        TaskAgendaRow(
-          task = task,
-          today = today,
-          use24HourFormat = use24HourFormat,
-          isSelected = false,
-          onToggleComplete = onToggleComplete,
-          onClick = onClick,
-          onSmartAction = onSmartAction,
-          isSubtask = isSubtask,
-          showListName = false,
-        )
-      }
-    }
-  }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
 fun SettingsScreen(
   uiState: AgendaUiState,
   onConnectGoogleCalendar: () -> Unit,
@@ -692,7 +196,7 @@ fun SettingsScreen(
 
         Surface(
           color = MaterialTheme.colorScheme.surfaceContainerLow,
-          shape = RoundedCornerShape(20.dp),
+          shape = MaterialTheme.shapes.large,
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(
@@ -748,7 +252,7 @@ fun SettingsScreen(
         if (uiState.hasCalendarPermission) {
           Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(20.dp),
+            shape = MaterialTheme.shapes.large,
             modifier = Modifier.fillMaxWidth(),
           ) {
             Column(
@@ -850,7 +354,7 @@ fun SettingsScreen(
         // Display Preferences
         Surface(
           color = MaterialTheme.colorScheme.surfaceContainerLow,
-          shape = RoundedCornerShape(20.dp),
+          shape = MaterialTheme.shapes.large,
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(
@@ -916,90 +420,7 @@ fun SettingsScreen(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun RenameNameDialog(
-  title: String,
-  initialName: String,
-  label: String,
-  supportingText: String? = null,
-  inputTag: String,
-  confirmTag: String,
-  closeTag: String? = null,
-  deleteTag: String? = null,
-  onDismiss: () -> Unit,
-  onRename: (String) -> Unit,
-  onDelete: (() -> Unit)? = null,
-) {
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  var name by remember(initialName) { mutableStateOf(initialName) }
-  val focusRequester = remember { FocusRequester() }
-  val keyboardController = LocalSoftwareKeyboardController.current
 
-  fun submit() {
-    val clean = name.trim()
-    if (clean.isNotEmpty()) {
-      onRename(clean)
-    }
-  }
-
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-  ) {
-    LaunchedEffect(Unit) {
-      focusRequester.requestFocus()
-      keyboardController?.show()
-    }
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 20.dp)
-        .padding(bottom = 28.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      Text(
-        text = title,
-        style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-      OutlinedTextField(
-        value = name,
-        onValueChange = { name = it },
-        label = { Text(label) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(
-          capitalization = KeyboardCapitalization.Sentences,
-          imeAction = ImeAction.Done,
-        ),
-        keyboardActions = KeyboardActions(onDone = { submit() }),
-        supportingText = if (supportingText != null) {
-          { Text(supportingText) }
-        } else {
-          null
-        },
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
-          .fillMaxWidth()
-          .focusRequester(focusRequester)
-          .testTag(inputTag),
-      )
-      ModalActionBar(
-        onClose = onDismiss,
-        closeText = "Close",
-        closeTestTag = closeTag,
-        deleteText = "Delete",
-        onDelete = onDelete,
-        deleteTestTag = deleteTag,
-        onSave = { submit() },
-        saveText = "Save",
-        saveEnabled = name.isNotBlank(),
-        saveTestTag = confirmTag,
-      )
-    }
-  }
-}
 
 @Composable
 private fun DefaultCalendarPickerRow(
@@ -1028,7 +449,7 @@ private fun DefaultCalendarPickerRow(
     Box {
       Surface(
         onClick = { isExpanded = true },
-        shape = RoundedCornerShape(14.dp),
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
@@ -1100,6 +521,8 @@ private fun DefaultCalendarPickerRow(
   }
 }
 
+
+
 @Composable
 private fun EventFiltersCard(
   hasCalendarPermission: Boolean,
@@ -1113,7 +536,7 @@ private fun EventFiltersCard(
 
   Surface(
     color = MaterialTheme.colorScheme.surfaceContainerLow,
-    shape = RoundedCornerShape(20.dp),
+    shape = MaterialTheme.shapes.large,
     modifier = Modifier
       .fillMaxWidth()
       .testTag("settings_event_filters_card"),
@@ -1188,6 +611,8 @@ private fun EventFiltersCard(
   }
 }
 
+
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EventFilterRow(
@@ -1253,7 +678,7 @@ private fun EventFilterRow(
         .testTag("event_filter_input_${filter.id}"),
       decorationBox = { innerTextField ->
         Surface(
-          shape = RoundedCornerShape(14.dp),
+          shape = MaterialTheme.shapes.medium,
           color = MaterialTheme.colorScheme.surface,
           border = BorderStroke(
             width = if (isFocused) 2.dp else 1.dp,
@@ -1286,7 +711,7 @@ private fun EventFilterRow(
       Surface(
         onClick = { if (calendars.isNotEmpty()) isCalendarMenuExpanded = true },
         enabled = calendars.isNotEmpty(),
-        shape = RoundedCornerShape(14.dp),
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
@@ -1371,6 +796,8 @@ private fun EventFilterRow(
   }
 }
 
+
+
 @Composable
 private fun GoogleTasksAccountRow(
   isConnected: Boolean,
@@ -1423,44 +850,7 @@ private fun GoogleTasksAccountRow(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun GoogleAccountHeaderActions(
-  uiState: AgendaUiState,
-  onSync: () -> Unit,
-) {
-  Row(
-    horizontalArrangement = Arrangement.spacedBy(2.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    val isSyncing = uiState.isSyncingGoogleTasks || uiState.isLoadingEvents
-    if (uiState.isGoogleTasksConnected || uiState.hasCalendarPermission) {
-      TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-        tooltip = { PlainTooltip { Text("Sync Tasks & Calendar") } },
-        state = rememberTooltipState(),
-      ) {
-        IconButton(
-          onClick = onSync,
-          enabled = !isSyncing,
-          modifier = Modifier.testTag("sync_google_accounts_button"),
-        ) {
-          if (isSyncing) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(18.dp),
-              strokeWidth = 2.dp,
-            )
-          } else {
-            Icon(
-              imageVector = Icons.Outlined.Refresh,
-              contentDescription = "Sync Tasks & Calendar",
-            )
-          }
-        }
-      }
-    }
-  }
-}
+
 
 @Composable
 private fun PermissionStatusRow(
@@ -1492,6 +882,8 @@ private fun PermissionStatusRow(
     }
   }
 }
+
+
 
 @Composable
 private fun PreferenceToggleRow(

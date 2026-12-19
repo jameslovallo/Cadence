@@ -13,6 +13,8 @@ import com.example.domain.model.INVITATION_STATUS_NEEDS_ACTION
 import com.example.domain.model.InvitationResponse
 import com.example.domain.model.resolveCancelledEventTitle
 import com.example.domain.parser.SmartActionExtractor
+import com.example.domain.time.AppClock
+import com.example.domain.time.SystemAppClock
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -47,6 +49,7 @@ class RestGoogleCalendarRepository(
   private val calendarEventDao: CalendarEventDao? = null,
   private val client: OkHttpClient = OkHttpClient(),
   private val calendarAccountDao: CalendarAccountDao? = null,
+  private val appClock: AppClock = SystemAppClock,
 ) : CalendarRepository {
 
   @Volatile private var accessToken: String? = null
@@ -209,7 +212,7 @@ class RestGoogleCalendarRepository(
     val zone = ZoneId.systemDefault()
     val startMillis = startDate.atStartOfDay(zone).toInstant().toEpochMilli()
     val endMillis = endDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-    val now = System.currentTimeMillis()
+    val now = appClock.nowMillis()
     withContext(Dispatchers.IO) {
       dao.replaceEventsBetween(
         startMillis = startMillis,
@@ -391,7 +394,7 @@ class RestGoogleCalendarRepository(
         handleMutationError("create calendar", response)
         val responseJson = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
         val createdId = responseJson?.optString("id")?.takeIf { it.isNotBlank() }
-          ?: "cal_${System.currentTimeMillis()}"
+          ?: "cal_${appClock.nowMillis()}"
         val summary = responseJson?.optString("summary")?.takeIf { it.isNotBlank() } ?: cleanTitle
         val created = CalendarAccountInfo(
           id = stableId("calendar:$createdId"),
@@ -431,7 +434,7 @@ class RestGoogleCalendarRepository(
       handleMutationError("create event", response)
       val responseJson = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
       val createdId = responseJson?.optString("id")?.takeIf { it.isNotBlank() }
-        ?: "local_${System.currentTimeMillis()}"
+        ?: "local_${appClock.nowMillis()}"
       val htmlLink = responseJson?.optString("htmlLink")?.takeIf { it.isNotBlank() }
       newEvent.copy(
         id = stableId("event:$googleCalendarId:$createdId"),

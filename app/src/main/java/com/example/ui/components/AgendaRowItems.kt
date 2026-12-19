@@ -51,6 +51,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.model.CalendarEvent
@@ -61,6 +62,7 @@ import com.example.domain.model.TaskNotesCodec
 import com.example.domain.model.computeDailyStreak
 import com.example.domain.model.formatRecurrenceLabel
 import com.example.domain.model.isDailyRecurrence
+import com.example.ui.theme.CadenceTheme
 import com.example.ui.theme.rememberEventAccentColor
 import java.time.Instant
 import java.time.LocalDate
@@ -158,7 +160,7 @@ fun EventAgendaRow(
   Row(
     modifier = modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(14.dp))
+      .clip(MaterialTheme.shapes.medium)
       .background(rowBg)
       .clickable(onClick = onClick)
       .padding(start = 2.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
@@ -300,7 +302,7 @@ private fun InvitationActionButton(
   ) {
     Surface(
       onClick = onClick,
-      shape = RoundedCornerShape(10.dp),
+      shape = MaterialTheme.shapes.small,
       color = MaterialTheme.colorScheme.surfaceContainerHigh,
       contentColor = tint,
       modifier = modifier
@@ -356,7 +358,7 @@ fun TaskAgendaRow(
   Row(
     modifier = modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(14.dp))
+      .clip(MaterialTheme.shapes.medium)
       .background(rowBg)
       .clickable(onClick = onClick)
       .padding(start = startPadding, end = 12.dp, top = verticalPadding, bottom = verticalPadding)
@@ -646,7 +648,7 @@ fun SubtleLineActionButton(
   ) {
     Surface(
       onClick = onClick,
-      shape = RoundedCornerShape(10.dp),
+      shape = MaterialTheme.shapes.small,
       color = MaterialTheme.colorScheme.surfaceContainerHigh,
       contentColor = MaterialTheme.colorScheme.primary,
       modifier = modifier
@@ -724,4 +726,55 @@ fun actionVisualSpec(action: SmartAction): ActionVisualSpec = when (action) {
 
 fun formatLocalTime(time: LocalTime, use24HourFormat: Boolean): String {
   return time.format(if (use24HourFormat) TIME_24H else TIME_12H)
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun EventAgendaRowPreview() {
+  CadenceTheme(dynamicColor = false) {
+    EventAgendaRow(
+      event = CalendarEvent(
+        id = 1L,
+        calendarId = 1L,
+        calendarName = "Work",
+        title = "Team sync",
+        description = "",
+        location = "Room 4",
+        startMillis = 1_797_350_400_000L,
+        endMillis = 1_797_354_000_000L,
+        allDay = false,
+        colorInt = 0xFF039BE5.toInt(),
+      ),
+      use24HourFormat = false,
+      isSelected = false,
+      onClick = {},
+      onSmartAction = {},
+      displayDate = LocalDate.of(2026, 12, 16),
+    )
+  }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun TaskAgendaRowPreview() {
+  CadenceTheme(dynamicColor = false) {
+    TaskAgendaRow(
+      task = TaskItem(
+        id = 2L,
+        title = "Buy milk",
+        notes = "",
+        dueDate = LocalDate.of(2026, 12, 16),
+        dueTime = LocalTime.of(9, 0),
+        isCompleted = false,
+        listName = "My Tasks",
+        createdAtMillis = 1L,
+      ),
+      today = LocalDate.of(2026, 12, 16),
+      use24HourFormat = false,
+      isSelected = false,
+      onToggleComplete = {},
+      onClick = {},
+      onSmartAction = {},
+    )
+  }
 }

@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.formatRecurrenceLabel
+import com.example.domain.time.SystemAppClock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -53,7 +54,7 @@ internal fun EditorDatePickerDialog(
   onConfirm: (LocalDate?) -> Unit,
   onDismiss: () -> Unit,
 ) {
-  val initialMillis = (initialDate ?: LocalDate.now())
+  val initialMillis = (initialDate ?: SystemAppClock.today())
     .atStartOfDay(ZoneOffset.UTC)
     .toInstant()
     .toEpochMilli()
@@ -151,7 +152,7 @@ internal fun EditorRepeatDialog(
             modifier = Modifier
               .fillMaxWidth()
               .heightIn(min = 48.dp)
-              .clip(RoundedCornerShape(10.dp))
+              .clip(MaterialTheme.shapes.small)
               .clickable {
                 onSelect(ruleValue)
                 onDismiss()

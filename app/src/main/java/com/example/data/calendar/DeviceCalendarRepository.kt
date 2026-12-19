@@ -16,6 +16,8 @@ import com.example.domain.model.CalendarEvent
 import com.example.domain.model.InvitationResponse
 import com.example.domain.model.resolveCancelledEventTitle
 import com.example.domain.parser.SmartActionExtractor
+import com.example.domain.time.AppClock
+import com.example.domain.time.SystemAppClock
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -75,6 +77,7 @@ class DeviceCalendarRepository(
   private val context: Context,
   private val smartActionExtractor: SmartActionExtractor,
   private val calendarEventDao: CalendarEventDao? = null,
+  private val appClock: AppClock = SystemAppClock,
 ) : CalendarRepository {
 
   override fun hasCalendarPermission(): Boolean {
@@ -145,7 +148,7 @@ class DeviceCalendarRepository(
     val zone = ZoneId.systemDefault()
     val startMillis = startDate.atStartOfDay(zone).toInstant().toEpochMilli()
     val endMillis = endDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-    val now = System.currentTimeMillis()
+    val now = appClock.nowMillis()
     withContext(Dispatchers.IO) {
       dao.replaceEventsBetween(
         startMillis = startMillis,

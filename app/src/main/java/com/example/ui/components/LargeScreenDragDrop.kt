@@ -347,7 +347,7 @@ fun LargeScreenDragOverlay(
     }
 
     Surface(
-      shape = RoundedCornerShape(14.dp),
+      shape = MaterialTheme.shapes.medium,
       color = MaterialTheme.colorScheme.surfaceContainerHighest,
       tonalElevation = 6.dp,
       shadowElevation = 12.dp,
@@ -394,7 +394,7 @@ fun LargeScreenDragOverlay(
         }
         if (targetBadgeText != null) {
           Surface(
-            shape = RoundedCornerShape(8.dp),
+            shape = MaterialTheme.shapes.extraSmall,
             color = MaterialTheme.colorScheme.primaryContainer,
           ) {
             Text(
@@ -428,7 +428,7 @@ fun PinnedAnytimeDropBanner(
     modifier = modifier,
   ) {
     Surface(
-      shape = RoundedCornerShape(16.dp),
+      shape = MaterialTheme.shapes.medium,
       color = if (isHovered) {
         MaterialTheme.colorScheme.tertiaryContainer
       } else {

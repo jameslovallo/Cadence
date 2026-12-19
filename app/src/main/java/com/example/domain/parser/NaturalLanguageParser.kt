@@ -4,6 +4,7 @@ import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.NaturalLanguageDraft
 import com.example.domain.model.TaskListInfo
 import java.time.DayOfWeek
+import com.example.domain.time.SystemAppClock
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
@@ -26,7 +27,7 @@ class NaturalLanguageParser(
 
   fun parse(
     input: String,
-    referenceDate: LocalDate = LocalDate.now(),
+    referenceDate: LocalDate = SystemAppClock.today(),
     forceIsTask: Boolean? = null,
     availableCalendars: List<CalendarAccountInfo> = emptyList(),
     availableTaskLists: List<TaskListInfo> = emptyList(),

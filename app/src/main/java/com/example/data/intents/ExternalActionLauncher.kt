@@ -11,6 +11,7 @@ import android.provider.Settings
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.SmartAction
 import com.example.domain.model.TaskItem
+import com.example.domain.time.SystemAppClock
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -64,7 +65,7 @@ class ExternalActionLauncher(private val context: Context) {
 
   fun openGoogleCalendarInsert(
     title: String = "",
-    date: LocalDate = LocalDate.now(),
+    date: LocalDate = SystemAppClock.today(),
     startTime: LocalTime? = null,
     endTime: LocalTime? = null,
     location: String? = null,

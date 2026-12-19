@@ -1,43 +1,58 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.CadenceTheme
 
+/**
+ * Shared top app bar for all screens.
+ *
+ * Screens apply their own status bar insets and horizontal margins, so the bar itself adds no
+ * window insets. The title box has a fixed height and offset so the title aligns with the
+ * established screen content margin on every screen, including the month toggle button.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScreenHeader(
   title: @Composable () -> Unit,
   modifier: Modifier = Modifier,
   actions: @Composable () -> Unit = {},
 ) {
-  Row(
-    modifier = modifier
-      .fillMaxWidth()
-      .heightIn(min = 48.dp),
-    horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Box(
-      modifier = Modifier
-        .heightIn(min = 48.dp)
-        .padding(start = 10.dp)
-        .testTag("screen_title_box"),
-      contentAlignment = Alignment.CenterStart,
-    ) {
-      title()
-    }
-    actions()
-  }
+  TopAppBar(
+    title = {
+      Box(
+        modifier = Modifier
+          .offset(x = (-6).dp)
+          .height(40.dp)
+          .testTag("screen_title_box"),
+        contentAlignment = Alignment.CenterStart,
+      ) {
+        title()
+      }
+    },
+    actions = { actions() },
+    windowInsets = WindowInsets(0, 0, 0, 0),
+    colors = TopAppBarDefaults.topAppBarColors(
+      containerColor = MaterialTheme.colorScheme.surfaceContainer,
+      titleContentColor = MaterialTheme.colorScheme.onSurface,
+      actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ),
+    modifier = modifier,
+  )
 }
 
 @Composable
@@ -47,4 +62,19 @@ fun ScreenHeaderTitle(title: String) {
     style = MaterialTheme.typography.headlineSmall,
     color = MaterialTheme.colorScheme.onSurface,
   )
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ScreenHeaderPreview() {
+  CadenceTheme(dynamicColor = false) {
+    ScreenHeader(
+      title = { ScreenHeaderTitle("Agenda") },
+      actions = {
+        TextButton(onClick = {}) {
+          Text("Today", style = MaterialTheme.typography.labelMedium)
+        }
+      },
+    )
+  }
 }

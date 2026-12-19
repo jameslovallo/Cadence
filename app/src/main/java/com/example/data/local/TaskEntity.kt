@@ -6,6 +6,7 @@ import androidx.room.PrimaryKey
 import com.example.domain.model.TaskItem
 import com.example.domain.model.TaskNotesCodec
 import com.example.domain.model.metadata
+import com.example.domain.time.SystemAppClock
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -21,7 +22,7 @@ data class TaskEntity(
   val dueTimeSecondOfDay: Int? = null,
   val isCompleted: Boolean = false,
   val listName: String = "My Tasks",
-  val createdAtMillis: Long = System.currentTimeMillis(),
+  val createdAtMillis: Long = SystemAppClock.nowMillis(),
   val parentTaskId: Long? = null,
   val recurrenceRule: String? = null,
 ) {

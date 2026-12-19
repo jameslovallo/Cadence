@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,11 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
@@ -324,7 +320,7 @@ fun FantasticalWeekStrip(
             Column(
               modifier = Modifier
                 .width(dayWidth)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(MaterialTheme.shapes.medium)
                 .clickable { onSelectDate(date) }
                 .padding(vertical = 4.dp)
                 .semantics {
@@ -583,7 +579,7 @@ fun FantasticalMonthGrid(
             Column(
               modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(MaterialTheme.shapes.small)
                 .clickable { onSelectDate(date) }
                 .padding(vertical = 3.dp)
                 .semantics {
@@ -713,21 +709,10 @@ private fun TaskCheckmarkIndicator(
   color: Color,
   modifier: Modifier = Modifier,
 ) {
-  Canvas(modifier = modifier.size(6.dp)) {
-    val strokeWidth = 1.35.dp.toPx()
-    val path = Path().apply {
-      moveTo(size.width * 0.14f, size.height * 0.54f)
-      lineTo(size.width * 0.40f, size.height * 0.80f)
-      lineTo(size.width * 0.86f, size.height * 0.22f)
-    }
-    drawPath(
-      path = path,
-      color = color,
-      style = Stroke(
-        width = strokeWidth,
-        cap = StrokeCap.Round,
-        join = StrokeJoin.Round,
-      ),
-    )
-  }
+  Icon(
+    imageVector = Icons.Rounded.Check,
+    contentDescription = null,
+    tint = color,
+    modifier = modifier.size(8.dp),
+  )
 }

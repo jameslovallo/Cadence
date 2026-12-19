@@ -7,6 +7,8 @@ import com.example.domain.model.TaskItem
 import com.example.domain.model.TaskListInfo
 import com.example.domain.model.TaskNotesCodec
 import com.example.domain.parser.SmartActionExtractor
+import com.example.domain.time.AppClock
+import com.example.domain.time.SystemAppClock
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
@@ -96,6 +98,7 @@ class RestGoogleTasksRepository(
   private val smartActionExtractor: SmartActionExtractor,
   private val client: OkHttpClient = OkHttpClient(),
   private val cacheDao: GoogleTaskCacheDao? = null,
+  private val appClock: AppClock = SystemAppClock,
 ) : GoogleTasksRepository {
 
   override suspend fun fetchTasks(accessToken: String): Result<List<TaskItem>> =
@@ -146,7 +149,7 @@ class RestGoogleTasksRepository(
                     val dueTime = parsedNotes.metadata.dueTime ?: parseGoogleTasksDueTime(dueRaw)
                     val updatedRaw = taskObj.optString("updated", "")
                     val updatedMillis = runCatching { Instant.parse(updatedRaw).toEpochMilli() }
-                      .getOrDefault(System.currentTimeMillis())
+                      .getOrDefault(appClock.nowMillis())
                     val webLink = taskObj.optString("webViewLink", "").ifBlank { null }
                     val parentTaskId = taskObj.optString("parent", "").ifBlank { null }
                     val position = taskObj.optString("position", "").ifBlank { null }
@@ -298,7 +301,7 @@ class RestGoogleTasksRepository(
           dueTime = parsedNotes.metadata.dueTime,
           isCompleted = false,
           listName = listName?.takeIf { it.isNotBlank() } ?: "Google Tasks",
-          createdAtMillis = System.currentTimeMillis(),
+          createdAtMillis = appClock.nowMillis(),
           smartActions = smartActionExtractor.extractForTask(title, parsedNotes.userNotes),
           remoteTaskId = taskId,
           remoteListId = listId,
@@ -361,7 +364,7 @@ class RestGoogleTasksRepository(
           dueTime = parsedNotes.metadata.dueTime,
           isCompleted = completed,
           listName = listName?.takeIf { it.isNotBlank() } ?: "Google Tasks",
-          createdAtMillis = System.currentTimeMillis(),
+          createdAtMillis = appClock.nowMillis(),
           smartActions = smartActionExtractor.extractForTask(title, parsedNotes.userNotes),
           remoteTaskId = taskId,
           remoteListId = listId,
