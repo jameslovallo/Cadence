@@ -19,9 +19,9 @@
             <aapt:attr name="android:fillColor">
                 <gradient
                     android:startX="43.586"
-                    android:startY="43.6755"
-                    android:endX="84.0"
-                    android:endY="43.6755"
+                    android:startY="37.383"
+                    android:endX="70.086"
+                    android:endY="63.883"
                     android:type="linear">
                     <item android:offset="0" android:color="#FF8D6DF1" />
                     <item android:offset="1" android:color="#FF2063E8" />
@@ -38,9 +38,9 @@
             <aapt:attr name="android:fillColor">
                 <gradient
                     android:startX="43.586"
-                    android:startY="64.2365"
-                    android:endX="84.0"
-                    android:endY="64.2365"
+                    android:startY="57.944"
+                    android:endX="70.086"
+                    android:endY="84.444"
                     android:type="linear">
                     <item android:offset="0" android:color="#FF8D6DF1" />
                     <item android:offset="1" android:color="#FF2063E8" />
