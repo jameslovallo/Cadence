@@ -100,6 +100,34 @@ class ScheduleEditorLogicTest {
   }
 
   @Test
+  fun `selected calendar for an existing event honors a newly picked editable calendar`() {
+    val event = CalendarEvent(
+      id = 5L,
+      calendarId = 2L,
+      calendarName = "Work",
+      title = "Sync",
+      description = "",
+      location = "",
+      startMillis = 0L,
+      endMillis = 0L,
+      allDay = false,
+      colorInt = 1,
+      googleCalendarId = "work@example.com",
+    )
+    val work = CalendarAccountInfo(id = 2L, displayName = "Work", accountName = "", colorInt = 1, googleCalendarId = "work@example.com")
+    val personal = CalendarAccountInfo(id = 3L, displayName = "Personal", accountName = "", colorInt = 2, googleCalendarId = "personal@example.com")
+    val editable = listOf(work, personal)
+    assertEquals(
+      work,
+      resolveSelectedCalendar(event, editable, editable, selectedCalendarId = 2L),
+    )
+    assertEquals(
+      personal,
+      resolveSelectedCalendar(event, editable, editable, selectedCalendarId = 3L),
+    )
+  }
+
+  @Test
   fun `event target calendar prefers selection then first editable`() {
     val first = CalendarAccountInfo(id = 1L, displayName = "One", accountName = "", colorInt = 1)
     val second = CalendarAccountInfo(id = 2L, displayName = "Two", accountName = "", colorInt = 2)
@@ -315,6 +343,48 @@ class ScheduleEditorLogicTest {
       recurrenceRule = null,
     )
     assertEquals("America/New_York", timedUpdate.timeZoneId)
+  }
+
+  @Test
+  fun `building an existing event for a new calendar updates its calendar assignment`() {
+    val existing = CalendarEvent(
+      id = 42L,
+      calendarId = 2L,
+      calendarName = "Work",
+      title = "Old",
+      description = "",
+      location = "",
+      startMillis = 1L,
+      endMillis = 2L,
+      allDay = false,
+      colorInt = 0xFF112233.toInt(),
+      googleCalendarId = "work@example.com",
+      googleEventId = "g-42",
+    )
+    val target = CalendarAccountInfo(
+      id = 3L,
+      displayName = "Personal",
+      accountName = "Google Calendar",
+      colorInt = 0xFF039BE5.toInt(),
+      googleCalendarId = "personal@example.com",
+    )
+    val updated = buildSavedEvent(
+      event = existing,
+      targetCalendar = target,
+      title = "New",
+      notes = "",
+      location = "",
+      timeRange = ScheduleTimeRange(startMillis = 100L, endMillis = 200L),
+      allDay = false,
+      attendees = emptyList(),
+      recurrenceRule = null,
+    )
+    assertEquals(42L, updated.id)
+    assertEquals("g-42", updated.googleEventId)
+    assertEquals(3L, updated.calendarId)
+    assertEquals("Personal", updated.calendarName)
+    assertEquals("personal@example.com", updated.googleCalendarId)
+    assertEquals(target.colorInt, updated.colorInt)
   }
 
   @Test

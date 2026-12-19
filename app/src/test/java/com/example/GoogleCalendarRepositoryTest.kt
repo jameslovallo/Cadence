@@ -234,6 +234,68 @@ class GoogleCalendarRepositoryTest {
   }
 
   @Test
+  fun `moving an event to another calendar calls move before patching the destination`() = runBlocking {
+    val requests = Collections.synchronizedList(mutableListOf<Request>())
+    val client = OkHttpClient.Builder()
+      .addInterceptor { chain ->
+        val request = chain.request()
+        requests.add(request)
+        Response.Builder()
+          .request(request)
+          .protocol(Protocol.HTTP_1_1)
+          .code(200)
+          .message("OK")
+          .body("{}".toResponseBody(JSON_MEDIA_TYPE))
+          .build()
+      }
+      .build()
+    val repository = RestGoogleCalendarRepository(
+      smartActionExtractor = SmartActionExtractor(NoOpContactMatcher, NoOpSystemEntityClassifier),
+      client = client,
+    )
+    repository.setAccessToken("calendar-token")
+    val event = CalendarEvent(
+      id = 100L,
+      calendarId = 200L,
+      calendarName = "Work",
+      title = "Planning",
+      description = "",
+      location = "",
+      startMillis = 1_000L,
+      endMillis = 2_000L,
+      allDay = false,
+      colorInt = 0,
+      googleCalendarId = "work@example.com",
+      googleEventId = "event-123",
+    )
+    val updatedEvent = event.copy(
+      calendarId = 300L,
+      calendarName = "Personal",
+      googleCalendarId = "personal@example.com",
+      title = "Moved planning",
+    )
+
+    repository.updateEvent(event, updatedEvent)
+
+    assertEquals(2, requests.size)
+    val moveRequest = requests[0]
+    assertEquals("POST", moveRequest.method)
+    assertEquals("work@example.com", moveRequest.url.pathSegments[3])
+    assertEquals("event-123", moveRequest.url.pathSegments[5])
+    assertEquals("move", moveRequest.url.pathSegments[6])
+    assertEquals("personal@example.com", moveRequest.url.queryParameter("destination"))
+    assertEquals("all", moveRequest.url.queryParameter("sendUpdates"))
+    val patchRequest = requests[1]
+    assertEquals("PATCH", patchRequest.method)
+    assertEquals("personal@example.com", patchRequest.url.pathSegments[3])
+    assertEquals("event-123", patchRequest.url.pathSegments.last())
+    assertEquals("all", patchRequest.url.queryParameter("sendUpdates"))
+    val buffer = Buffer()
+    patchRequest.body!!.writeTo(buffer)
+    assertEquals("Moved planning", JSONObject(buffer.readUtf8()).getString("summary"))
+  }
+
+  @Test
   fun `clearing event recurrence sends an empty recurrence array`() = runBlocking {
     val requests = Collections.synchronizedList(mutableListOf<Request>())
     val client = OkHttpClient.Builder()

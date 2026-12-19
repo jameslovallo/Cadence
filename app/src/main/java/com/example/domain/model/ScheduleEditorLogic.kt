@@ -63,6 +63,7 @@ fun resolveSelectedCalendar(
   selectedCalendarId: Long?,
 ): CalendarAccountInfo? {
   if (event != null) {
+    orderedEditableCalendars.firstOrNull { it.id == selectedCalendarId }?.let { return it }
     return calendars.firstOrNull { it.id == event.calendarId }
       ?: CalendarAccountInfo(
         id = event.calendarId,
@@ -163,6 +164,9 @@ fun buildSavedEvent(
     googleCalendarId = targetCalendar?.googleCalendarId,
   )
   return baseEvent.copy(
+    calendarId = targetCalendar?.id ?: baseEvent.calendarId,
+    calendarName = targetCalendar?.displayName ?: baseEvent.calendarName,
+    googleCalendarId = if (targetCalendar != null) targetCalendar.googleCalendarId else baseEvent.googleCalendarId,
     title = title.trim(),
     description = notes.trim(),
     location = location.trim(),

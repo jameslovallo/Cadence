@@ -138,7 +138,7 @@ internal fun ScheduleEditorHeaderSection(
               }
             }
           } else {
-            val canChangeCalendar = event == null && orderedEditableCalendars.isNotEmpty()
+            val canChangeCalendar = isEventEditable && orderedEditableCalendars.isNotEmpty()
             val displayCalendarName = selectedCalendar?.displayName ?: "Calendar"
             val displayCalendarAccent = rememberEventAccentColor(selectedCalendar?.colorInt ?: 0)
             Box {

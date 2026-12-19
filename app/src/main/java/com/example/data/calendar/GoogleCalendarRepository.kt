@@ -450,18 +450,26 @@ class RestGoogleCalendarRepository(
       val token = accessToken ?: throw GoogleCalendarAuthorizationException(
         "Connect Google Calendar to edit events.",
       )
-      val calendarId = event.googleCalendarId
+      val sourceCalendarId = event.googleCalendarId
         ?: throw IllegalArgumentException("This event does not have a Google Calendar ID.")
       val eventId = event.googleEventId
         ?: throw IllegalArgumentException("This event does not have a Google event ID.")
+      val destinationCalendarId = updatedEvent.googleCalendarId
+        ?.takeIf { it.isNotBlank() && it != sourceCalendarId }
+      val targetCalendarId = destinationCalendarId ?: sourceCalendarId
+      val targetEventId = if (destinationCalendarId != null) {
+        moveEvent(token, sourceCalendarId, eventId, destinationCalendarId)
+      } else {
+        eventId
+      }
       val body = buildEventJsonBody(updatedEvent)
       if (updatedEvent.recurrenceRule.isNullOrBlank() && !event.recurrenceRule.isNullOrBlank()) {
         body.put("recurrence", JSONArray())
       }
       val url = EVENTS_BASE_URL.toHttpUrl().newBuilder()
-        .addPathSegment(calendarId)
+        .addPathSegment(targetCalendarId)
         .addPathSegment("events")
-        .addPathSegment(eventId)
+        .addPathSegment(targetEventId)
         .addQueryParameter("sendUpdates", "all")
         .build()
       val request = Request.Builder()
@@ -473,6 +481,32 @@ class RestGoogleCalendarRepository(
         handleMutationError("update event", response)
       }
     }
+
+  private fun moveEvent(
+    token: String,
+    sourceCalendarId: String,
+    eventId: String,
+    destinationCalendarId: String,
+  ): String {
+    val url = EVENTS_BASE_URL.toHttpUrl().newBuilder()
+      .addPathSegment(sourceCalendarId)
+      .addPathSegment("events")
+      .addPathSegment(eventId)
+      .addPathSegment("move")
+      .addQueryParameter("destination", destinationCalendarId)
+      .addQueryParameter("sendUpdates", "all")
+      .build()
+    val request = Request.Builder()
+      .url(url)
+      .header("Authorization", "Bearer $token")
+      .post("{}".toRequestBody(JSON_MEDIA_TYPE))
+      .build()
+    client.newCall(request).execute().use { response ->
+      handleMutationError("move event", response)
+      val responseJson = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
+      return responseJson?.optString("id")?.takeIf { it.isNotBlank() } ?: eventId
+    }
+  }
 
   override suspend fun deleteEvent(event: CalendarEvent) =
     withContext(Dispatchers.IO) {

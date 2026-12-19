@@ -1586,6 +1586,77 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun `editing event allows moving it to another editable calendar`() {
+    val refDate = LocalDate.of(2026, 12, 16)
+    val work = CalendarAccountInfo(
+      id = 2L,
+      displayName = "Work",
+      accountName = "Google Calendar",
+      colorInt = 0xFF7986CB.toInt(),
+      googleCalendarId = "work@example.com",
+      canEdit = true,
+    )
+    val personal = CalendarAccountInfo(
+      id = 3L,
+      displayName = "Personal",
+      accountName = "Google Calendar",
+      colorInt = 0xFF039BE5.toInt(),
+      googleCalendarId = "personal@example.com",
+      canEdit = true,
+    )
+    val event = CalendarEvent(
+      id = 5L,
+      calendarId = work.id,
+      calendarName = work.displayName,
+      title = "Sync",
+      description = "",
+      location = "",
+      startMillis = refDate.atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+      endMillis = refDate.atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+      allDay = false,
+      colorInt = work.colorInt,
+      googleCalendarId = work.googleCalendarId,
+      googleEventId = "g-5",
+    )
+    var savedFrom: CalendarEvent? = null
+    var savedTo: CalendarEvent? = null
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        ScheduleEditorBottomSheet(
+          initialMode = CreationMode.EVENT,
+          isCreatingNew = false,
+          selectedDate = refDate,
+          event = event,
+          calendars = listOf(work, personal),
+          smartActionExtractor = SmartActionExtractor(),
+          onDismiss = {},
+          onSaveEvent = { old, new ->
+            savedFrom = old
+            savedTo = new
+          },
+          onSaveTask = { _, _, _, _, _, _, _ -> },
+          onSaveNewTaskWithSubtasks = { _, _, _, _, _, _, _ -> },
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("editor_calendar_dropdown").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("editor_calendar_option_3").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("event_save_button").performClick()
+    composeTestRule.waitForIdle()
+
+    assertEquals(event, savedFrom)
+    assertEquals(3L, savedTo?.calendarId)
+    assertEquals("Personal", savedTo?.calendarName)
+    assertEquals("personal@example.com", savedTo?.googleCalendarId)
+    assertEquals("g-5", savedTo?.googleEventId)
+  }
+
+  @Test
   fun `subscribed calendar events open read-only and settings offers default calendar fallback only when API lacks primary`() {
     val today = LocalDate.of(2026, 12, 16)
     val subscribedCal = CalendarAccountInfo(
