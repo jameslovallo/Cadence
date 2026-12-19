@@ -71,6 +71,25 @@ Whenever you commit and push changes to the remote repository:
 * **Restraint with Color & Shape:** Do **not** introduce random accent colors, arbitrary corner radii, or bespoke shapes unless there is a clear functional or semantic reason. Stick strictly to the defined `MaterialTheme.colorScheme` and `MaterialTheme.shapes`.
 * **Established Conventions:** Use standard Material 3 navigation patterns, cards, lists, sheets, and dialogs. Prefer familiar, accessible UX patterns over experimental layouts.
 
+### Exact M3 Specs & Token Sources
+The standards are strictly defined — they are just tucked away in the **Specs** and **Color Roles** tabs on the official M3 site rather than in the marketing overview.
+* **Color Roles & Surfaces:** `m3.material.io/styles/color/roles` — Defines exactly which surface tone goes where, pairing rules (`on-*` colors), and contrast guarantees.
+* **Component Specs (Buttons, Cards, etc.):** Every component page on `m3.material.io/components` has a **Specs** tab (e.g., `m3.material.io/components/buttons/specs`) with exact token mappings (e.g., `md.comp.filled-button.container.color`).
+* **Compose Implementation:** [developer.android.com/develop/ui/compose/designsystems/material3](https://developer.android.com/develop/ui/compose/designsystems/material3) — Maps those M3 tokens directly to `MaterialTheme.colorScheme`.
+* **Figma M3 Design Kit:** The quickest way to inspect exact token assignments visually by clicking into any standard component.
+
+### M3 Surface & Button Color Role Cheat Sheet
+| Element | Standard Color Role | Notes |
+|---|---|---|
+| App Background | `surface` | The base canvas (replaces the old `background` role) |
+| Cards / Grouped Lists | `surfaceContainerLow` to `surfaceContainerHigh` | Replaces elevation overlays (+1 to +5). Use Low for standard cards on a surface, Lowest for bright contrast (like white cards in light mode), and High/Highest for dialogs, sheets, or active states. |
+| Nav Bars / Top App Bar | `surfaceContainer` | Separates chrome from the surface scrolling body |
+| Primary CTA Button | `primary` (with `onPrimary` text) | Filled button; limit to one per view |
+| Secondary / Tonal Button | `secondaryContainer` (`onSecondaryContainer`) | Filled tonal button for medium emphasis |
+| Outlined / Text Button | `outline` / `primary` text | Lowest emphasis actions |
+
+*Note:* M3 Expressive expands shape morphing, motion, and typography freedom, which makes it look wild, but the underlying surface container and button color token rules remain strict.
+
 ### Layout Consistency
 * **Unified Screen Headers:** **All screens must share the same basic header layout** (e.g., a standardized `AppTopBar` composable utilizing `TopAppBar` / `CenterAlignedTopAppBar` with consistent padding, title typography, and navigation/action icon placement) unless a specific feature explicitly requires a different pattern (such as a full-screen media viewer or collapsible search bar).
 * **Alignment & Spacing:** Enforce consistent screen margins (e.g., `16.dp` horizontal padding) and standard spacing tokens across all views.
@@ -94,6 +113,7 @@ Whenever you commit and push changes to the remote repository:
 Before concluding any task, verify:
 - [ ] All code follows Kotlin idioms and separates ViewModel logic from Compose UI.
 - [ ] UI components are modular, use M3 Expressive conventions, share the standard screen header, and use official icons.
+- [ ] Colors follow the exact M3 color-role mappings in section 5 (`surface` background, `surfaceContainer*` for chrome/cards, `primary`/`secondaryContainer`/`outline` for buttons).
 - [ ] Gradle `signingConfigs` (`KEYSTORE_PATH`, `STORE_PASSWORD`, `KEY_PASSWORD`, alias `upload`) and versioning hooks remain intact.
 - [ ] `libs.versions.toml` and build configurations align between local Windows and GitHub Actions.
 - [ ] Local unit tests (`.\gradlew.bat :app:testDebugUnitTest`) pass on Windows.
