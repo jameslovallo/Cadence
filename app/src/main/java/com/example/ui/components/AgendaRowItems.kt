@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -173,33 +174,40 @@ fun EventAgendaRow(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     // Solid calendar color circle matching the rendered check circle in task rows
-    // (RadioButtonUnchecked draws a 20/24-scale circle inside its 22.dp icon box ≈ 18.dp)
+    // (RadioButtonUnchecked draws a 20/24-scale circle inside its 22.dp icon box ≈ 18.dp).
+    // Keep the 48.dp leading slot, but align the visible icon with the row start so it sits
+    // flush with the day heading edge.
     Box(
       modifier = Modifier.size(48.dp),
-      contentAlignment = Alignment.Center,
+      contentAlignment = Alignment.CenterStart,
     ) {
-      val emoji = titlePresentation.emoji
-      if (emoji != null) {
-        Text(
-          text = emoji,
-          fontSize = 20.sp,
-          modifier = Modifier
-            .alpha(if (event.isCancelled) 0.45f else 1f)
-            .testTag("event_indicator_${event.id}_${multiDayPosition.name.lowercase()}"),
-        )
-      } else {
-        val indicatorColor = if (event.isCancelled) {
-          accentColor.copy(alpha = 0.45f)
+      Box(
+        modifier = Modifier.size(22.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        val emoji = titlePresentation.emoji
+        if (emoji != null) {
+          Text(
+            text = emoji,
+            fontSize = 20.sp,
+            modifier = Modifier
+              .alpha(if (event.isCancelled) 0.45f else 1f)
+              .testTag("event_indicator_${event.id}_${multiDayPosition.name.lowercase()}"),
+          )
         } else {
-          accentColor
+          val indicatorColor = if (event.isCancelled) {
+            accentColor.copy(alpha = 0.45f)
+          } else {
+            accentColor
+          }
+          Box(
+            modifier = Modifier
+              .size(18.dp)
+              .clip(CircleShape)
+              .background(indicatorColor)
+              .testTag("event_indicator_${event.id}_${multiDayPosition.name.lowercase()}"),
+          )
         }
-        Box(
-          modifier = Modifier
-            .size(18.dp)
-            .clip(CircleShape)
-            .background(indicatorColor)
-            .testTag("event_indicator_${event.id}_${multiDayPosition.name.lowercase()}"),
-        )
       }
     }
 
@@ -365,6 +373,8 @@ fun TaskAgendaRow(
   val primaryActions = task.smartActions.take(2)
   val formatter = if (use24HourFormat) TIME_24H else TIME_12H
   // Primary task title starts at 48.dp, the width of the checkbox touch target.
+  // The primary checkbox icon aligns to the row start inside its 48.dp touch target so its
+  // visible circle sits flush with the day heading edge while the tap target stays full size.
   // For subtasks, an 18.dp checkbox icon centered in a 48.dp touch target starts 15.dp inside
   // the IconButton, so start padding of 33.dp places its circle left edge cleanly at 48.dp.
   val startPadding = if (isSubtask) 33.dp else 0.dp
@@ -387,22 +397,27 @@ fun TaskAgendaRow(
         .size(48.dp)
         .testTag("task_checkbox_${task.id}"),
     ) {
-      Icon(
-        imageVector = if (task.isCompleted) {
-          Icons.Filled.CheckCircle
-        } else {
-          Icons.Outlined.RadioButtonUnchecked
-        },
-        contentDescription = if (task.isCompleted) "Mark task incomplete" else "Complete task",
-        tint = if (task.isCompleted) {
-          MaterialTheme.colorScheme.tertiary
-        } else {
-          MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        modifier = Modifier
-          .size(checkboxIconSize)
-          .testTag("task_checkbox_icon_${task.id}"),
-      )
+      Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = if (isSubtask) Alignment.Center else Alignment.CenterStart,
+      ) {
+        Icon(
+          imageVector = if (task.isCompleted) {
+            Icons.Filled.CheckCircle
+          } else {
+            Icons.Outlined.RadioButtonUnchecked
+          },
+          contentDescription = if (task.isCompleted) "Mark task incomplete" else "Complete task",
+          tint = if (task.isCompleted) {
+            MaterialTheme.colorScheme.tertiary
+          } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+          },
+          modifier = Modifier
+            .size(checkboxIconSize)
+            .testTag("task_checkbox_icon_${task.id}"),
+        )
+      }
     }
 
     Column(modifier = Modifier.weight(1f)) {
