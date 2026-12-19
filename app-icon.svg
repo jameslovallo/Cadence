@@ -10,7 +10,7 @@
     </linearGradient>
   </defs>
   <rect width="1024" height="1024" fill="#FFFFFF" />
-  <g transform="translate(128 128) scale(0.75)">
+  <g transform="translate(108.8 108.8) scale(0.7875)">
     <circle cx="256" cy="392.5" r="70.5" fill="#8C6CF0" />
     <rect x="397" y="322" width="456" height="142" rx="71" fill="url(#bar-gradient-top)" />
     <path d="M199 633 L243 677 L337 583" fill="none" stroke="#8C6CF0" stroke-width="44" stroke-linecap="round" stroke-linejoin="round" />

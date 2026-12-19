@@ -6,12 +6,12 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <!-- Checklist icon: circle, two gradient bars and a check mark.
-         Scaled to 75% around the 108x108 canvas center. -->
+         Scaled to 78.75% around the 108x108 canvas center. -->
     <group
-        android:scaleX="0.75"
-        android:scaleY="0.75"
-        android:translateX="13.5"
-        android:translateY="13.5">
+        android:scaleX="0.7875"
+        android:scaleY="0.7875"
+        android:translateX="11.475"
+        android:translateY="11.475">
         <path
             android:fillColor="#FF8C6CF0"
             android:pathData="M24.842,43.631 a6.248,6.248 0 1,0 12.496,0 a6.248,6.248 0 1,0 -12.496,0 Z" />
