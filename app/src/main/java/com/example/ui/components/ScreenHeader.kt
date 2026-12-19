@@ -23,8 +23,8 @@ import com.example.ui.theme.CadenceTheme
  * Shared top app bar for all screens.
  *
  * Screens apply their own status bar insets and horizontal margins, so the bar itself adds no
- * window insets. The title box has a fixed height and offset so the title aligns with the
- * established screen content margin on every screen, including the month toggle button.
+ * window insets. The title box offsets the built-in 16.dp TopAppBar title inset so the title
+ * aligns with the screen content margin on every page, including the month toggle button.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -37,7 +37,7 @@ fun ScreenHeader(
     title = {
       Box(
         modifier = Modifier
-          .offset(x = (-6).dp)
+          .offset(x = (-16).dp)
           .height(40.dp)
           .testTag("screen_title_box"),
         contentAlignment = Alignment.CenterStart,
