@@ -168,7 +168,7 @@ fun EventAgendaRow(
       .clip(MaterialTheme.shapes.medium)
       .background(rowBg)
       .clickable(onClick = onClick)
-      .padding(start = 2.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
+      .padding(vertical = 6.dp)
       .testTag("event_row_${event.id}"),
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -364,10 +364,10 @@ fun TaskAgendaRow(
 
   val primaryActions = task.smartActions.take(2)
   val formatter = if (use24HourFormat) TIME_24H else TIME_12H
-  // Primary task title starts at 2.dp + 48.dp = 50.dp.
+  // Primary task title starts at 48.dp, the width of the checkbox touch target.
   // For subtasks, an 18.dp checkbox icon centered in a 48.dp touch target starts 15.dp inside
-  // the IconButton, so start padding of 35.dp places its circle left edge cleanly at 50.dp.
-  val startPadding = if (isSubtask) 35.dp else 2.dp
+  // the IconButton, so start padding of 33.dp places its circle left edge cleanly at 48.dp.
+  val startPadding = if (isSubtask) 33.dp else 0.dp
   val verticalPadding = if (isSubtask) 0.dp else 6.dp
   val checkboxIconSize = if (isSubtask) 18.dp else 22.dp
 
@@ -377,7 +377,7 @@ fun TaskAgendaRow(
       .clip(MaterialTheme.shapes.medium)
       .background(rowBg)
       .clickable(onClick = onClick)
-      .padding(start = startPadding, end = 12.dp, top = verticalPadding, bottom = verticalPadding)
+      .padding(start = startPadding, top = verticalPadding, bottom = verticalPadding)
       .testTag("task_row_${task.id}"),
     verticalAlignment = Alignment.CenterVertically,
   ) {
