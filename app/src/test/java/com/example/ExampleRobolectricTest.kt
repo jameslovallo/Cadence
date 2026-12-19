@@ -2059,7 +2059,7 @@ class ExampleRobolectricTest {
         dueTime = LocalTime.of(20, 0),
         recurrenceRule = "Daily",
         lastCompletedDate = today,
-        lastFailedDate = today.minusDays(5),
+        streakCount = 5,
       ),
     )
     val parsed = com.example.domain.model.TaskNotesCodec.parse(rawNotes)
@@ -2074,7 +2074,7 @@ class ExampleRobolectricTest {
       createdAtMillis = 1L,
       recurrenceRule = parsed.metadata.recurrenceRule,
       lastCompletedDate = parsed.metadata.lastCompletedDate,
-      lastFailedDate = parsed.metadata.lastFailedDate,
+      streakCount = parsed.metadata.streakCount,
       remoteTaskId = "gt_801",
       remoteListId = "list_personal",
     )
@@ -2134,7 +2134,7 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("task_editor_notes_input")
       .assertIsDisplayed()
       .assert(hasText("Read 20 pages"))
-    composeTestRule.onNodeWithText("cadence-metadata", substring = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("Completed: 2026-12-14", substring = true).assertDoesNotExist()
   }
 
   @Test

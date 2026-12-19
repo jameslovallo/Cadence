@@ -54,7 +54,7 @@ class GoogleTaskCacheTest {
         remotePosition = "00000000000000000001",
         recurrenceRule = "FREQ=WEEKLY",
         lastCompletedDate = LocalDate.of(2026, 12, 14),
-        lastFailedDate = LocalDate.of(2026, 12, 13),
+        streakCount = 5,
       )
       dao.replaceSnapshot(
         tasks = listOf(GoogleTaskCacheEntity.fromDomain(task)),

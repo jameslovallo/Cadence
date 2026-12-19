@@ -29,7 +29,7 @@ data class GoogleTaskCacheEntity(
   val remotePosition: String?,
   val recurrenceRule: String?,
   val lastCompletedDateEpochDay: Long?,
-  val lastFailedDateEpochDay: Long?,
+  val streakCount: Int,
 ) {
   fun toDomain(smartActionExtractor: SmartActionExtractor): TaskItem =
     TaskItem(
@@ -49,7 +49,7 @@ data class GoogleTaskCacheEntity(
       remotePosition = remotePosition,
       recurrenceRule = recurrenceRule,
       lastCompletedDate = lastCompletedDateEpochDay?.let { LocalDate.ofEpochDay(it) },
-      lastFailedDate = lastFailedDateEpochDay?.let { LocalDate.ofEpochDay(it) },
+      streakCount = streakCount,
     )
 
   companion object {
@@ -71,7 +71,7 @@ data class GoogleTaskCacheEntity(
         remotePosition = task.remotePosition,
         recurrenceRule = task.recurrenceRule,
         lastCompletedDateEpochDay = task.lastCompletedDate?.toEpochDay(),
-        lastFailedDateEpochDay = task.lastFailedDate?.toEpochDay(),
+        streakCount = task.streakCount,
       )
     }
   }

@@ -252,7 +252,7 @@ data class TaskItem(
   val subtasks: List<TaskItem> = emptyList(),
   val recurrenceRule: String? = null,
   val lastCompletedDate: LocalDate? = null,
-  val lastFailedDate: LocalDate? = null,
+  val streakCount: Int = 0,
 ) {
   val isGoogleTask: Boolean get() = remoteTaskId != null
   val isSubtask: Boolean get() = parentTaskId != null || remoteParentTaskId != null

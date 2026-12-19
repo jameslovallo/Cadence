@@ -170,7 +170,7 @@ class RestGoogleTasksRepository(
                         remotePosition = position,
                         recurrenceRule = recurrenceRule,
                         lastCompletedDate = parsedNotes.metadata.lastCompletedDate,
-                        lastFailedDate = parsedNotes.metadata.lastFailedDate,
+                        streakCount = parsedNotes.metadata.streakCount,
                       )
                     )
                   }
@@ -307,7 +307,7 @@ class RestGoogleTasksRepository(
           remotePosition = obj.optString("position", "").ifBlank { null },
           recurrenceRule = parsedNotes.metadata.recurrenceRule,
           lastCompletedDate = parsedNotes.metadata.lastCompletedDate,
-          lastFailedDate = parsedNotes.metadata.lastFailedDate,
+          streakCount = parsedNotes.metadata.streakCount,
         )
       }
     }
@@ -370,7 +370,7 @@ class RestGoogleTasksRepository(
           remotePosition = obj.optString("position", "").ifBlank { null },
           recurrenceRule = parsedNotes.metadata.recurrenceRule,
           lastCompletedDate = parsedNotes.metadata.lastCompletedDate,
-          lastFailedDate = parsedNotes.metadata.lastFailedDate,
+          streakCount = parsedNotes.metadata.streakCount,
         )
       }
     }

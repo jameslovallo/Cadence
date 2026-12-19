@@ -430,7 +430,7 @@ fun TaskAgendaRow(
         computeDailyStreak(
           recurrenceRule = task.recurrenceRule,
           lastCompletedDate = task.lastCompletedDate,
-          lastFailedDate = task.lastFailedDate,
+          streakCount = task.streakCount,
           today = today,
         )
       } else {

@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     GoogleTaskListCacheEntity::class,
     CalendarAccountEntity::class,
   ],
-  version = 12,
+  version = 13,
   exportSchema = false,
 )
 abstract class CadenceDatabase : RoomDatabase() {
@@ -47,6 +47,7 @@ abstract class CadenceDatabase : RoomDatabase() {
           MIGRATION_9_10,
           MIGRATION_10_11,
           MIGRATION_11_12,
+          MIGRATION_12_13,
         ).build().also { instance = it }
       }
     }
@@ -131,7 +132,7 @@ abstract class CadenceDatabase : RoomDatabase() {
             `remotePosition` TEXT,
             `recurrenceRule` TEXT,
             `lastCompletedDateEpochDay` INTEGER,
-            `lastFailedDateEpochDay` INTEGER,
+            `streakCount` INTEGER NOT NULL,
             PRIMARY KEY(`remoteListId`, `remoteTaskId`)
           )""".trimIndent()
         )
@@ -184,6 +185,32 @@ abstract class CadenceDatabase : RoomDatabase() {
         db.execSQL("ALTER TABLE `calendar_events` ADD COLUMN `selfAttendeeEmail` TEXT DEFAULT NULL")
         db.execSQL("ALTER TABLE `calendar_events` ADD COLUMN `selfResponseStatus` TEXT DEFAULT NULL")
         db.execSQL("ALTER TABLE `calendar_events` ADD COLUMN `attendeeResponseStatusesJson` TEXT NOT NULL DEFAULT '{}'")
+      }
+    }
+
+    private val MIGRATION_12_13 = object : Migration(12, 13) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP TABLE IF EXISTS `google_task_cache`")
+        db.execSQL(
+          """CREATE TABLE IF NOT EXISTS `google_task_cache` (
+            `remoteListId` TEXT NOT NULL,
+            `remoteTaskId` TEXT NOT NULL,
+            `title` TEXT NOT NULL,
+            `notes` TEXT NOT NULL,
+            `dueDateEpochDay` INTEGER,
+            `dueTimeSecondOfDay` INTEGER,
+            `isCompleted` INTEGER NOT NULL,
+            `listName` TEXT NOT NULL,
+            `createdAtMillis` INTEGER NOT NULL,
+            `remoteWebLink` TEXT,
+            `remoteParentTaskId` TEXT,
+            `remotePosition` TEXT,
+            `recurrenceRule` TEXT,
+            `lastCompletedDateEpochDay` INTEGER,
+            `streakCount` INTEGER NOT NULL,
+            PRIMARY KEY(`remoteListId`, `remoteTaskId`)
+          )""".trimIndent()
+        )
       }
     }
   }

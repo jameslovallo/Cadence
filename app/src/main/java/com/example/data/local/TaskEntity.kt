@@ -39,7 +39,7 @@ data class TaskEntity(
       parentTaskId = parentTaskId,
       recurrenceRule = recurrenceRule ?: parsed.metadata.recurrenceRule,
       lastCompletedDate = parsed.metadata.lastCompletedDate,
-      lastFailedDate = parsed.metadata.lastFailedDate,
+      streakCount = parsed.metadata.streakCount,
     )
   }
 

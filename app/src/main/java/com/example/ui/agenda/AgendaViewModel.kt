@@ -20,7 +20,7 @@ import com.example.domain.model.TaskNotesCodec
 import com.example.domain.model.TaskNotesMetadata
 import com.example.domain.model.isDailyRecurrence
 import com.example.domain.model.shouldIgnoreCalendarEvent
-import com.example.domain.model.updateDailyStreakDates
+import com.example.domain.model.updateDailyStreak
 import com.example.domain.parser.SmartActionExtractor
 import java.time.Instant
 import java.time.LocalDate
@@ -173,7 +173,7 @@ class AgendaViewModel(
           dueTime = rawTask.dueTime ?: parsed.metadata.dueTime ?: persistedDueTime,
           recurrenceRule = rawTask.recurrenceRule ?: parsed.metadata.recurrenceRule,
           lastCompletedDate = rawTask.lastCompletedDate ?: parsed.metadata.lastCompletedDate,
-          lastFailedDate = rawTask.lastFailedDate ?: parsed.metadata.lastFailedDate,
+          streakCount = rawTask.streakCount.takeIf { it > 0 } ?: parsed.metadata.streakCount,
         )
         if (state.hasContactsPermission) {
           cleanTask.copy(smartActions = smartActionExtractor.extractForTask(cleanTask.title, cleanTask.notes))
@@ -1142,7 +1142,7 @@ class AgendaViewModel(
       dueTime = newDueTime,
       recurrenceRule = task.recurrenceRule,
       lastCompletedDate = task.lastCompletedDate,
-      lastFailedDate = task.lastFailedDate,
+      streakCount = task.streakCount,
     )
     val composedNotes = TaskNotesCodec.compose(cleanUserNotes, metadata)
     viewModelScope.launch {
@@ -1337,7 +1337,7 @@ class AgendaViewModel(
         dueTime = dueTime,
         recurrenceRule = recurrenceRule,
         lastCompletedDate = existing?.lastCompletedDate,
-        lastFailedDate = existing?.lastFailedDate,
+        streakCount = existing?.streakCount ?: 0,
       )
       val composedNotes = TaskNotesCodec.compose(cleanUserNotes, metadata)
 
@@ -1525,7 +1525,7 @@ class AgendaViewModel(
           parentTaskId = existing?.parentTaskId ?: internalState.value.editingTask?.parentTaskId,
           recurrenceRule = recurrenceRule,
           lastCompletedDate = existing?.lastCompletedDate,
-          lastFailedDate = existing?.lastFailedDate,
+          streakCount = existing?.streakCount ?: 0,
         )
       )
       closeTaskEditor()
@@ -1689,10 +1689,10 @@ class AgendaViewModel(
     viewModelScope.launch {
       val today = LocalDate.now()
       val targetCompleted = !task.isCompleted
-      val (nextLastCompleted, nextLastFailed) = updateDailyStreakDates(
+      val (nextLastCompleted, nextStreakCount) = updateDailyStreak(
         recurrenceRule = task.recurrenceRule,
         previousLastCompleted = task.lastCompletedDate,
-        previousLastFailed = task.lastFailedDate,
+        previousStreakCount = task.streakCount,
         targetCompleted = targetCompleted,
         today = today,
       )
@@ -1713,7 +1713,7 @@ class AgendaViewModel(
                 existing.copy(
                   isCompleted = targetCompleted,
                   lastCompletedDate = nextLastCompleted,
-                  lastFailedDate = nextLastFailed,
+                  streakCount = nextStreakCount,
                 )
               } else {
                 existing
@@ -1726,7 +1726,7 @@ class AgendaViewModel(
             dueTime = task.dueTime,
             recurrenceRule = task.recurrenceRule,
             lastCompletedDate = nextLastCompleted,
-            lastFailedDate = nextLastFailed,
+            streakCount = nextStreakCount,
           )
           googleTasksRepository.updateTask(
             accessToken = token,
@@ -1750,7 +1750,7 @@ class AgendaViewModel(
                   existing.copy(
                     isCompleted = task.isCompleted,
                     lastCompletedDate = task.lastCompletedDate,
-                    lastFailedDate = task.lastFailedDate,
+                    streakCount = task.streakCount,
                   )
                 } else {
                   existing
@@ -1765,7 +1765,7 @@ class AgendaViewModel(
             task.copy(
               isCompleted = targetCompleted,
               lastCompletedDate = nextLastCompleted,
-              lastFailedDate = nextLastFailed,
+              streakCount = nextStreakCount,
             )
           )
         } else {
