@@ -1,19 +1,18 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -23,37 +22,39 @@ import com.example.ui.theme.CadenceTheme
  * Shared top app bar for all screens.
  *
  * Screens apply their own status bar insets and horizontal margins, so the bar itself adds no
- * window insets. The title box offsets the built-in 16.dp TopAppBar title inset so the title
- * aligns with the screen content margin on every page, including the month toggle button.
+ * window insets. The title starts at the screen content margin. The actions row is shifted into
+ * the right screen margin so the rightmost icon glyph aligns with the same margin while its 48.dp
+ * tap target stays on screen.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScreenHeader(
   title: @Composable () -> Unit,
   modifier: Modifier = Modifier,
   actions: @Composable () -> Unit = {},
 ) {
-  TopAppBar(
-    title = {
-      Box(
-        modifier = Modifier
-          .offset(x = (-16).dp)
-          .height(40.dp)
-          .testTag("screen_title_box"),
-        contentAlignment = Alignment.CenterStart,
+  Row(
+    modifier = modifier
+      .fillMaxWidth()
+      .height(64.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(
+      modifier = Modifier
+        .weight(1f)
+        .height(40.dp)
+        .testTag("screen_title_box"),
+      contentAlignment = Alignment.CenterStart,
+    ) {
+      title()
+    }
+    Box(modifier = Modifier.offset(x = 12.dp)) {
+      CompositionLocalProvider(
+        LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
       ) {
-        title()
+        actions()
       }
-    },
-    actions = { actions() },
-    windowInsets = WindowInsets(0, 0, 0, 0),
-    colors = TopAppBarDefaults.topAppBarColors(
-      containerColor = Color.Transparent,
-      titleContentColor = MaterialTheme.colorScheme.onSurface,
-      actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    ),
-    modifier = modifier,
-  )
+    }
+  }
 }
 
 @Composable
