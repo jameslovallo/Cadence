@@ -41,8 +41,10 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.GoogleCalendarColors
@@ -62,6 +65,7 @@ import com.example.domain.model.TaskNotesCodec
 import com.example.domain.model.computeDailyStreak
 import com.example.domain.model.formatRecurrenceLabel
 import com.example.domain.model.isDailyRecurrence
+import com.example.domain.model.presentEventTitle
 import com.example.ui.theme.CadenceTheme
 import com.example.ui.theme.rememberEventAccentColor
 import java.time.Instant
@@ -139,6 +143,7 @@ fun EventAgendaRow(
   onDeclineInvitation: (() -> Unit)? = null,
 ) {
   val accentColor = rememberEventAccentColor(event.colorInt)
+  val titlePresentation = remember(event.title) { presentEventTitle(event.title) }
 
   val rowBg by animateColorAsState(
     targetValue = if (isSelected) {
@@ -173,18 +178,29 @@ fun EventAgendaRow(
       modifier = Modifier.size(48.dp),
       contentAlignment = Alignment.Center,
     ) {
-      val indicatorColor = if (event.isCancelled) {
-        accentColor.copy(alpha = 0.45f)
+      val emoji = titlePresentation.emoji
+      if (emoji != null) {
+        Text(
+          text = emoji,
+          fontSize = 20.sp,
+          modifier = Modifier
+            .alpha(if (event.isCancelled) 0.45f else 1f)
+            .testTag("event_indicator_${event.id}_${multiDayPosition.name.lowercase()}"),
+        )
       } else {
-        accentColor
+        val indicatorColor = if (event.isCancelled) {
+          accentColor.copy(alpha = 0.45f)
+        } else {
+          accentColor
+        }
+        Box(
+          modifier = Modifier
+            .size(18.dp)
+            .clip(CircleShape)
+            .background(indicatorColor)
+            .testTag("event_indicator_${event.id}_${multiDayPosition.name.lowercase()}"),
+        )
       }
-      Box(
-        modifier = Modifier
-          .size(18.dp)
-          .clip(CircleShape)
-          .background(indicatorColor)
-          .testTag("event_indicator_${event.id}_${multiDayPosition.name.lowercase()}"),
-      )
     }
 
     Column(modifier = Modifier.weight(1f)) {
@@ -194,7 +210,7 @@ fun EventAgendaRow(
         MaterialTheme.colorScheme.onSurfaceVariant
       }
       Text(
-        text = event.title,
+        text = titlePresentation.title,
         style = MaterialTheme.typography.bodyLarge.copy(
           fontWeight = FontWeight.SemiBold,
           textDecoration = if (event.isCancelled) TextDecoration.LineThrough else TextDecoration.None,

@@ -145,6 +145,95 @@ fun resolveCancelledEventTitle(
   return cleanTitle.ifBlank { "(No title)" } to (isStatusCancelled || hasPrefix)
 }
 
+data class EventTitlePresentation(
+  val emoji: String?,
+  val title: String,
+)
+
+private const val ZERO_WIDTH_JOINER = 0x200D
+private const val COMBINING_ENCLOSING_KEYCAP = 0x20E3
+private const val VARIATION_SELECTOR_16 = 0xFE0F
+private const val TEXT_VARIATION_SELECTOR = 0xFE0E
+private const val REGIONAL_INDICATOR_START = 0x1F1E6
+private const val REGIONAL_INDICATOR_END = 0x1F1FF
+private const val SKIN_TONE_START = 0x1F3FB
+private const val SKIN_TONE_END = 0x1F3FF
+private const val TAG_CHAR_START = 0xE0020
+private const val TAG_CHAR_END = 0xE007F
+
+/**
+ * Splits a leading emoji from an event title.
+ *
+ * When [rawTitle] starts with an emoji, the result contains that emoji and the title with the
+ * emoji and any leading whitespace removed. Otherwise the emoji is null and the title is unchanged.
+ */
+fun presentEventTitle(rawTitle: String): EventTitlePresentation {
+  val withoutLeadingWhitespace = rawTitle.trimStart()
+  val emojiEnd = leadingEmojiEndIndex(withoutLeadingWhitespace)
+  if (emojiEnd == 0) return EventTitlePresentation(emoji = null, title = rawTitle)
+  return EventTitlePresentation(
+    emoji = withoutLeadingWhitespace.substring(0, emojiEnd),
+    title = withoutLeadingWhitespace.substring(emojiEnd).trimStart(),
+  )
+}
+
+private fun leadingEmojiEndIndex(text: String): Int {
+  if (text.isEmpty()) return 0
+  val first = text.codePointAt(0)
+  if (!isEmojiCodePoint(first)) return 0
+  var index = Character.charCount(first)
+
+  if (isRegionalIndicator(first)) {
+    if (index < text.length) {
+      val second = text.codePointAt(index)
+      if (isRegionalIndicator(second)) {
+        index += Character.charCount(second)
+      }
+    }
+    return index
+  }
+
+  while (index < text.length) {
+    val codePoint = text.codePointAt(index)
+    if (isEmojiJoinerOrModifier(codePoint)) {
+      index += Character.charCount(codePoint)
+      continue
+    }
+    if (codePoint == ZERO_WIDTH_JOINER) {
+      val nextIndex = index + Character.charCount(codePoint)
+      if (nextIndex < text.length) {
+        val nextCodePoint = text.codePointAt(nextIndex)
+        if (isEmojiCodePoint(nextCodePoint)) {
+          index = nextIndex + Character.charCount(nextCodePoint)
+          continue
+        }
+      }
+    }
+    break
+  }
+  return index
+}
+
+private fun isRegionalIndicator(codePoint: Int): Boolean =
+  codePoint in REGIONAL_INDICATOR_START..REGIONAL_INDICATOR_END
+
+private fun isEmojiJoinerOrModifier(codePoint: Int): Boolean =
+  codePoint == VARIATION_SELECTOR_16 ||
+    codePoint == TEXT_VARIATION_SELECTOR ||
+    codePoint == COMBINING_ENCLOSING_KEYCAP ||
+    codePoint in SKIN_TONE_START..SKIN_TONE_END ||
+    codePoint in TAG_CHAR_START..TAG_CHAR_END
+
+private fun isEmojiCodePoint(codePoint: Int): Boolean =
+  codePoint in 0x1F000..0x1FAFF ||
+    codePoint in 0x2600..0x27BF ||
+    codePoint in 0x2300..0x23FF ||
+    codePoint in 0x2B00..0x2BFF ||
+    codePoint == 0x3030 ||
+    codePoint == 0x303D ||
+    codePoint == 0x3297 ||
+    codePoint == 0x3299
+
 enum class CreationMode {
   EVENT,
   TASK,
