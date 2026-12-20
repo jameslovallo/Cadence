@@ -60,32 +60,37 @@ fun CreateTaskListBottomSheet(
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 20.dp)
         .padding(bottom = 28.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      Text(
-        text = "New task list",
-        style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-
-      OutlinedTextField(
-        value = name,
-        onValueChange = { name = it },
-        label = { Text("List name") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(
-          capitalization = KeyboardCapitalization.Sentences,
-          imeAction = ImeAction.Done,
-        ),
-        keyboardActions = KeyboardActions(onDone = { submit() }),
-        shape = MaterialTheme.shapes.medium,
+      Column(
         modifier = Modifier
           .fillMaxWidth()
-          .focusRequester(focusRequester)
-          .testTag("new_task_list_name_input"),
-      )
+          .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        Text(
+          text = "New task list",
+          style = MaterialTheme.typography.titleLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+
+        OutlinedTextField(
+          value = name,
+          onValueChange = { name = it },
+          label = { Text("List name") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Sentences,
+            imeAction = ImeAction.Done,
+          ),
+          keyboardActions = KeyboardActions(onDone = { submit() }),
+          shape = MaterialTheme.shapes.medium,
+          modifier = Modifier
+            .fillMaxWidth()
+            .focusRequester(focusRequester)
+            .testTag("new_task_list_name_input"),
+        )
+      }
 
       ModalActionBar(
         onClose = onDismiss,
@@ -130,32 +135,37 @@ fun CreateCalendarBottomSheet(
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 20.dp)
         .padding(bottom = 28.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      Text(
-        text = "New calendar",
-        style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-
-      OutlinedTextField(
-        value = name,
-        onValueChange = { name = it },
-        label = { Text("Calendar name") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(
-          capitalization = KeyboardCapitalization.Sentences,
-          imeAction = ImeAction.Done,
-        ),
-        keyboardActions = KeyboardActions(onDone = { submit() }),
-        shape = MaterialTheme.shapes.medium,
+      Column(
         modifier = Modifier
           .fillMaxWidth()
-          .focusRequester(focusRequester)
-          .testTag("new_calendar_name_input"),
-      )
+          .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        Text(
+          text = "New calendar",
+          style = MaterialTheme.typography.titleLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+
+        OutlinedTextField(
+          value = name,
+          onValueChange = { name = it },
+          label = { Text("Calendar name") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Sentences,
+            imeAction = ImeAction.Done,
+          ),
+          keyboardActions = KeyboardActions(onDone = { submit() }),
+          shape = MaterialTheme.shapes.medium,
+          modifier = Modifier
+            .fillMaxWidth()
+            .focusRequester(focusRequester)
+            .testTag("new_calendar_name_input"),
+        )
+      }
 
       ModalActionBar(
         onClose = onDismiss,

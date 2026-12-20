@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -31,12 +32,15 @@ import com.example.ui.theme.CadenceTheme
 private val MODAL_ACTION_HEIGHT = 48.dp
 private val MODAL_ACTION_CONTENT_PADDING = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
 private val MODAL_ACTION_ICON_SIZE = 18.dp
+private val MODAL_ACTION_HORIZONTAL_PADDING = 16.dp
+private val MODAL_ACTION_TOP_PADDING = 16.dp
 
 /**
  * Shared footer for editing, creating, and renaming modals.
  *
- * Shows a labeled close button on the bottom left. Optional delete and save buttons appear on the
- * bottom right with the same height and padding. Delete uses the theme error color.
+ * Owns the modal content margin so every footer lines up at 16.dp from both sheet edges. Shows a
+ * labeled close button on the bottom left. Optional delete and save buttons appear on the bottom
+ * right with the same height and padding. Delete uses the theme error color.
  */
 @Composable
 fun ModalActionBar(
@@ -54,7 +58,13 @@ fun ModalActionBar(
   saveTestTag: String? = null,
 ) {
   Row(
-    modifier = modifier.fillMaxWidth(),
+    modifier = modifier
+      .fillMaxWidth()
+      .padding(
+        start = MODAL_ACTION_HORIZONTAL_PADDING,
+        end = MODAL_ACTION_HORIZONTAL_PADDING,
+        top = MODAL_ACTION_TOP_PADDING,
+      ),
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
   ) {

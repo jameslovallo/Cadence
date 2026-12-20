@@ -588,7 +588,6 @@ fun ScheduleEditorBottomSheet(
         saveText = if (isSavingEvent) "Saving…" else "Save",
         saveEnabled = title.isNotBlank() && !isSavingEvent,
         saveTestTag = if (isTaskMode) "task_save_button" else "event_save_button",
-        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 16.dp),
       )
     }
   }

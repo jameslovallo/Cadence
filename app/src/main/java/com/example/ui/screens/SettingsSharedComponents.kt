@@ -158,36 +158,41 @@ internal fun RenameNameDialog(
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 20.dp)
         .padding(bottom = 28.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      Text(
-        text = title,
-        style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-      OutlinedTextField(
-        value = name,
-        onValueChange = { name = it },
-        label = { Text(label) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(
-          capitalization = KeyboardCapitalization.Sentences,
-          imeAction = ImeAction.Done,
-        ),
-        keyboardActions = KeyboardActions(onDone = { submit() }),
-        supportingText = if (supportingText != null) {
-          { Text(supportingText) }
-        } else {
-          null
-        },
-        shape = MaterialTheme.shapes.medium,
+      Column(
         modifier = Modifier
           .fillMaxWidth()
-          .focusRequester(focusRequester)
-          .testTag(inputTag),
-      )
+          .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        OutlinedTextField(
+          value = name,
+          onValueChange = { name = it },
+          label = { Text(label) },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Sentences,
+            imeAction = ImeAction.Done,
+          ),
+          keyboardActions = KeyboardActions(onDone = { submit() }),
+          supportingText = if (supportingText != null) {
+            { Text(supportingText) }
+          } else {
+            null
+          },
+          shape = MaterialTheme.shapes.medium,
+          modifier = Modifier
+            .fillMaxWidth()
+            .focusRequester(focusRequester)
+            .testTag(inputTag),
+        )
+      }
       ModalActionBar(
         onClose = onDismiss,
         closeText = "Close",
