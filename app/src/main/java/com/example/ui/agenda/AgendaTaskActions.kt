@@ -606,9 +606,23 @@ open class AgendaTaskActions(
     val remoteTaskId = task.remoteTaskId ?: return
     taskRepository.saveGoogleTaskDueTime(remoteListId, remoteTaskId, task.dueTime)
   }
+  private suspend fun deleteGoogleTasksRemotely(
+    token: String,
+    remoteListId: String,
+    removedTasks: List<TaskItem>,
+  ): List<Pair<TaskItem, Throwable>> {
+    val failures = mutableListOf<Pair<TaskItem, Throwable>>()
+    removedTasks.forEach { removed ->
+      val removedTaskId = removed.remoteTaskId ?: return@forEach
+      googleTasksRepository.deleteTask(token, remoteListId, removedTaskId)
+        .onFailure { error -> failures.add(removed to error) }
+    }
+    return failures
+  }
   fun deleteTask(taskId: Long) {
     viewModelScope.launch {
       val existing = uiState.value.tasks.firstOrNull { it.id == taskId }
+        ?: googleTasksState.value.tasks.firstOrNull { it.id == taskId }
         ?: internalState.value.editingTask?.takeIf { it.id == taskId }
       if (existing != null && existing.isGoogleTask) {
         val remoteTaskId = existing.remoteTaskId
@@ -631,13 +645,14 @@ open class AgendaTaskActions(
             },
           )
         }
-        val deleteResult = googleTasksRepository.deleteTask(token, remoteListId, remoteTaskId)
-        if (deleteResult.isFailure) {
-          val error = deleteResult.exceptionOrNull()
+        val failures = deleteGoogleTasksRemotely(token, remoteListId, removedTasks)
+        if (failures.isNotEmpty()) {
+          val error = failures.first().second
+          val failedTasks = failures.map { it.first }
           googleTasksState.update { syncState ->
             syncState.copy(
-              errorMessage = error?.message ?: "Failed to delete task in Google Tasks.",
-              tasks = syncState.tasks + removedTasks.filterNot { removed ->
+              errorMessage = error.message ?: "Failed to delete task in Google Tasks.",
+              tasks = syncState.tasks + failedTasks.filterNot { removed ->
                 syncState.tasks.any { existingTask ->
                   existingTask.remoteListId == removed.remoteListId &&
                     existingTask.remoteTaskId == removed.remoteTaskId
@@ -686,13 +701,14 @@ open class AgendaTaskActions(
             },
           )
         }
-        val deleteResult = googleTasksRepository.deleteTask(token, remoteListId, remoteTaskId)
-        if (deleteResult.isFailure) {
-          val error = deleteResult.exceptionOrNull()
+        val failures = deleteGoogleTasksRemotely(token, remoteListId, removedTasks)
+        if (failures.isNotEmpty()) {
+          val error = failures.first().second
+          val failedTasks = failures.map { it.first }
           googleTasksState.update { syncState ->
             syncState.copy(
-              errorMessage = error?.message ?: "Failed to delete task in Google Tasks.",
-              tasks = syncState.tasks + removedTasks.filterNot { removed ->
+              errorMessage = error.message ?: "Failed to delete task in Google Tasks.",
+              tasks = syncState.tasks + failedTasks.filterNot { removed ->
                 syncState.tasks.any { existingTask ->
                   existingTask.remoteListId == removed.remoteListId &&
                     existingTask.remoteTaskId == removed.remoteTaskId

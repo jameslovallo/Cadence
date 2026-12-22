@@ -251,7 +251,8 @@ class RestGoogleTasksRepository(
         .delete()
         .build()
       client.newCall(request).execute().use { response ->
-        if (!response.isSuccessful) {
+        // A task that is already gone from Google Tasks counts as deleted.
+        if (!response.isSuccessful && response.code != 404) {
           throw requestError("delete", response.code)
         }
       }

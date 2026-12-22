@@ -565,7 +565,6 @@ private fun TaskListItemRow(
       modifier = modifier,
       isSubtask = isSubtask,
       showListName = false,
-      alignCheckboxUnderDragHandle = true,
     )
   } else {
     val dismissState = rememberSwipeToDismissBoxState(
@@ -610,7 +609,6 @@ private fun TaskListItemRow(
           onSmartAction = onSmartAction,
           isSubtask = isSubtask,
           showListName = false,
-          alignCheckboxUnderDragHandle = true,
         )
       }
     }

@@ -277,14 +277,14 @@ internal fun AgendaStreamList(
             text = "Anytime Tasks",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
           )
           if (unscheduledTasks.isEmpty()) {
             Text(
               text = "Drop here to remove due date",
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(vertical = 6.dp),
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
           }
           unscheduledTasks.forEachIndexed { index, task ->
@@ -292,7 +292,9 @@ internal fun AgendaStreamList(
               HorizontalDivider(
                 thickness = 0.5.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                modifier = Modifier.testTag("anytime_divider_$index"),
+                modifier = Modifier
+                  .padding(horizontal = 16.dp)
+                  .testTag("anytime_divider_$index"),
               )
             }
             val isEditable = isTaskEditable(task, uiState.isGoogleTasksConnected)
@@ -412,6 +414,7 @@ private fun DayAgendaSection(
   ) {
     Row(
       modifier = Modifier
+        .padding(horizontal = 16.dp)
         .fillMaxWidth()
         .padding(vertical = 6.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
@@ -440,7 +443,7 @@ private fun DayAgendaSection(
         text = "Nothing scheduled",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-        modifier = Modifier.padding(vertical = 8.dp),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
       )
     } else {
       agendaItems.forEachIndexed { index, item ->
@@ -448,7 +451,9 @@ private fun DayAgendaSection(
           HorizontalDivider(
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-            modifier = Modifier.testTag("agenda_divider_${date}_$index"),
+            modifier = Modifier
+              .padding(horizontal = 16.dp)
+              .testTag("agenda_divider_${date}_$index"),
           )
         }
         when (item) {
@@ -535,7 +540,7 @@ private fun EmptyAgendaState(
     modifier = Modifier
       .fillMaxWidth()
       .testTag("empty_agenda_card")
-      .padding(vertical = 24.dp),
+      .padding(horizontal = 16.dp, vertical = 24.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
