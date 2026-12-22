@@ -169,7 +169,7 @@ fun EventAgendaRow(
       .clip(MaterialTheme.shapes.medium)
       .background(rowBg)
       .clickable(onClick = onClick)
-      .padding(start = 16.dp, top = 6.dp, bottom = 6.dp)
+      .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)
       .testTag("event_row_${event.id}"),
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -372,10 +372,11 @@ fun TaskAgendaRow(
 
   val primaryActions = task.smartActions.take(2)
   val formatter = if (use24HourFormat) TIME_24H else TIME_12H
-  // Rows draw to the screen edges, so 16.dp start padding keeps the content on the 16.dp
-  // margin. The primary title then starts at 64.dp, the width of the inset plus the 48.dp
-  // checkbox touch target. The primary checkbox icon aligns to the content start so its
-  // visible circle sits flush with the day heading edge while the tap target stays full size.
+  // Rows use 16.dp horizontal padding so the content stays on the 16.dp screen margin and
+  // trailing action buttons end at that margin instead of the screen edge. The primary title
+  // then starts at 64.dp, the width of the inset plus the 48.dp checkbox touch target. The
+  // primary checkbox icon aligns to the content start so its visible circle sits flush with the
+  // day heading edge while the tap target stays full size.
   // For subtasks, an 18.dp checkbox icon centered in a 48.dp touch target starts 15.dp inside
   // the IconButton, so start padding of 49.dp places its circle left edge cleanly at 64.dp.
   val startPadding = if (isSubtask) 49.dp else 16.dp
@@ -388,7 +389,7 @@ fun TaskAgendaRow(
       .clip(MaterialTheme.shapes.medium)
       .background(rowBg)
       .clickable(onClick = onClick)
-      .padding(start = startPadding, top = verticalPadding, bottom = verticalPadding)
+      .padding(start = startPadding, end = 16.dp, top = verticalPadding, bottom = verticalPadding)
       .testTag("task_row_${task.id}"),
     verticalAlignment = Alignment.CenterVertically,
   ) {
