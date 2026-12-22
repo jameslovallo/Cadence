@@ -273,11 +273,11 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("smart_action_nav_1").performClick()
     assertEquals("nav_1", lastAction?.id)
 
-    // Event action buttons should align with the row's right edge (the divider edge),
-    // not overhang it.
+    // Event action buttons should align with the divider edge (16.dp inside the edge-to-edge
+    // row), not touch the screen edge or overhang it.
     val eventRowBounds = composeTestRule.onNodeWithTag("event_row_42").getUnclippedBoundsInRoot()
     val actionButtonBounds = composeTestRule.onNodeWithTag("smart_action_nav_1").getUnclippedBoundsInRoot()
-    assertEquals(eventRowBounds.right.value, actionButtonBounds.right.value, 0.5f)
+    assertEquals(eventRowBounds.right.value - 16f, actionButtonBounds.right.value, 0.5f)
 
     composeTestRule.onNodeWithTag("smart_action_email_1").performClick()
     assertEquals("email_1", lastAction?.id)
