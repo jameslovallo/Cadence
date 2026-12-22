@@ -359,6 +359,7 @@ fun TaskAgendaRow(
   modifier: Modifier = Modifier,
   isSubtask: Boolean = false,
   showListName: Boolean = true,
+  alignCheckboxUnderDragHandle: Boolean = false,
 ) {
   val isOverdue = !task.isCompleted && task.dueDate != null && task.dueDate.isBefore(today)
   val rowBg by animateColorAsState(
@@ -377,7 +378,10 @@ fun TaskAgendaRow(
   // visible circle sits flush with the day heading edge while the tap target stays full size.
   // For subtasks, an 18.dp checkbox icon centered in a 48.dp touch target starts 15.dp inside
   // the IconButton, so start padding of 33.dp places its circle left edge cleanly at 48.dp.
-  val startPadding = if (isSubtask) 33.dp else 0.dp
+  // In task lists, add start padding so the 22.dp primary checkbox centers under the 48.dp
+  // drag handle column (center at 24.dp), and subtasks keep that same inset.
+  val dragHandleInset = if (alignCheckboxUnderDragHandle) 13.dp else 0.dp
+  val startPadding = (if (isSubtask) 33.dp else 0.dp) + dragHandleInset
   val verticalPadding = if (isSubtask) 0.dp else 6.dp
   val checkboxIconSize = if (isSubtask) 18.dp else 22.dp
 
