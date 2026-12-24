@@ -290,6 +290,7 @@ class ExampleRobolectricTest {
     // Pull down on week ticker to open month picker, then pull up to collapse
     composeTestRule.onNodeWithTag("week_strip").performTouchInput { swipeDown(durationMillis = 50) }
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("week_strip").assertDoesNotExist()
     composeTestRule.onNodeWithTag("previous_month_button", useUnmergedTree = true).assertIsDisplayed()
     val monthGridBounds = composeTestRule.onNodeWithTag("month_grid").getUnclippedBoundsInRoot()
     assertEquals(rootBounds.left.value, monthGridBounds.left.value, 0.5f)
@@ -906,8 +907,8 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("week_strip").performTouchInput { swipeLeft() }
     composeTestRule.waitForIdle()
 
-    // Swiping left advances past Dec 13 so selectedDate becomes the snapped first visible day
-    assertEquals(true, selectedDate.isAfter(today))
+    // Swiping left advances a full week so selectedDate becomes the next week's first day
+    assertEquals(today.plusDays(7), selectedDate)
     composeTestRule.onNodeWithTag("day_section_$selectedDate").assertIsDisplayed()
   }
 

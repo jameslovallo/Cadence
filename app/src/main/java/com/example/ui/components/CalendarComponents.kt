@@ -11,15 +11,10 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.gestures.snapping.SnapPosition
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,8 +22,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,6 +44,7 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,7 +80,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
-import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 import java.util.Locale
@@ -94,8 +89,8 @@ import kotlinx.coroutines.launch
 
 private val MONTH_YEAR_FORMATTER = DateTimeFormatter.ofPattern("MMMM yyyy")
 private val DAY_LABEL_FORMATTER = DateTimeFormatter.ofPattern("EEE, MMM d")
-private const val WEEK_STRIP_PAST_DAYS = 730L
-private const val WEEK_STRIP_TOTAL_DAYS = 1461
+private const val WEEK_STRIP_PAST_WEEKS = 104
+private const val WEEK_STRIP_TOTAL_WEEKS = WEEK_STRIP_PAST_WEEKS * 2 + 1
 
 @Composable
 fun TouchDrivenCalendarTransition(
@@ -158,9 +153,13 @@ fun TouchDrivenCalendarTransition(
     val childConstraints = constraints.copy(minHeight = 0)
     val weekSemantics = if (progress < 0.5f) Modifier else Modifier.clearAndSetSemantics {}
     val monthSemantics = if (progress >= 0.5f) Modifier else Modifier.clearAndSetSemantics {}
-    val weekPlaceables = subcompose("week") {
-      Box(modifier = weekSemantics) { weekContent() }
-    }.map { it.measure(childConstraints) }
+    val weekPlaceables = if (progress >= 1f) {
+      emptyList()
+    } else {
+      subcompose("week") {
+        Box(modifier = weekSemantics) { weekContent() }
+      }.map { it.measure(childConstraints) }
+    }
     val monthPlaceables = subcompose("month") {
       Box(modifier = monthSemantics) { monthContent() }
     }.map { it.measure(childConstraints) }
@@ -203,67 +202,21 @@ fun FantasticalWeekStrip(
   onSelectDate: (LocalDate) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val anchorDate = remember { today.minusDays(WEEK_STRIP_PAST_DAYS) }
-  val initialIndex = remember(anchorDate) {
-    ChronoUnit.DAYS.between(anchorDate, selectedDate)
-      .toInt()
-      .coerceIn(0, WEEK_STRIP_TOTAL_DAYS - 7)
+  var windowStart by remember { mutableStateOf(selectedDate) }
+  val currentOnSelectDate by rememberUpdatedState(onSelectDate)
+
+  LaunchedEffect(selectedDate, windowStart) {
+    val windowEnd = windowStart.plusDays(6)
+    if (selectedDate.isBefore(windowStart) || selectedDate.isAfter(windowEnd)) {
+      windowStart = selectedDate
+    }
   }
-  val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
-  val snapFlingBehavior = rememberSnapFlingBehavior(
-    lazyListState = listState,
-    snapPosition = SnapPosition.Start,
-  )
 
   val openTasksByDate = remember(tasks) {
     tasks.filter { !it.isCompleted }.groupBy { it.dueDate }
   }
   val overdueCount = remember(tasks, today) {
     tasks.count { !it.isCompleted && it.dueDate != null && it.dueDate.isBefore(today) }
-  }
-
-  val currentSelectedDate by rememberUpdatedState(selectedDate)
-  val currentOnSelectDate by rememberUpdatedState(onSelectDate)
-  var hasPendingUserScroll by remember { mutableStateOf(false) }
-
-  LaunchedEffect(listState) {
-    listState.interactionSource.interactions.collect { interaction ->
-      if (interaction is DragInteraction.Start) {
-        hasPendingUserScroll = true
-      }
-    }
-  }
-
-  LaunchedEffect(listState, anchorDate) {
-    snapshotFlow { listState.isScrollInProgress }
-      .collect { inProgress ->
-        if (!inProgress && hasPendingUserScroll) {
-          hasPendingUserScroll = false
-          val snappedIndex = listState.layoutInfo.visibleItemsInfo
-            .minByOrNull { abs(it.offset) }
-            ?.index
-            ?: listState.firstVisibleItemIndex
-          val firstVisibleDate = anchorDate.plusDays(snappedIndex.toLong())
-          if (firstVisibleDate != currentSelectedDate) {
-            currentOnSelectDate(firstVisibleDate)
-          }
-        }
-      }
-  }
-
-  LaunchedEffect(selectedDate, anchorDate) {
-    val targetIndex = ChronoUnit.DAYS.between(anchorDate, selectedDate).toInt()
-    if (targetIndex in 0 until WEEK_STRIP_TOTAL_DAYS) {
-      val layoutInfo = listState.layoutInfo
-      val viewportEnd = layoutInfo.viewportEndOffset
-      val isTargetVisible = layoutInfo.visibleItemsInfo.any { item ->
-        item.index == targetIndex && item.offset >= -2 && (item.offset + item.size) <= viewportEnd + 4
-      }
-      if (!isTargetVisible && viewportEnd > 0) {
-        val scrollIndex = targetIndex.coerceIn(0, WEEK_STRIP_TOTAL_DAYS - 7)
-        listState.animateScrollToItem(scrollIndex)
-      }
-    }
   }
 
   Surface(
@@ -273,27 +226,35 @@ fun FantasticalWeekStrip(
     color = Color.Transparent,
     shape = RectangleShape,
   ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-      BoxWithConstraints(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(
-            top = 8.dp,
-            bottom = 8.dp,
-          ),
-      ) {
-        val dayWidth = (maxWidth - 12.dp).coerceAtLeast(0.dp) / 7f
-        LazyRow(
-          state = listState,
-          flingBehavior = snapFlingBehavior,
-          contentPadding = PaddingValues(horizontal = 6.dp),
-          modifier = Modifier.fillMaxWidth(),
+    key(windowStart) {
+      val pagerState = rememberPagerState(
+        initialPage = WEEK_STRIP_PAST_WEEKS,
+        pageCount = { WEEK_STRIP_TOTAL_WEEKS },
+      )
+
+      LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+          if (page != WEEK_STRIP_PAST_WEEKS) {
+            val deltaWeeks = (page - WEEK_STRIP_PAST_WEEKS).toLong()
+            currentOnSelectDate(windowStart.plusDays(deltaWeeks * 7L))
+          }
+        }
+      }
+
+      HorizontalPager(
+        state = pagerState,
+        beyondViewportPageCount = 1,
+        modifier = Modifier.fillMaxWidth(),
+      ) { page ->
+        val pageStart = windowStart.plusDays((page - WEEK_STRIP_PAST_WEEKS).toLong() * 7L)
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          items(
-            count = WEEK_STRIP_TOTAL_DAYS,
-            key = { index -> index },
-          ) { index ->
-            val date = anchorDate.plusDays(index.toLong())
+          for (dayOffset in 0L..6L) {
+            val date = pageStart.plusDays(dayOffset)
             val isToday = date == today
             val dayEvents = eventsByDate[date].orEmpty()
             val dueOnDateCount = openTasksByDate[date].orEmpty().size
@@ -306,20 +267,9 @@ fun FantasticalWeekStrip(
             val dayTaskCount = dayOverdueCount + dayRegularTaskCount
             val dayShort = date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault())
 
-            val containerColor by animateColorAsState(
-              targetValue = if (isToday) MaterialTheme.colorScheme.primary else Color.Transparent,
-              animationSpec = spring(),
-              label = "day_pill_bg",
-            )
-            val numberColor = if (isToday) {
-              MaterialTheme.colorScheme.onPrimary
-            } else {
-              MaterialTheme.colorScheme.onSurface
-            }
-
             Column(
               modifier = Modifier
-                .width(dayWidth)
+                .weight(1f)
                 .clip(MaterialTheme.shapes.medium)
                 .clickable { onSelectDate(date) }
                 .padding(vertical = 4.dp)
@@ -343,18 +293,19 @@ fun FantasticalWeekStrip(
               )
               Spacer(modifier = Modifier.height(4.dp))
               Box(
-                modifier = Modifier
-                  .size(34.dp)
-                  .clip(CircleShape)
-                  .background(containerColor),
+                modifier = Modifier.size(34.dp),
                 contentAlignment = Alignment.Center,
               ) {
                 Text(
                   text = date.dayOfMonth.toString(),
                   style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium
+                    fontWeight = if (isToday) FontWeight.Black else FontWeight.Medium,
                   ),
-                  color = numberColor,
+                  color = if (isToday) {
+                    MaterialTheme.colorScheme.primary
+                  } else {
+                    MaterialTheme.colorScheme.onSurface
+                  },
                 )
               }
               Spacer(modifier = Modifier.height(4.dp))
