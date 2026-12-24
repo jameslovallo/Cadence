@@ -19,6 +19,7 @@ val InterFamily = FontFamily(
   Font(R.font.inter, FontWeight.Normal),
   Font(R.font.inter, FontWeight.Medium),
   Font(R.font.inter, FontWeight.SemiBold),
+  Font(R.font.inter_black, FontWeight.Black),
 )
 
 val CadenceTypography = Typography(
