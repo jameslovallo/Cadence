@@ -348,16 +348,20 @@ class MainActivity : ComponentActivity() {
         }
 
         LaunchedEffect(uiState.googleTasksNeedsReauthorization, googleTasksAccessToken) {
-          val rejectedToken = googleTasksAccessToken ?: return@LaunchedEffect
           if (!uiState.googleTasksNeedsReauthorization || hasRetriedGoogleTasksAuthorization) {
             return@LaunchedEffect
           }
 
           hasRetriedGoogleTasksAuthorization = true
-          authorizationClient.clearToken(
-            ClearTokenRequest.builder().setToken(rejectedToken).build(),
-          ).addOnCompleteListener {
-            googleTasksAccessToken = null
+          val rejectedToken = googleTasksAccessToken
+          if (rejectedToken != null) {
+            authorizationClient.clearToken(
+              ClearTokenRequest.builder().setToken(rejectedToken).build(),
+            ).addOnCompleteListener {
+              googleTasksAccessToken = null
+              requestGoogleTasksAuthorization(interactive = true)
+            }
+          } else {
             requestGoogleTasksAuthorization(interactive = true)
           }
         }

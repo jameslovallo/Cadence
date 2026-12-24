@@ -612,12 +612,64 @@ open class AgendaTaskActions(
     removedTasks: List<TaskItem>,
   ): List<Pair<TaskItem, Throwable>> {
     val failures = mutableListOf<Pair<TaskItem, Throwable>>()
-    removedTasks.forEach { removed ->
+    // Delete subtasks before their parent so Google does not report them as already gone.
+    removedTasks.reversed().forEach { removed ->
       val removedTaskId = removed.remoteTaskId ?: return@forEach
       googleTasksRepository.deleteTask(token, remoteListId, removedTaskId)
         .onFailure { error -> failures.add(removed to error) }
     }
     return failures
+  }
+  private suspend fun deleteGoogleTasksOrQueue(
+    token: String?,
+    remoteListId: String,
+    remoteTaskId: String,
+    removedTasks: List<TaskItem>,
+  ) {
+    if (token == null) {
+      queuePendingGoogleTaskDeletes(removedTasks)
+      googleTasksState.update { syncState ->
+        syncState.copy(
+          needsReauthorization = true,
+          errorMessage = "Google Tasks access is required to delete this task. It will be deleted after reconnecting.",
+          tasks = syncState.tasks + removedTasks.filterNot { removed ->
+            syncState.tasks.any { existingTask ->
+              existingTask.remoteListId == removed.remoteListId &&
+                existingTask.remoteTaskId == removed.remoteTaskId
+            }
+          },
+        )
+      }
+      return
+    }
+    val failures = deleteGoogleTasksRemotely(token, remoteListId, removedTasks)
+    if (failures.isEmpty()) {
+      removedTasks.forEach { removed ->
+        removed.remoteTaskId?.let { removedTaskId ->
+          taskRepository.saveGoogleTaskDueTime(remoteListId, removedTaskId, null)
+        }
+      }
+      return
+    }
+    val error = failures.first().second
+    val failedTasks = failures.map { it.first }
+    val needsReauthorization = error is GoogleTasksAuthorizationException
+    googleTasksState.update { syncState ->
+      syncState.copy(
+        errorMessage = error.message ?: "Failed to delete task in Google Tasks.",
+        needsReauthorization = syncState.needsReauthorization || needsReauthorization,
+        tasks = syncState.tasks + failedTasks.filterNot { removed ->
+          syncState.tasks.any { existingTask ->
+            existingTask.remoteListId == removed.remoteListId &&
+              existingTask.remoteTaskId == removed.remoteTaskId
+          }
+        },
+      )
+    }
+    if (needsReauthorization) {
+      googleTasksAccessToken = null
+      queuePendingGoogleTaskDeletes(failedTasks)
+    }
   }
   fun deleteTask(taskId: Long) {
     viewModelScope.launch {
@@ -627,8 +679,7 @@ open class AgendaTaskActions(
       if (existing != null && existing.isGoogleTask) {
         val remoteTaskId = existing.remoteTaskId
         val remoteListId = existing.remoteListId
-        val token = googleTasksAccessToken
-        if (remoteTaskId == null || remoteListId == null || token == null) {
+        if (remoteTaskId == null || remoteListId == null) {
           googleTasksState.update {
             it.copy(errorMessage = "Google Tasks access is required to delete this task.")
           }
@@ -645,28 +696,7 @@ open class AgendaTaskActions(
             },
           )
         }
-        val failures = deleteGoogleTasksRemotely(token, remoteListId, removedTasks)
-        if (failures.isNotEmpty()) {
-          val error = failures.first().second
-          val failedTasks = failures.map { it.first }
-          googleTasksState.update { syncState ->
-            syncState.copy(
-              errorMessage = error.message ?: "Failed to delete task in Google Tasks.",
-              tasks = syncState.tasks + failedTasks.filterNot { removed ->
-                syncState.tasks.any { existingTask ->
-                  existingTask.remoteListId == removed.remoteListId &&
-                    existingTask.remoteTaskId == removed.remoteTaskId
-                }
-              },
-            )
-          }
-        } else {
-          removedTasks.forEach { removed ->
-            removed.remoteTaskId?.let { removedTaskId ->
-              taskRepository.saveGoogleTaskDueTime(remoteListId, removedTaskId, null)
-            }
-          }
-        }
+        deleteGoogleTasksOrQueue(googleTasksAccessToken, remoteListId, remoteTaskId, removedTasks)
       } else {
         taskRepository.deleteTask(taskId)
       }
@@ -682,8 +712,7 @@ open class AgendaTaskActions(
       if (task.isGoogleTask) {
         val remoteTaskId = task.remoteTaskId
         val remoteListId = task.remoteListId
-        val token = googleTasksAccessToken
-        if (remoteTaskId == null || remoteListId == null || token == null) {
+        if (remoteTaskId == null || remoteListId == null) {
           googleTasksState.update {
             it.copy(errorMessage = "Google Tasks access is required to delete this task.")
           }
@@ -701,28 +730,7 @@ open class AgendaTaskActions(
             },
           )
         }
-        val failures = deleteGoogleTasksRemotely(token, remoteListId, removedTasks)
-        if (failures.isNotEmpty()) {
-          val error = failures.first().second
-          val failedTasks = failures.map { it.first }
-          googleTasksState.update { syncState ->
-            syncState.copy(
-              errorMessage = error.message ?: "Failed to delete task in Google Tasks.",
-              tasks = syncState.tasks + failedTasks.filterNot { removed ->
-                syncState.tasks.any { existingTask ->
-                  existingTask.remoteListId == removed.remoteListId &&
-                    existingTask.remoteTaskId == removed.remoteTaskId
-                }
-              },
-            )
-          }
-          return@launch
-        }
-        removedTasks.forEach { removed ->
-          removed.remoteTaskId?.let { removedTaskId ->
-            taskRepository.saveGoogleTaskDueTime(remoteListId, removedTaskId, null)
-          }
-        }
+        deleteGoogleTasksOrQueue(googleTasksAccessToken, remoteListId, remoteTaskId, removedTasks)
       } else {
         taskRepository.deleteTask(task.id)
       }

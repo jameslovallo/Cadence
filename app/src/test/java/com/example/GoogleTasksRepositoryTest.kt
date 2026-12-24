@@ -208,6 +208,83 @@ class GoogleTasksRepositoryTest {
   }
 
   @Test
+  fun `deleteTask removes the task from its new list when the cached list is stale`() = runBlocking {
+    val deletePaths = mutableListOf<String>()
+    val fakeClient = OkHttpClient.Builder()
+      .addInterceptor(Interceptor { chain ->
+        val request = chain.request()
+        val path = request.url.encodedPath
+        val url = request.url.toString()
+        val (code, body) = when {
+          request.method == "DELETE" -> {
+            deletePaths.add(path)
+            if (path == "/tasks/v1/lists/list_new/tasks/task_done") 204 to "" else 404 to ""
+          }
+          url.contains("/users/@me/lists") -> 200 to
+            """{"items":[{"id":"list_old","title":"Old"},{"id":"list_new","title":"New"}]}"""
+          url.contains("/lists/list_new/tasks") -> 200 to
+            """{"items":[{"id":"task_done","title":"Moved task","status":"needsAction"}]}"""
+          url.contains("/lists/list_old/tasks") -> 200 to """{"items":[]}"""
+          else -> 404 to ""
+        }
+        Response.Builder()
+          .request(request)
+          .protocol(Protocol.HTTP_1_1)
+          .code(code)
+          .message(if (code == 200) "OK" else "Not Found")
+          .body(body.toResponseBody("application/json".toMediaType()))
+          .build()
+      })
+      .build()
+    val repo = RestGoogleTasksRepository(SmartActionExtractor(), fakeClient)
+
+    val result = repo.deleteTask("fake-token", "list_old", "task_done")
+
+    assertTrue(result.isSuccess)
+    assertEquals(
+      listOf(
+        "/tasks/v1/lists/list_old/tasks/task_done",
+        "/tasks/v1/lists/list_new/tasks/task_done",
+      ),
+      deletePaths,
+    )
+  }
+
+  @Test
+  fun `deleteTask succeeds when the task is already gone from every list`() = runBlocking {
+    val deletePaths = mutableListOf<String>()
+    val fakeClient = OkHttpClient.Builder()
+      .addInterceptor(Interceptor { chain ->
+        val request = chain.request()
+        val url = request.url.toString()
+        val (code, body) = when {
+          request.method == "DELETE" -> {
+            deletePaths.add(request.url.encodedPath)
+            404 to ""
+          }
+          url.contains("/users/@me/lists") -> 200 to
+            """{"items":[{"id":"list_work","title":"Work"}]}"""
+          url.contains("/lists/list_work/tasks") -> 200 to """{"items":[]}"""
+          else -> 404 to ""
+        }
+        Response.Builder()
+          .request(request)
+          .protocol(Protocol.HTTP_1_1)
+          .code(code)
+          .message(if (code == 200) "OK" else "Not Found")
+          .body(body.toResponseBody("application/json".toMediaType()))
+          .build()
+      })
+      .build()
+    val repo = RestGoogleTasksRepository(SmartActionExtractor(), fakeClient)
+
+    val result = repo.deleteTask("fake-token", "list_work", "task_done")
+
+    assertTrue(result.isSuccess)
+    assertEquals(listOf("/tasks/v1/lists/list_work/tasks/task_done"), deletePaths)
+  }
+
+  @Test
   fun `renameTaskList patches the Google task list title`() = runBlocking {
     var capturedRequest: Request? = null
     val fakeClient = OkHttpClient.Builder()

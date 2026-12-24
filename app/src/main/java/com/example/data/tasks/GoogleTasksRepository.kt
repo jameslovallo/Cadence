@@ -244,23 +244,77 @@ class RestGoogleTasksRepository(
     listId: String,
     taskId: String,
   ): Result<Unit> = withContext(Dispatchers.IO) {
+    var resolvedListId = listId
     val result = runCatching {
-      val request = Request.Builder()
-        .url("$BASE_URL/lists/$listId/tasks/$taskId")
-        .header("Authorization", "Bearer $accessToken")
-        .delete()
-        .build()
-      client.newCall(request).execute().use { response ->
-        // A task that is already gone from Google Tasks counts as deleted.
-        if (!response.isSuccessful && response.code != 404) {
-          throw requestError("delete", response.code)
+      if (sendDeleteTask(accessToken, listId, taskId)) return@runCatching
+      // A 404 can mean the task is already gone, or that it was moved to another list while
+      // the app still had the old list cached. Look for the task before treating it as gone.
+      val currentListId = findTaskListId(accessToken, taskId)
+      if (currentListId != null && currentListId != listId) {
+        if (!sendDeleteTask(accessToken, currentListId, taskId)) {
+          throw requestError("delete", 404)
         }
+        resolvedListId = currentListId
       }
     }
     if (result.isSuccess) {
       runCatching { cacheDao?.deleteTask(listId, taskId) }
+      if (resolvedListId != listId) {
+        runCatching { cacheDao?.deleteTask(resolvedListId, taskId) }
+      }
     }
     result
+  }
+
+  /** Sends DELETE and returns false on 404 so the caller can check other lists. */
+  private fun sendDeleteTask(accessToken: String, listId: String, taskId: String): Boolean {
+    val request = Request.Builder()
+      .url("$BASE_URL/lists/$listId/tasks/$taskId")
+      .header("Authorization", "Bearer $accessToken")
+      .delete()
+      .build()
+    client.newCall(request).execute().use { response ->
+      if (response.isSuccessful) return true
+      if (response.code == 404) return false
+      throw requestError("delete", response.code)
+    }
+  }
+
+  private fun findTaskListId(accessToken: String, taskId: String): String? {
+    var listPageToken: String? = null
+    do {
+      val listsJson = executeGet(
+        url = withPageToken("$BASE_URL/users/@me/lists?maxResults=100", listPageToken),
+        accessToken = accessToken,
+      )
+      val listsArray = listsJson.optJSONArray("items") ?: break
+      for (i in 0 until listsArray.length()) {
+        val listId = listsArray.optJSONObject(i)
+          ?.optString("id")
+          ?.takeIf { it.isNotBlank() }
+          ?: continue
+        var taskPageToken: String? = null
+        do {
+          val tasksJson = executeGet(
+            url = withPageToken(
+              "$BASE_URL/lists/$listId/tasks?showCompleted=true&showHidden=true&maxResults=100",
+              taskPageToken,
+            ),
+            accessToken = accessToken,
+          )
+          val tasksArray = tasksJson.optJSONArray("items")
+          if (tasksArray != null) {
+            for (j in 0 until tasksArray.length()) {
+              val itemId = tasksArray.optJSONObject(j)?.optString("id") ?: continue
+              if (itemId == taskId) return listId
+            }
+          }
+          taskPageToken = tasksJson.optString("nextPageToken").takeIf { it.isNotBlank() }
+        } while (taskPageToken != null)
+      }
+      listPageToken = listsJson.optString("nextPageToken").takeIf { it.isNotBlank() }
+    } while (listPageToken != null)
+    return null
   }
 
   override suspend fun createTask(

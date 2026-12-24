@@ -145,19 +145,100 @@ open class AgendaSyncActions(
       syncGoogleTasksInternal(token)
     }
   }
+  private val pendingGoogleTaskDeletes = mutableListOf<TaskItem>()
+  private fun TaskItem.googleTaskDeleteKey(): Pair<String, String>? {
+    val listId = remoteListId?.takeIf { it.isNotBlank() } ?: return null
+    val taskId = remoteTaskId?.takeIf { it.isNotBlank() } ?: return null
+    return listId to taskId
+  }
+  protected fun queuePendingGoogleTaskDeletes(tasks: List<TaskItem>) {
+    val knownKeys = pendingGoogleTaskDeletes.mapNotNull { it.googleTaskDeleteKey() }.toMutableSet()
+    tasks.forEach { task ->
+      val key = task.googleTaskDeleteKey() ?: return@forEach
+      if (knownKeys.add(key)) pendingGoogleTaskDeletes.add(task)
+    }
+  }
+  private fun isPendingGoogleTaskDelete(
+    task: TaskItem,
+    pendingKeys: Set<Pair<String, String>>,
+  ): Boolean {
+    val listId = task.remoteListId ?: return false
+    val taskId = task.remoteTaskId ?: return false
+    if (listId to taskId in pendingKeys) return true
+    val parentTaskId = task.remoteParentTaskId ?: return false
+    return listId to parentTaskId in pendingKeys
+  }
+  private suspend fun retryPendingGoogleTaskDeletes(accessToken: String) {
+    if (pendingGoogleTaskDeletes.isEmpty()) return
+    val attempts = pendingGoogleTaskDeletes.toList()
+    val failures = mutableListOf<Pair<TaskItem, Throwable>>()
+    attempts.forEach { task ->
+      val key = task.googleTaskDeleteKey() ?: return@forEach
+      googleTasksRepository.deleteTask(accessToken, key.first, key.second)
+        .onSuccess {
+          pendingGoogleTaskDeletes.removeAll { it.googleTaskDeleteKey() == key }
+          googleTasksState.update { syncState ->
+            syncState.copy(
+              tasks = syncState.tasks.filterNot { existing ->
+                existing.remoteListId == key.first &&
+                  (existing.remoteTaskId == key.second || existing.remoteParentTaskId == key.second)
+              },
+            )
+          }
+          taskRepository.saveGoogleTaskDueTime(key.first, key.second, null)
+        }
+        .onFailure { error -> failures.add(task to error) }
+    }
+    if (failures.isEmpty()) return
+    val error = failures.first().second
+    val failedTasks = failures.map { it.first }
+    val needsReauthorization = error is GoogleTasksAuthorizationException
+    if (needsReauthorization) {
+      googleTasksAccessToken = null
+      googleTasksState.update { syncState ->
+        syncState.copy(
+          needsReauthorization = true,
+          errorMessage = error.message ?: "Failed to delete task in Google Tasks.",
+        )
+      }
+    } else {
+      failedTasks.forEach { failed ->
+        val key = failed.googleTaskDeleteKey() ?: return@forEach
+        pendingGoogleTaskDeletes.removeAll { it.googleTaskDeleteKey() == key }
+      }
+      googleTasksState.update { syncState ->
+        syncState.copy(
+          errorMessage = error.message ?: "Failed to delete task in Google Tasks.",
+          tasks = syncState.tasks + failedTasks.filterNot { removed ->
+            syncState.tasks.any { existingTask ->
+              existingTask.remoteListId == removed.remoteListId &&
+                existingTask.remoteTaskId == removed.remoteTaskId
+            }
+          },
+        )
+      }
+    }
+  }
   private suspend fun syncGoogleTasksInternal(accessToken: String) {
     googleTasksRepository.fetchTasksAndLists(accessToken)
       .onSuccess { fetched ->
         googleTasksDataVersion += 1
+        val pendingKeys = pendingGoogleTaskDeletes.mapNotNull { it.googleTaskDeleteKey() }.toSet()
+        val visibleTasks = if (pendingKeys.isEmpty()) {
+          fetched.tasks
+        } else {
+          fetched.tasks.filterNot { task -> isPendingGoogleTaskDelete(task, pendingKeys) }
+        }
         googleTasksState.update {
           it.copy(
             isConnected = true,
             isSyncing = false,
             errorMessage = null,
-            tasks = fetched.tasks,
+            tasks = visibleTasks,
             lists = fetched.lists,
           )
         }
+        retryPendingGoogleTaskDeletes(accessToken)
       }
       .onFailure { error ->
         val needsReauthorization = error is GoogleTasksAuthorizationException
