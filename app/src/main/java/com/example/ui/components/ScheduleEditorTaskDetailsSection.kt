@@ -1,6 +1,9 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -23,10 +27,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
@@ -122,21 +130,37 @@ internal fun ScheduleEditorTaskDetailsSection(
               .testTag("editor_subtask_row_${sub.id}"),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            IconButton(onClick = { onToggleSubtaskCompleted(sub) }) {
-              Icon(
-                imageVector = if (sub.isCompleted) {
-                  Icons.Filled.CheckCircle
-                } else {
-                  Icons.Outlined.RadioButtonUnchecked
-                },
-                contentDescription = if (sub.isCompleted) "Mark subtask incomplete" else "Complete subtask",
-                tint = if (sub.isCompleted) {
-                  MaterialTheme.colorScheme.tertiary
-                } else {
-                  MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.size(18.dp),
-              )
+            Box(
+              modifier = Modifier.size(48.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(18.dp)
+                  .clip(CircleShape)
+                  .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = ripple(bounded = true),
+                    role = Role.Checkbox,
+                    onClick = { onToggleSubtaskCompleted(sub) },
+                  ),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = if (sub.isCompleted) {
+                    Icons.Filled.CheckCircle
+                  } else {
+                    Icons.Outlined.RadioButtonUnchecked
+                  },
+                  contentDescription = if (sub.isCompleted) "Mark subtask incomplete" else "Complete subtask",
+                  tint = if (sub.isCompleted) {
+                    MaterialTheme.colorScheme.tertiary
+                  } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                  },
+                  modifier = Modifier.size(18.dp),
+                )
+              }
             }
             Text(
               text = sub.title,

@@ -3,12 +3,12 @@ package com.example.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
@@ -40,6 +39,7 @@ import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -374,11 +375,11 @@ fun TaskAgendaRow(
   val formatter = if (use24HourFormat) TIME_24H else TIME_12H
   // Rows use 16.dp horizontal padding so the content stays on the 16.dp screen margin and
   // trailing action buttons end at that margin instead of the screen edge. The primary title
-  // then starts at 64.dp, the width of the inset plus the 48.dp checkbox touch target. The
-  // primary checkbox icon aligns to the content start so its visible circle sits flush with the
+  // then starts at 64.dp, the width of the inset plus the 48.dp checkbox slot. The
+  // primary checkbox aligns to the content start so its visible circle sits flush with the
   // day heading edge while the tap target stays full size.
-  // For subtasks, an 18.dp checkbox icon centered in a 48.dp touch target starts 15.dp inside
-  // the IconButton, so start padding of 49.dp places its circle left edge cleanly at 64.dp.
+  // For subtasks, an 18.dp checkbox centered in a 48.dp slot starts 15.dp inside it, so start
+  // padding of 49.dp places its circle left edge cleanly at 64.dp.
   val startPadding = if (isSubtask) 49.dp else 16.dp
   val verticalPadding = if (isSubtask) 0.dp else 6.dp
   val checkboxIconSize = if (isSubtask) 18.dp else 22.dp
@@ -393,15 +394,24 @@ fun TaskAgendaRow(
       .testTag("task_row_${task.id}"),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    IconButton(
-      onClick = onToggleComplete,
-      modifier = Modifier
-        .size(48.dp)
-        .testTag("task_checkbox_${task.id}"),
+    Box(
+      modifier = Modifier.size(48.dp),
+      contentAlignment = if (isSubtask) Alignment.Center else Alignment.CenterStart,
     ) {
+      // Keep the press ripple and state layer inside the ring itself, not a 48.dp circle.
+      // Modifier.clickable still expands the touch target to 48.dp around this box.
       Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = if (isSubtask) Alignment.Center else Alignment.CenterStart,
+        modifier = Modifier
+          .size(checkboxIconSize)
+          .clip(CircleShape)
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = ripple(bounded = true),
+            role = Role.Checkbox,
+            onClick = onToggleComplete,
+          )
+          .testTag("task_checkbox_${task.id}"),
+        contentAlignment = Alignment.Center,
       ) {
         Icon(
           imageVector = if (task.isCompleted) {
