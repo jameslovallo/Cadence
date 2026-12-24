@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.TaskItem
 import com.example.ui.theme.LocalCadenceDarkTheme
@@ -300,6 +301,8 @@ fun FantasticalWeekStrip(
                   text = date.dayOfMonth.toString(),
                   style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = if (isToday) FontWeight.Black else FontWeight.Medium,
+                    fontSize = if (isToday) 22.sp else MaterialTheme.typography.labelLarge.fontSize,
+                    lineHeight = if (isToday) 26.sp else MaterialTheme.typography.labelLarge.lineHeight,
                   ),
                   color = if (isToday) {
                     MaterialTheme.colorScheme.primary
