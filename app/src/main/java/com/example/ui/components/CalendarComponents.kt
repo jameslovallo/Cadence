@@ -301,8 +301,8 @@ fun FantasticalWeekStrip(
                   text = date.dayOfMonth.toString(),
                   style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = if (isToday) FontWeight.Black else FontWeight.Medium,
-                    fontSize = if (isToday) 22.sp else MaterialTheme.typography.labelLarge.fontSize,
-                    lineHeight = if (isToday) 26.sp else MaterialTheme.typography.labelLarge.lineHeight,
+                    fontSize = if (isToday) 18.sp else MaterialTheme.typography.labelLarge.fontSize,
+                    lineHeight = if (isToday) 23.sp else MaterialTheme.typography.labelLarge.lineHeight,
                   ),
                   color = if (isToday) {
                     MaterialTheme.colorScheme.primary
