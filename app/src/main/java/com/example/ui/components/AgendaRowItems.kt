@@ -1,9 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +41,6 @@ import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -398,15 +399,21 @@ fun TaskAgendaRow(
       modifier = Modifier.size(48.dp),
       contentAlignment = if (isSubtask) Alignment.Center else Alignment.CenterStart,
     ) {
-      // Keep the press ripple and state layer inside the ring itself, not a 48.dp circle.
+      // Keep the press highlight inside the ring itself, not a 48.dp circle.
       // Modifier.clickable still expands the touch target to 48.dp around this box.
+      val checkboxInteractionSource = remember { MutableInteractionSource() }
+      val isCheckboxPressed by checkboxInteractionSource.collectIsPressedAsState()
+      val checkboxHighlightAlpha by animateFloatAsState(
+        targetValue = if (isCheckboxPressed) 0.12f else 0f,
+        label = "task_checkbox_highlight",
+      )
       Box(
         modifier = Modifier
           .size(checkboxIconSize)
           .clip(CircleShape)
           .clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = ripple(bounded = true),
+            interactionSource = checkboxInteractionSource,
+            indication = null,
             role = Role.Checkbox,
             onClick = onToggleComplete,
           )
@@ -428,6 +435,15 @@ fun TaskAgendaRow(
           modifier = Modifier
             .size(checkboxIconSize)
             .testTag("task_checkbox_icon_${task.id}"),
+        )
+        // Draw the press highlight above the icon so the ring cannot hide it.
+        Box(
+          modifier = Modifier
+            .matchParentSize()
+            .background(
+              color = MaterialTheme.colorScheme.onSurface.copy(alpha = checkboxHighlightAlpha),
+              shape = CircleShape,
+            ),
         )
       }
     }
