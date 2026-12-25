@@ -177,10 +177,10 @@ fun EventAgendaRow(
   ) {
     // Solid calendar color circle matching the rendered check circle in task rows
     // (RadioButtonUnchecked draws a 20/24-scale circle inside its 22.dp icon box ≈ 18.dp).
-    // Keep the 48.dp leading slot, but align the visible icon with the row start so it sits
-    // flush with the day heading edge.
+    // Keep the visible icon flush with the 16.dp gutter, then leave a 16.dp gap before the
+    // text: the visible circle is 18.dp wide, so the leading slot is 36.dp wide.
     Box(
-      modifier = Modifier.size(48.dp),
+      modifier = Modifier.size(width = 36.dp, height = 48.dp),
       contentAlignment = Alignment.CenterStart,
     ) {
       Box(
@@ -274,8 +274,8 @@ fun EventAgendaRow(
     val showInvitationActions = event.isAwaitingInvitationResponse &&
       (onAcceptInvitation != null || onDeclineInvitation != null)
     if (showInvitationActions || primaryActions.isNotEmpty()) {
-      // Match the gap between the left status circle and the text.
-      Spacer(modifier = Modifier.width(15.dp))
+      // Match the 16.dp gap between the left status circle and the text.
+      Spacer(modifier = Modifier.width(16.dp))
       Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -375,15 +375,17 @@ fun TaskAgendaRow(
   val primaryActions = task.smartActions.take(2)
   val formatter = if (use24HourFormat) TIME_24H else TIME_12H
   // Rows use 16.dp horizontal padding so the content stays on the 16.dp screen margin and
-  // trailing action buttons end at that margin instead of the screen edge. The primary title
-  // then starts at 64.dp, the width of the inset plus the 48.dp checkbox slot. The
-  // primary checkbox aligns to the content start so its visible circle sits flush with the
-  // day heading edge while the tap target stays full size.
-  // For subtasks, an 18.dp checkbox centered in a 48.dp slot starts 15.dp inside it, so start
-  // padding of 49.dp places its circle left edge cleanly at 64.dp.
-  val startPadding = if (isSubtask) 49.dp else 16.dp
+  // trailing action buttons end at that margin instead of the screen edge. The primary
+  // checkbox aligns to the content start so its visible circle sits flush with the day
+  // heading edge. The leading slot is the 18.dp visible circle plus a 16.dp gap to the text
+  // (plus the 2.dp inset inside the icon box), so the primary title starts at 52.dp.
+  // Subtasks align their 18.dp checkbox icon with the parent title at 52.dp: an 18.dp
+  // checkbox centered in a 50.dp slot starts 16.dp inside it, so start padding of 36.dp
+  // places its icon left edge at 52.dp and leaves a 16.dp gap to its title at 86.dp.
+  val startPadding = if (isSubtask) 36.dp else 16.dp
   val verticalPadding = if (isSubtask) 0.dp else 6.dp
   val checkboxIconSize = if (isSubtask) 18.dp else 22.dp
+  val checkboxSlotWidth = if (isSubtask) 50.dp else 36.dp
 
   Row(
     modifier = modifier
@@ -396,7 +398,7 @@ fun TaskAgendaRow(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Box(
-      modifier = Modifier.size(48.dp),
+      modifier = Modifier.size(width = checkboxSlotWidth, height = 48.dp),
       contentAlignment = if (isSubtask) Alignment.Center else Alignment.CenterStart,
     ) {
       // Keep the press highlight inside the ring itself, not a 48.dp circle.
@@ -674,8 +676,8 @@ fun TaskAgendaRow(
     }
 
     if (primaryActions.isNotEmpty()) {
-      // Match the gap between the left status circle and the text.
-      Spacer(modifier = Modifier.width(15.dp))
+      // Match the 16.dp gap between the left status circle and the text.
+      Spacer(modifier = Modifier.width(16.dp))
       Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
