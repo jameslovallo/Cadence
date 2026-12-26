@@ -150,6 +150,12 @@ data class EventTitlePresentation(
   val title: String,
 )
 
+data class AgendaEventPresentation(
+  val emoji: String?,
+  val title: String,
+  val calendarName: String,
+)
+
 private const val ZERO_WIDTH_JOINER = 0x200D
 private const val COMBINING_ENCLOSING_KEYCAP = 0x20E3
 private const val VARIATION_SELECTOR_16 = 0xFE0F
@@ -174,6 +180,26 @@ fun presentEventTitle(rawTitle: String): EventTitlePresentation {
   return EventTitlePresentation(
     emoji = withoutLeadingWhitespace.substring(0, emojiEnd),
     title = withoutLeadingWhitespace.substring(emojiEnd).trimStart(),
+  )
+}
+
+/**
+ * Resolves the leading indicator for an agenda event row.
+ *
+ * The emoji comes from the event title first, then from the calendar title. If neither has a
+ * leading emoji, the emoji is null and the row falls back to the colored dot. The leading emoji
+ * is removed from the displayed title and calendar name.
+ */
+fun presentAgendaEvent(
+  rawTitle: String,
+  rawCalendarName: String,
+): AgendaEventPresentation {
+  val titlePresentation = presentEventTitle(rawTitle)
+  val calendarPresentation = presentEventTitle(rawCalendarName)
+  return AgendaEventPresentation(
+    emoji = titlePresentation.emoji ?: calendarPresentation.emoji,
+    title = titlePresentation.title,
+    calendarName = calendarPresentation.title,
   )
 }
 

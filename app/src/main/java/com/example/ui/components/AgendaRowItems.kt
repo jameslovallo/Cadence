@@ -68,7 +68,7 @@ import com.example.domain.model.TaskNotesCodec
 import com.example.domain.model.computeDailyStreak
 import com.example.domain.model.formatRecurrenceLabel
 import com.example.domain.model.isDailyRecurrence
-import com.example.domain.model.presentEventTitle
+import com.example.domain.model.presentAgendaEvent
 import com.example.ui.theme.CadenceTheme
 import com.example.ui.theme.rememberEventAccentColor
 import java.time.Instant
@@ -146,7 +146,9 @@ fun EventAgendaRow(
   onDeclineInvitation: (() -> Unit)? = null,
 ) {
   val accentColor = rememberEventAccentColor(event.colorInt)
-  val titlePresentation = remember(event.title) { presentEventTitle(event.title) }
+  val eventPresentation = remember(event.title, event.calendarName) {
+    presentAgendaEvent(event.title, event.calendarName)
+  }
 
   val rowBg by animateColorAsState(
     targetValue = if (isSelected) {
@@ -160,7 +162,7 @@ fun EventAgendaRow(
   val zone = ZoneId.systemDefault()
   val multiDayPosition = event.multiDayPositionOn(displayDate, zone)
   val timeSummary = formatEventTimeSummary(event, displayDate, use24HourFormat, zone)
-  val subtitle = event.location.takeIf { it.isNotBlank() } ?: event.calendarName
+  val subtitle = event.location.takeIf { it.isNotBlank() } ?: eventPresentation.calendarName
 
   // Show up to 2 subtle inline action buttons on the line
   val primaryActions = event.smartActions.take(2)
@@ -187,7 +189,7 @@ fun EventAgendaRow(
         modifier = Modifier.size(22.dp),
         contentAlignment = Alignment.Center,
       ) {
-        val emoji = titlePresentation.emoji
+        val emoji = eventPresentation.emoji
         if (emoji != null) {
           Text(
             text = emoji,
@@ -220,7 +222,7 @@ fun EventAgendaRow(
         MaterialTheme.colorScheme.onSurfaceVariant
       }
       Text(
-        text = titlePresentation.title,
+        text = eventPresentation.title,
         style = MaterialTheme.typography.bodyLarge.copy(
           fontWeight = FontWeight.SemiBold,
           textDecoration = if (event.isCancelled) TextDecoration.LineThrough else TextDecoration.None,

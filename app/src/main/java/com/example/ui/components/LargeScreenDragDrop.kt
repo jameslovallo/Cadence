@@ -62,7 +62,7 @@ import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.TaskItem
 import com.example.domain.model.TaskListInfo
-import com.example.domain.model.presentEventTitle
+import com.example.domain.model.presentAgendaEvent
 import com.example.ui.theme.rememberEventAccentColor
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -325,8 +325,10 @@ fun LargeScreenDragOverlay(
     is DragSchedulePayload.Event -> rememberEventAccentColor(payload.event.colorInt)
     is DragSchedulePayload.Task -> MaterialTheme.colorScheme.tertiary
   }
-  val eventTitlePresentation = remember(drag.payload) {
-    (drag.payload as? DragSchedulePayload.Event)?.let { presentEventTitle(it.event.title) }
+  val eventPresentation = remember(drag.payload) {
+    (drag.payload as? DragSchedulePayload.Event)?.let {
+      presentAgendaEvent(it.event.title, it.event.calendarName)
+    }
   }
 
   Box(
@@ -373,7 +375,7 @@ fun LargeScreenDragOverlay(
         ) {
           when (drag.payload) {
             is DragSchedulePayload.Event -> {
-              val emoji = eventTitlePresentation?.emoji
+              val emoji = eventPresentation?.emoji
               if (emoji != null) {
                 Text(
                   text = emoji,
@@ -399,7 +401,7 @@ fun LargeScreenDragOverlay(
             }
           }
           Text(
-            text = eventTitlePresentation?.title?.ifBlank { "(No title)" }
+            text = eventPresentation?.title?.ifBlank { "(No title)" }
               ?: drag.payload.title.ifBlank { "(No title)" },
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
