@@ -15,6 +15,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import kotlin.math.absoluteValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -146,14 +147,19 @@ class RestGoogleTasksRepository(
                     val isCompleted = status == "completed"
                     val dueRaw = taskObj.optString("due", "")
                     val dueDate = parseGoogleTasksDueDate(dueRaw)
-                    val dueTime = parsedNotes.metadata.dueTime ?: parseGoogleTasksDueTime(dueRaw)
+                      ?: parseGoogleTasksDueDate(taskObj.optString("scheduledDate", ""))
+                    val dueTime = parsedNotes.metadata.dueTime
+                      ?: parseGoogleTasksDueTime(dueRaw)
+                      ?: parseMcpScheduledTime(taskObj.optString("scheduledTime", ""))
                     val updatedRaw = taskObj.optString("updated", "")
                     val updatedMillis = runCatching { Instant.parse(updatedRaw).toEpochMilli() }
                       .getOrDefault(appClock.nowMillis())
                     val webLink = taskObj.optString("webViewLink", "").ifBlank { null }
                     val parentTaskId = taskObj.optString("parent", "").ifBlank { null }
                     val position = taskObj.optString("position", "").ifBlank { null }
-                    val recurrenceRule = parsedNotes.metadata.recurrenceRule ?: parseGoogleTasksRecurrence(taskObj)
+                    val recurrenceRule = parsedNotes.metadata.recurrenceRule
+                      ?: parseGoogleTasksRecurrence(taskObj)
+                      ?: parseMcpRecurrenceRule(taskObj.opt("recurrenceRule"))
 
                     allTasks.add(
                       TaskItem(
@@ -185,7 +191,9 @@ class RestGoogleTasksRepository(
           listPageToken = listsJson.optString("nextPageToken").takeIf { it.isNotBlank() }
         } while (listPageToken != null)
 
-        val sortedTasks = allTasks.sortedWith(
+        val mcpMetadata = fetchMcpTaskMetadata(accessToken)
+        val enrichedTasks = applyMcpTaskMetadata(allTasks, mcpMetadata)
+        val sortedTasks = enrichedTasks.sortedWith(
           compareBy<TaskItem> { it.isCompleted }
             .thenBy { it.dueDate ?: LocalDate.MAX }
             .thenBy { it.dueTime ?: LocalTime.MAX }
@@ -637,6 +645,301 @@ class RestGoogleTasksRepository(
       if (pageToken != null) addQueryParameter("pageToken", pageToken)
     }.build().toString()
 
+  private data class McpTaskMetadata(
+    val title: String,
+    val listTitle: String?,
+    val scheduledDate: LocalDate?,
+    val dueTime: LocalTime?,
+    val recurrenceRule: String?,
+    val completed: Boolean,
+  )
+
+  /**
+   * Reads due times and recurrence rules from Google's Tasks MCP endpoint. The Tasks REST API
+   * discards the time of day and does not return a repeat rule, but the MCP server returns both
+   * with the same OAuth scope. This is best effort and never fails the REST sync.
+   */
+  private fun fetchMcpTaskMetadata(accessToken: String): List<McpTaskMetadata> {
+    return try {
+      val listTitles = fetchMcpTaskListTitles(accessToken)
+      val rawTasks = mutableListOf<JSONObject>()
+      var pageToken: String? = null
+      var pageCount = 0
+      do {
+        val arguments = JSONObject().apply {
+          put("filter", JSONObject().apply { put("state", "ALL") })
+          put("pageSize", 100)
+          if (!pageToken.isNullOrBlank()) put("pageToken", pageToken)
+        }
+        val payload = callMcpTool(accessToken, "list_tasks", arguments, "tasks") ?: break
+        val tasksArray = payload.optJSONArray("tasks")
+        if (tasksArray != null) {
+          for (i in 0 until tasksArray.length()) {
+            tasksArray.optJSONObject(i)?.let { rawTasks.add(it) }
+          }
+        }
+        pageToken = payload.optString("nextPageToken").takeIf { it.isNotBlank() }
+        pageCount += 1
+      } while (!pageToken.isNullOrBlank() && pageCount < 100)
+      rawTasks.mapNotNull { taskObj -> parseMcpTaskMetadata(taskObj, listTitles) }
+    } catch (error: CancellationException) {
+      throw error
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
+  private fun fetchMcpTaskListTitles(accessToken: String): Map<String, String> {
+    return try {
+      val arguments = JSONObject().apply { put("pageSize", 1000) }
+      val payload = callMcpTool(accessToken, "list_task_lists", arguments, "taskLists") ?: return emptyMap()
+      val titles = mutableMapOf<String, String>()
+      val listsArray = payload.optJSONArray("taskLists")
+      if (listsArray != null) {
+        for (i in 0 until listsArray.length()) {
+          val listObj = listsArray.optJSONObject(i) ?: continue
+          val id = listObj.optString("id").trim()
+          val title = listObj.optString("title").trim()
+          if (id.isNotEmpty() && title.isNotEmpty()) titles[id] = title
+        }
+      }
+      titles
+    } catch (error: CancellationException) {
+      throw error
+    } catch (_: Exception) {
+      emptyMap()
+    }
+  }
+
+  private fun callMcpTool(
+    accessToken: String,
+    toolName: String,
+    arguments: JSONObject,
+    expectedKey: String,
+  ): JSONObject? {
+    val payload = JSONObject().apply {
+      put("jsonrpc", "2.0")
+      put("id", 1)
+      put("method", "tools/call")
+      put("params", JSONObject().apply {
+        put("name", toolName)
+        put("arguments", arguments)
+      })
+    }
+    val request = Request.Builder()
+      .url(MCP_URL)
+      .header("Authorization", "Bearer $accessToken")
+      .header("Accept", "application/json, text/event-stream")
+      .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+      .build()
+    client.newCall(request).execute().use { response ->
+      val body = response.body?.string().orEmpty()
+      if (!response.isSuccessful) return null
+      return parseMcpResponse(body, expectedKey)
+    }
+  }
+
+  private fun parseMcpResponse(body: String, expectedKey: String): JSONObject? {
+    val root = parseMcpJsonRpcBody(body) ?: return null
+    if (root.has("error")) return null
+    val result = root.optJSONObject("result") ?: root
+    if (result.optBoolean("isError", false)) return null
+    val candidates = mutableListOf<JSONObject>()
+    result.optJSONObject("structuredContent")?.let { candidates.add(it) }
+    val contentArray = result.optJSONArray("content")
+    if (contentArray != null) {
+      for (i in 0 until contentArray.length()) {
+        val item = contentArray.optJSONObject(i) ?: continue
+        val text = item.optString("text", "").trim()
+        if (text.isNotEmpty()) {
+          runCatching { JSONObject(text) }.getOrNull()?.let { candidates.add(it) }
+        }
+      }
+    }
+    candidates.add(result)
+    val direct = candidates.firstOrNull { it.has(expectedKey) }
+    if (direct != null) return direct
+    val wrapped = candidates.firstNotNullOfOrNull { candidate ->
+      candidate.optJSONObject("result")?.takeIf { it.has(expectedKey) }
+    }
+    return wrapped ?: candidates.firstOrNull { it.length() > 0 }
+  }
+
+  private fun parseMcpJsonRpcBody(body: String): JSONObject? {
+    val trimmed = body.trim()
+    if (trimmed.isEmpty()) return null
+    if (trimmed.startsWith("{")) {
+      return runCatching { JSONObject(trimmed) }.getOrNull()
+    }
+    var latest: JSONObject? = null
+    val dataBuffer = StringBuilder()
+    fun flushData() {
+      if (dataBuffer.isNotBlank()) {
+        runCatching { JSONObject(dataBuffer.toString().trim()) }.getOrNull()?.let { latest = it }
+        dataBuffer.clear()
+      }
+    }
+    trimmed.lines().forEach { line ->
+      val clean = line.trim()
+      when {
+        clean.startsWith("data:") -> {
+          val chunk = clean.removePrefix("data:").trim()
+          if (dataBuffer.isNotEmpty()) dataBuffer.append('\n')
+          dataBuffer.append(chunk)
+        }
+        clean.isEmpty() -> flushData()
+      }
+    }
+    flushData()
+    return latest
+  }
+
+  private fun parseMcpTaskMetadata(
+    taskObj: JSONObject,
+    listTitles: Map<String, String>,
+  ): McpTaskMetadata? {
+    if (taskObj.optBoolean("deleted", false)) return null
+    val title = taskObj.optString("title").trim()
+    if (title.isEmpty()) return null
+    val listId = taskObj.optString("taskListId").trim()
+    val listTitle = listTitles[listId]?.takeIf { it.isNotBlank() }
+    val dueTime = parseMcpScheduledTime(taskObj.optString("scheduledTime", ""))
+    val recurrenceRule = parseMcpRecurrenceRule(taskObj.opt("recurrenceRule"))
+    if (dueTime == null && recurrenceRule == null) return null
+    return McpTaskMetadata(
+      title = title,
+      listTitle = listTitle,
+      scheduledDate = parseGoogleTasksDueDate(taskObj.optString("scheduledDate", "")),
+      dueTime = dueTime,
+      recurrenceRule = recurrenceRule,
+      completed = taskObj.optBoolean("completed", false),
+    )
+  }
+
+  private fun parseMcpScheduledTime(raw: String): LocalTime? {
+    val clean = raw.trim().takeIf { it.isNotEmpty() } ?: return null
+    val parsed = runCatching { LocalTime.parse(clean) }.getOrNull() ?: return null
+    return if (parsed == LocalTime.MIDNIGHT) null else parsed
+  }
+
+  private fun parseMcpRecurrenceRule(rule: Any?): String? {
+    return when (rule) {
+      null, JSONObject.NULL -> null
+      is String -> rule.trim().takeIf { it.isNotEmpty() && it != "null" }
+      is JSONObject -> {
+        val parts = mutableListOf<String>()
+        val daily = rule.optJSONObject("dailySchedule")
+        val weekly = rule.optJSONObject("weeklySchedule")
+        val monthly = rule.optJSONObject("monthlySchedule")
+        val yearly = rule.optJSONObject("yearlySchedule")
+        when {
+          daily != null -> parts.add("FREQ=DAILY")
+          weekly != null -> {
+            parts.add("FREQ=WEEKLY")
+            val daysArray = weekly.optJSONArray("daysOfWeek")
+            if (daysArray != null && daysArray.length() > 0) {
+              val codes = (0 until daysArray.length())
+                .mapNotNull { index -> mcpDayCode(daysArray.optString(index)) }
+                .distinct()
+                .sortedBy { code -> MCP_DAY_ORDER.indexOf(code).let { if (it < 0) Int.MAX_VALUE else it } }
+              if (codes.isNotEmpty()) parts.add("BYDAY=${codes.joinToString(",")}")
+            }
+          }
+          monthly != null -> {
+            parts.add("FREQ=MONTHLY")
+            val dayOfMonth = monthly.optInt("dayOfMonth", 0)
+            if (dayOfMonth != 0) {
+              parts.add("BYMONTHDAY=$dayOfMonth")
+            } else {
+              val monthlyDayOfWeek = monthly.optJSONObject("monthlyDayOfWeek")
+              if (monthlyDayOfWeek != null) {
+                val dayCode = mcpDayCode(monthlyDayOfWeek.optString("dayOfWeek"))
+                val weekNumber = monthlyDayOfWeek.optInt("weekNumber", 0)
+                if (dayCode != null && weekNumber != 0) {
+                  parts.add("BYDAY=$dayCode")
+                  parts.add("BYSETPOS=$weekNumber")
+                }
+              }
+            }
+          }
+          yearly != null -> parts.add("FREQ=YEARLY")
+          else -> {
+            val rawRule = rule.optString("rrule", "")
+              .ifBlank { rule.optString("rule", "") }
+              .ifBlank { rule.optString("recurrenceRule", "") }
+              .trim()
+            if (rawRule.isNotEmpty()) return rawRule
+            return if (rule.length() > 0) "Recurring" else null
+          }
+        }
+        val interval = rule.optInt("interval", 1)
+        if (interval > 1) parts.add("INTERVAL=$interval")
+        val countLimit = rule.optInt("countLimit", 0)
+        if (countLimit > 0) parts.add("COUNT=$countLimit")
+        val endDate = rule.optString("endDate", "").trim()
+        if (endDate.isNotEmpty()) {
+          val compactDate = endDate.replace("-", "")
+          parts.add("UNTIL=${if (endDate.length == 10) "${compactDate}T235959Z" else compactDate}")
+        }
+        "RRULE:${parts.joinToString(";")}"
+      }
+      else -> rule.toString().trim().takeIf { it.isNotEmpty() && it != "null" }
+    }
+  }
+
+  private fun mcpDayCode(day: String): String? =
+    when (day.trim().uppercase()) {
+      "MONDAY", "MO" -> "MO"
+      "TUESDAY", "TU" -> "TU"
+      "WEDNESDAY", "WE" -> "WE"
+      "THURSDAY", "TH" -> "TH"
+      "FRIDAY", "FR" -> "FR"
+      "SATURDAY", "SA" -> "SA"
+      "SUNDAY", "SU" -> "SU"
+      else -> null
+    }
+
+  private fun applyMcpTaskMetadata(
+    tasks: List<TaskItem>,
+    metadata: List<McpTaskMetadata>,
+  ): List<TaskItem> {
+    if (tasks.isEmpty() || metadata.isEmpty()) return tasks
+    val updatedTasks = tasks.toMutableList()
+    val matchedIndices = mutableSetOf<Int>()
+    for (meta in metadata) {
+      var bestIndex = -1
+      var bestScore = -1
+      for (index in updatedTasks.indices) {
+        if (index in matchedIndices) continue
+        val task = updatedTasks[index]
+        if (!task.title.trim().equals(meta.title.trim(), ignoreCase = true)) continue
+        if (task.isCompleted != meta.completed) continue
+        if (task.dueDate != null && meta.scheduledDate != null && task.dueDate != meta.scheduledDate) continue
+        val listMatches = meta.listTitle == null ||
+          task.listName.trim().equals(meta.listTitle.trim(), ignoreCase = true)
+        if (!listMatches) continue
+        var score = 0
+        if (task.dueDate != null && meta.scheduledDate != null) score += 4
+        if (meta.listTitle != null) score += 2
+        if (score > bestScore) {
+          bestScore = score
+          bestIndex = index
+        }
+      }
+      if (bestIndex < 0) continue
+      val task = updatedTasks[bestIndex]
+      val mergedTask = task.copy(
+        dueTime = task.dueTime ?: meta.dueTime,
+        recurrenceRule = task.recurrenceRule ?: meta.recurrenceRule,
+      )
+      if (mergedTask != task) {
+        updatedTasks[bestIndex] = mergedTask
+        matchedIndices.add(bestIndex)
+      }
+    }
+    return updatedTasks
+  }
+
   private fun parseGoogleTasksDueDate(dueRaw: String): LocalDate? {
     if (dueRaw.length < 10) return null
     return runCatching { LocalDate.parse(dueRaw.substring(0, 10)) }.getOrNull()
@@ -668,6 +971,8 @@ class RestGoogleTasksRepository(
   companion object {
     const val GOOGLE_TASKS_SCOPE = "https://www.googleapis.com/auth/tasks"
     private const val BASE_URL = "https://tasks.googleapis.com/tasks/v1"
+    private const val MCP_URL = "https://tasksmcp.googleapis.com/mcp/v1"
+    private val MCP_DAY_ORDER = listOf("MO", "TU", "WE", "TH", "FR", "SA", "SU")
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
   }
 }
