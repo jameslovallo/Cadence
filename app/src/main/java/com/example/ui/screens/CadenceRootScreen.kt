@@ -9,6 +9,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -196,11 +197,12 @@ fun CadenceRootScreen(
   onReorderTaskLists: (List<String>) -> Unit = {},
   adaptiveInfo: androidx.compose.material3.adaptive.WindowAdaptiveInfo = currentWindowAdaptiveInfo(),
 ) {
-  val isLargeScreen = adaptiveInfo.windowSizeClass.widthDp >= LARGE_SCREEN_MIN_WIDTH_DP
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val isLargeScreen = maxWidth >= LARGE_SCREEN_MIN_WIDTH_DP.dp
 
-  CompositionLocalProvider(
-    LocalUseOriginalCalendarColors provides uiState.preferences.useOriginalCalendarColors,
-  ) {
+    CompositionLocalProvider(
+      LocalUseOriginalCalendarColors provides uiState.preferences.useOriginalCalendarColors,
+    ) {
   if (isLargeScreen) {
     val dragDropState = rememberLargeScreenDragDropState()
     val handleScheduleDrop: (DragSchedulePayload, ScheduleDropTarget) -> Unit = { payload, target ->
@@ -416,6 +418,7 @@ fun CadenceRootScreen(
       onDismiss = onCloseCreateCalendar,
       onCreateCalendar = onCreateCalendar,
     )
+  }
   }
   }
 }
