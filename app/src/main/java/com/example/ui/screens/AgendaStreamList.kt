@@ -271,7 +271,7 @@ internal fun AgendaStreamList(
             }
             .padding(vertical = 8.dp)
             .testTag("anytime_tasks_section"),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
+          verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
           Text(
             text = "Anytime Tasks",
@@ -280,6 +280,7 @@ internal fun AgendaStreamList(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
           )
           if (unscheduledTasks.isEmpty()) {
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
               text = "Drop here to remove due date",
               style = MaterialTheme.typography.bodyMedium,
@@ -289,6 +290,7 @@ internal fun AgendaStreamList(
           }
           unscheduledTasks.forEachIndexed { index, task ->
             if (index > 0) {
+              Spacer(modifier = Modifier.height(2.dp))
               HorizontalDivider(
                 thickness = 0.5.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -296,40 +298,45 @@ internal fun AgendaStreamList(
                   .padding(horizontal = 16.dp)
                   .testTag("anytime_divider_$index"),
               )
+              Spacer(modifier = Modifier.height(2.dp))
+            } else {
+              Spacer(modifier = Modifier.height(4.dp))
             }
-            val isEditable = isTaskEditable(task, uiState.isGoogleTasksConnected)
-            val isBeingDragged = dragDropState?.isDraggingTask(task.id) == true
-            TaskAgendaRow(
-              task = task,
-              today = uiState.today,
-              use24HourFormat = uiState.preferences.use24HourFormat,
-              isSelected = false,
-              onToggleComplete = { onToggleTaskCompleted(task) },
-              onClick = { onTaskClick(task) },
-              onSmartAction = onExecuteSmartAction,
-              modifier = Modifier
-                .graphicsLayer { alpha = if (isBeingDragged) 0.35f else 1f }
-                .scheduleDragSource(
-                  enabled = isEditable,
-                  dragKey = "sidebar_anytime_task_${task.id}",
-                  payloadProvider = {
-                    DragSchedulePayload.Task(task = task, sourceDate = null)
-                  },
-                  onDrop = onDropScheduleItem,
-                ),
-              isSubtask = false,
-            )
-            task.subtasks.forEach { subtask ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              val isEditable = isTaskEditable(task, uiState.isGoogleTasksConnected)
+              val isBeingDragged = dragDropState?.isDraggingTask(task.id) == true
               TaskAgendaRow(
-                task = subtask,
+                task = task,
                 today = uiState.today,
                 use24HourFormat = uiState.preferences.use24HourFormat,
                 isSelected = false,
-                onToggleComplete = { onToggleTaskCompleted(subtask) },
-                onClick = { onTaskClick(subtask) },
+                onToggleComplete = { onToggleTaskCompleted(task) },
+                onClick = { onTaskClick(task) },
                 onSmartAction = onExecuteSmartAction,
-                isSubtask = true,
+                modifier = Modifier
+                  .graphicsLayer { alpha = if (isBeingDragged) 0.35f else 1f }
+                  .scheduleDragSource(
+                    enabled = isEditable,
+                    dragKey = "sidebar_anytime_task_${task.id}",
+                    payloadProvider = {
+                      DragSchedulePayload.Task(task = task, sourceDate = null)
+                    },
+                    onDrop = onDropScheduleItem,
+                  ),
+                isSubtask = false,
               )
+              task.subtasks.forEach { subtask ->
+                TaskAgendaRow(
+                  task = subtask,
+                  today = uiState.today,
+                  use24HourFormat = uiState.preferences.use24HourFormat,
+                  isSelected = false,
+                  onToggleComplete = { onToggleTaskCompleted(subtask) },
+                  onClick = { onTaskClick(subtask) },
+                  onSmartAction = onExecuteSmartAction,
+                  isSubtask = true,
+                )
+              }
             }
           }
         }
@@ -410,7 +417,7 @@ private fun DayAgendaSection(
       }
       .testTag("day_section_$date")
       .padding(vertical = 4.dp),
-    verticalArrangement = Arrangement.spacedBy(4.dp),
+    verticalArrangement = Arrangement.spacedBy(0.dp),
   ) {
     Row(
       modifier = Modifier
@@ -439,6 +446,7 @@ private fun DayAgendaSection(
     }
 
     if (events.isEmpty() && tasks.isEmpty()) {
+      Spacer(modifier = Modifier.height(4.dp))
       Text(
         text = "Nothing scheduled",
         style = MaterialTheme.typography.bodyMedium,
@@ -446,8 +454,10 @@ private fun DayAgendaSection(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
       )
     } else {
+      Spacer(modifier = Modifier.height(4.dp))
       agendaItems.forEachIndexed { index, item ->
         if (index > 0) {
+          Spacer(modifier = Modifier.height(2.dp))
           HorizontalDivider(
             thickness = 0.5.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -455,72 +465,75 @@ private fun DayAgendaSection(
               .padding(horizontal = 16.dp)
               .testTag("agenda_divider_${date}_$index"),
           )
+          Spacer(modifier = Modifier.height(2.dp))
         }
-        when (item) {
-          is DayAgendaItem.Event -> {
-            val event = item.event
-            val isEditable = isCalendarEventEditable(
-              event = event,
-              calendars = calendars,
-              hasCalendarPermission = hasCalendarPermission,
-            )
-            val isBeingDragged = dragDropState?.isDraggingEvent(event.id, date) == true
-            EventAgendaRow(
-              event = event,
-              use24HourFormat = use24HourFormat,
-              isSelected = false,
-              onClick = { onEventClick(event) },
-              onSmartAction = onExecuteSmartAction,
-              onAcceptInvitation = {
-                onRespondToInvitation(event, InvitationResponse.ACCEPTED)
-              },
-              onDeclineInvitation = {
-                onRespondToInvitation(event, InvitationResponse.DECLINED)
-              },
-              modifier = Modifier
-                .graphicsLayer { alpha = if (isBeingDragged) 0.35f else 1f }
-                .scheduleDragSource(
-                  enabled = isEditable,
-                  dragKey = "sidebar_event_${date}_${event.id}",
-                  payloadProvider = { DragSchedulePayload.Event(event = event, sourceDate = date) },
-                  onDrop = onDropScheduleItem,
-                ),
-              displayDate = date,
-            )
-          }
-          is DayAgendaItem.Task -> {
-            val task = item.task
-            val isEditable = isTaskEditable(task, isGoogleTasksConnected)
-            val isBeingDragged = dragDropState?.isDraggingTask(task.id) == true
-            TaskAgendaRow(
-              task = task,
-              today = today,
-              use24HourFormat = use24HourFormat,
-              isSelected = false,
-              onToggleComplete = { onToggleTaskCompleted(task) },
-              onClick = { onTaskClick(task) },
-              onSmartAction = onExecuteSmartAction,
-              modifier = Modifier
-                .graphicsLayer { alpha = if (isBeingDragged) 0.35f else 1f }
-                .scheduleDragSource(
-                  enabled = isEditable,
-                  dragKey = "sidebar_task_${date}_${task.id}",
-                  payloadProvider = { DragSchedulePayload.Task(task = task, sourceDate = date) },
-                  onDrop = onDropScheduleItem,
-                ),
-              isSubtask = false,
-            )
-            task.subtasks.forEach { subtask ->
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          when (item) {
+            is DayAgendaItem.Event -> {
+              val event = item.event
+              val isEditable = isCalendarEventEditable(
+                event = event,
+                calendars = calendars,
+                hasCalendarPermission = hasCalendarPermission,
+              )
+              val isBeingDragged = dragDropState?.isDraggingEvent(event.id, date) == true
+              EventAgendaRow(
+                event = event,
+                use24HourFormat = use24HourFormat,
+                isSelected = false,
+                onClick = { onEventClick(event) },
+                onSmartAction = onExecuteSmartAction,
+                onAcceptInvitation = {
+                  onRespondToInvitation(event, InvitationResponse.ACCEPTED)
+                },
+                onDeclineInvitation = {
+                  onRespondToInvitation(event, InvitationResponse.DECLINED)
+                },
+                modifier = Modifier
+                  .graphicsLayer { alpha = if (isBeingDragged) 0.35f else 1f }
+                  .scheduleDragSource(
+                    enabled = isEditable,
+                    dragKey = "sidebar_event_${date}_${event.id}",
+                    payloadProvider = { DragSchedulePayload.Event(event = event, sourceDate = date) },
+                    onDrop = onDropScheduleItem,
+                  ),
+                displayDate = date,
+              )
+            }
+            is DayAgendaItem.Task -> {
+              val task = item.task
+              val isEditable = isTaskEditable(task, isGoogleTasksConnected)
+              val isBeingDragged = dragDropState?.isDraggingTask(task.id) == true
               TaskAgendaRow(
-                task = subtask,
+                task = task,
                 today = today,
                 use24HourFormat = use24HourFormat,
                 isSelected = false,
-                onToggleComplete = { onToggleTaskCompleted(subtask) },
-                onClick = { onTaskClick(subtask) },
+                onToggleComplete = { onToggleTaskCompleted(task) },
+                onClick = { onTaskClick(task) },
                 onSmartAction = onExecuteSmartAction,
-                isSubtask = true,
+                modifier = Modifier
+                  .graphicsLayer { alpha = if (isBeingDragged) 0.35f else 1f }
+                  .scheduleDragSource(
+                    enabled = isEditable,
+                    dragKey = "sidebar_task_${date}_${task.id}",
+                    payloadProvider = { DragSchedulePayload.Task(task = task, sourceDate = date) },
+                    onDrop = onDropScheduleItem,
+                  ),
+                isSubtask = false,
               )
+              task.subtasks.forEach { subtask ->
+                TaskAgendaRow(
+                  task = subtask,
+                  today = today,
+                  use24HourFormat = use24HourFormat,
+                  isSelected = false,
+                  onToggleComplete = { onToggleTaskCompleted(subtask) },
+                  onClick = { onTaskClick(subtask) },
+                  onSmartAction = onExecuteSmartAction,
+                  isSubtask = true,
+                )
+              }
             }
           }
         }
