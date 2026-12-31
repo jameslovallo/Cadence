@@ -181,8 +181,8 @@ internal fun AgendaPrimaryPane(
         modifier = Modifier
           .fillMaxWidth()
           .statusBarsPadding()
-          .padding(top = 8.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+          .padding(top = 8.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         AgendaHeaderBar(
           uiState = uiState,

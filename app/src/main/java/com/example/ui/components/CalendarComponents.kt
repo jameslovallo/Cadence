@@ -386,9 +386,9 @@ fun FantasticalMonthGrid(
         .fillMaxWidth()
         .padding(
           start = if (showMonthHeader) 12.dp else 6.dp,
-          top = 12.dp,
+          top = if (showMonthHeader) 12.dp else 4.dp,
           end = if (showMonthHeader) 12.dp else 6.dp,
-          bottom = 12.dp,
+          bottom = if (showMonthHeader) 12.dp else 0.dp,
         ),
     ) {
       if (showMonthHeader) {
@@ -535,7 +535,7 @@ fun FantasticalMonthGrid(
                 .weight(1f)
                 .clip(MaterialTheme.shapes.small)
                 .clickable { onSelectDate(date) }
-                .padding(vertical = 3.dp)
+                .padding(vertical = 2.dp)
                 .semantics {
                   val eventLabel = "${dayEvents.size} ${if (dayEvents.size == 1) "event" else "events"}"
                   val taskLabel = "$dayTaskCount ${if (dayTaskCount == 1) "task" else "tasks"}"
