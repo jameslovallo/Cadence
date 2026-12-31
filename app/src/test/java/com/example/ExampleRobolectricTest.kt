@@ -2458,6 +2458,114 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  @Config(qualifiers = "w800dp-h915dp")
+  fun `screen narrower than 1200dp uses agenda layout instead of full month calendar`() {
+    val today = LocalDate.of(2026, 12, 14)
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onEditEventInGoogleCalendar = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onDeleteTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("full_month_calendar").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("week_strip").assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "w1280dp-h800dp")
+  fun `large month calendar day lists all items for vertical scrolling`() {
+    val today = LocalDate.of(2026, 12, 14)
+    val zone = ZoneId.systemDefault()
+    val events = (1..8).map { idx ->
+      CalendarEvent(
+        id = 600L + idx,
+        calendarId = 1L,
+        calendarName = "Work",
+        title = "Event $idx",
+        description = "",
+        location = "",
+        startMillis = today.atTime(8 + idx, 0).atZone(zone).toInstant().toEpochMilli(),
+        endMillis = today.atTime(9 + idx, 0).atZone(zone).toInstant().toEpochMilli(),
+        allDay = false,
+        colorInt = 0xFF1B5E7A.toInt(),
+      )
+    }
+
+    composeTestRule.setContent {
+      CadenceTheme(dynamicColor = false) {
+        CadenceRootScreen(
+          uiState = AgendaUiState(
+            today = today,
+            selectedDate = today,
+            hasCalendarPermission = true,
+            eventsByDate = mapOf(today to events),
+          ),
+          smartActionExtractor = SmartActionExtractor(),
+          snackbarHostState = remember { SnackbarHostState() },
+          isSearchVisible = false,
+          onToggleSearch = {},
+          onSelectSection = {},
+          onSelectDate = {},
+          onJumpToToday = {},
+          onPreviousMonth = {},
+          onNextMonth = {},
+          onToggleMonthExpanded = {},
+          onSearchQueryChange = {},
+          onRequestCalendarPermission = {},
+          onRequestContactsPermission = {},
+          onEditEventInGoogleCalendar = {},
+          onExecuteSmartAction = {},
+          onToggleTaskCompleted = {},
+          onOpenTaskEditor = {},
+          onDeleteTask = {},
+          onToggleCalendarVisibility = {},
+          onSetShowCompletedTasks = {},
+          onSetUse24HourFormat = {},
+          onSetShowWeekNumbers = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("large_calendar_day_items_$today", useUnmergedTree = true)
+      .assertExists()
+    events.forEach { event ->
+      composeTestRule.onNodeWithTag("large_calendar_event_${today}_${event.id}", useUnmergedTree = true)
+        .assertExists()
+    }
+  }
+
+  @Test
   fun `schedule editor modal supports date, time, repeat, and all-day switch for tasks`() {
     var savedDueDate: LocalDate? = null
     var savedDueTime: LocalTime? = null

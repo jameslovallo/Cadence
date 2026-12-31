@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,8 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
@@ -283,7 +284,7 @@ private fun FullCalendarDayCell(
     )
   }
 
-  BoxWithConstraints(
+  Column(
     modifier = modifier
       .scheduleDropTarget(ScheduleDropTarget.DayCell(date), priority = 2)
       .background(cellBg)
@@ -306,57 +307,53 @@ private fun FullCalendarDayCell(
       .clickable(onClick = onSelectDate)
       .padding(horizontal = 4.dp, vertical = 4.dp)
       .testTag("large_calendar_day_$date"),
+    verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
-    val availableForItems = (maxHeight - 28.dp).coerceAtLeast(0.dp)
-    val maxSlots = (availableForItems / 22.dp).toInt().coerceAtLeast(0)
-
-    Column(
-      modifier = Modifier.fillMaxSize(),
-      verticalArrangement = Arrangement.spacedBy(2.dp),
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 2.dp),
+      horizontalArrangement = Arrangement.Start,
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Row(
+      Box(
+        modifier = Modifier
+          .size(22.dp)
+          .clip(CircleShape)
+          .background(
+            when {
+              isToday -> MaterialTheme.colorScheme.primary
+              isSelected -> MaterialTheme.colorScheme.primaryContainer
+              else -> Color.Transparent
+            },
+          ),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = date.dayOfMonth.toString(),
+          style = MaterialTheme.typography.labelMedium.copy(
+            fontWeight = if (isToday || isSelected) FontWeight.SemiBold else FontWeight.Medium,
+          ),
+          color = when {
+            isToday -> MaterialTheme.colorScheme.onPrimary
+            isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+            inCurrentMonth -> MaterialTheme.colorScheme.onSurface
+            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+          },
+        )
+      }
+    }
+
+    if (entries.isNotEmpty()) {
+      Column(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(horizontal = 2.dp),
-        horizontalArrangement = Arrangement.Start,
-        verticalAlignment = Alignment.CenterVertically,
+          .weight(1f)
+          .verticalScroll(rememberScrollState())
+          .testTag("large_calendar_day_items_$date"),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
-        Box(
-          modifier = Modifier
-            .size(22.dp)
-            .clip(CircleShape)
-            .background(
-              when {
-                isToday -> MaterialTheme.colorScheme.primary
-                isSelected -> MaterialTheme.colorScheme.primaryContainer
-                else -> Color.Transparent
-              },
-            ),
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(
-            text = date.dayOfMonth.toString(),
-            style = MaterialTheme.typography.labelMedium.copy(
-              fontWeight = if (isToday || isSelected) FontWeight.SemiBold else FontWeight.Medium,
-            ),
-            color = when {
-              isToday -> MaterialTheme.colorScheme.onPrimary
-              isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
-              inCurrentMonth -> MaterialTheme.colorScheme.onSurface
-              else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-            },
-          )
-        }
-      }
-
-      if (maxSlots > 0 && entries.isNotEmpty()) {
-        val showOverflow = entries.size > maxSlots
-        val visibleEntries = if (showOverflow) {
-          entries.take((maxSlots - 1).coerceAtLeast(1))
-        } else {
-          entries
-        }
-        visibleEntries.forEach { entry ->
+        entries.forEach { entry ->
           when (entry) {
             is CalendarDayEntry.Event -> {
               val event = entry.event
@@ -392,17 +389,6 @@ private fun FullCalendarDayCell(
               )
             }
           }
-        }
-        if (showOverflow) {
-          val remaining = entries.size - visibleEntries.size
-          Text(
-            text = "+$remaining more",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp),
-          )
         }
       }
     }

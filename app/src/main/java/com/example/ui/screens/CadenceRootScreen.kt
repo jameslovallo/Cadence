@@ -88,7 +88,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.window.core.layout.WindowWidthSizeClass
 import com.example.domain.model.CalendarAccountInfo
 import com.example.domain.model.CalendarEvent
 import com.example.domain.model.CreationMode
@@ -133,6 +132,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
+private const val LARGE_SCREEN_MIN_WIDTH_DP = 1200
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -196,7 +196,7 @@ fun CadenceRootScreen(
   onReorderTaskLists: (List<String>) -> Unit = {},
   adaptiveInfo: androidx.compose.material3.adaptive.WindowAdaptiveInfo = currentWindowAdaptiveInfo(),
 ) {
-  val isLargeScreen = adaptiveInfo.windowSizeClass.windowWidthSizeClass != WindowWidthSizeClass.COMPACT
+  val isLargeScreen = adaptiveInfo.windowSizeClass.widthDp >= LARGE_SCREEN_MIN_WIDTH_DP
 
   CompositionLocalProvider(
     LocalUseOriginalCalendarColors provides uiState.preferences.useOriginalCalendarColors,

@@ -251,7 +251,7 @@ fun FantasticalWeekStrip(
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 8.dp),
+            .padding(horizontal = 6.dp, vertical = 2.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           for (dayOffset in 0L..6L) {
@@ -273,7 +273,7 @@ fun FantasticalWeekStrip(
                 .weight(1f)
                 .clip(MaterialTheme.shapes.medium)
                 .clickable { onSelectDate(date) }
-                .padding(vertical = 4.dp)
+                .padding(vertical = 2.dp)
                 .semantics {
                   val eventLabel = "${dayEvents.size} ${if (dayEvents.size == 1) "event" else "events"}"
                   val taskLabel = "$dayTaskCount ${if (dayTaskCount == 1) "task" else "tasks"}"
@@ -292,9 +292,9 @@ fun FantasticalWeekStrip(
                   MaterialTheme.colorScheme.onSurfaceVariant
                 },
               )
-              Spacer(modifier = Modifier.height(4.dp))
+              Spacer(modifier = Modifier.height(1.dp))
               Box(
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(30.dp),
                 contentAlignment = Alignment.Center,
               ) {
                 Text(
@@ -311,7 +311,7 @@ fun FantasticalWeekStrip(
                   },
                 )
               }
-              Spacer(modifier = Modifier.height(4.dp))
+              Spacer(modifier = Modifier.height(2.dp))
               DayIndicatorDots(
                 date = date,
                 events = dayEvents,
